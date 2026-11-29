@@ -28,6 +28,27 @@ const BENGLE_TABLETS = {
   gold: { screen: "M343 60 890 70 968 336 426 340Z", plot: "matrix(2.15 .035 .47 1.69 344 64)" }
 } satisfies Record<BenglePanel, { screen: string; plot: string }>;
 
+// The DE1 steam wand overlaps the display. Mask its silhouette in the photo's
+// coordinate space so the display is still visible inside the bend.
+const DE1_BLACK_TABLET = {
+  screen: "M418 36 646 60 586 237 364 203Z",
+  plot: "matrix(.902 .094 -.332 1.032 418 37)",
+  steamWand: "M460 260 C462 244 463 237 466 225 C469 199 489 181.5 505 181.5 C536 181.5 539 231 542 235 L549 267 H534 C529 239 527 221 519 208 C506 188 492 199 485 216 C480 228 478 245 477 260Z"
+};
+
+const DE1_WHITE_TABLET = {
+  screen: "M404 32 640 56 586 238 352 205Z",
+  plot: "matrix(.923 .094 -.325 1.032 403 33)",
+  steamWand: "M453 260 C454 241 456 228 459 218 C469.5 186 491 181.8 497 181.8 C528 181.8 533 229 536 231 L546 264 H525 C520 242 516 220 511 211 C506 202 501 198 497 198 C489 198 481 208 477 219 C473 232 473 247 472 260Z"
+};
+
+const DE1_CLEAR_TABLET = {
+  ...DE1_BLACK_TABLET,
+  screen: "M414 35 643 58 583 236 360 203Z",
+  plot: "matrix(.902 .094 -.332 1.032 414 36)",
+  wandOffset: -4
+};
+
 function TabletBrewHome({ photo, machineTitle, tintCase, gradientId }: {
   photo: string;
   machineTitle: string;
@@ -57,36 +78,40 @@ function TabletBrewHome({ photo, machineTitle, tintCase, gradientId }: {
 
     <g fill="var(--skin-text)" fontSize="8" fontWeight="650">
       <text x="36" y="40">Presets</text>
-      <text x="41" y="112">Current bag</text>
-      <text x="41" y="138">Recipe</text>
+      <text x="36" y="112">Recipe</text>
     </g>
     <g stroke="var(--skin-border)" strokeWidth="1">
       <rect x="36" y="47" width="35" height="21" rx="4" fill="var(--skin-accent)" fillOpacity="0.28" stroke="var(--skin-accent)" />
       <rect x="75" y="47" width="35" height="21" rx="4" fill="var(--skin-panel)" />
       <rect x="36" y="72" width="35" height="21" rx="4" fill="var(--skin-panel)" />
       <rect x="75" y="72" width="35" height="21" rx="4" fill="var(--skin-panel)" />
-      <rect x="36" y="119" width="74" height="7" rx="3.5" fill="var(--skin-surface)" />
-      <rect x="36" y="144" width="74" height="8" rx="4" fill="var(--skin-surface)" />
+      <rect x="36" y="119" width="74" height="8" rx="4" fill="var(--skin-surface)" />
       <path d="M42 56h17m-17 4h13m28-4h16m-16 4h10M42 81h17m-17 4h13m28-4h16m-16 4h10" stroke="var(--skin-muted)" strokeOpacity="0.8" strokeLinecap="round" />
     </g>
     <rect x="120" y="27" width="118" height="131" rx="9" fill="var(--skin-surface)" stroke="var(--skin-border)" />
     <text x="129" y="42" fill="var(--skin-text)" fontSize="8" fontWeight="700">{machineTitle}</text>
-    <svg x="128" y="49" width="103" height="100" viewBox="0 0 100 100" aria-hidden="true">
+    <svg x="139" y="47" width="81" height="68" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
       <image href={photo} width="100" height="100" preserveAspectRatio="none" />
       {tintCase && <rect className="de1-tablet-case" width="100" height="100" />}
     </svg>
+    <path d="M128 119h102" stroke="var(--skin-border)" />
+    <text x="129" y="131" fill="var(--skin-text)" fontSize="8" fontWeight="700">Current bag</text>
+    <rect x="129" y="136" width="12" height="12" rx="3" fill="var(--skin-accent)" fillOpacity="0.28" />
+    <rect x="146" y="138" width="80" height="8" rx="4" fill="var(--skin-panel)" stroke="var(--skin-border)" />
   </g>;
 }
 
-function MachineTablet({ shot, photo, machineTitle, tintCase, benglePanel, whiteChassis }: {
+function MachineTablet({ shot, photo, machineTitle, tintCase, benglePanel, whiteChassis, clearChassis }: {
   shot?: ShotProgress;
   photo: string;
   machineTitle: string;
   tintCase: boolean;
   benglePanel?: BenglePanel;
   whiteChassis: boolean;
+  clearChassis: boolean;
 }) {
   const screenId = useId();
+  const wandMaskId = `${screenId}-steam-wand`;
   const measurements = shot?.measurements;
   const series = useMemo(() => {
     const samples = shotGraphMeasurements(measurements ?? []).filter((sample) => sample.machine);
@@ -109,14 +134,19 @@ function MachineTablet({ shot, photo, machineTitle, tintCase, benglePanel, white
     });
   }, [measurements]);
 
-  const { screen, plot } = benglePanel ? BENGLE_TABLETS[benglePanel] : (whiteChassis
-    ? { screen: "M568 44 898 77 822 332 756 323Q746 251 698 252Q658 250 643 306L496 285Z", plot: "matrix(1.28 .13 -.45 1.43 568 46)" }
-    : { screen: "M579 50 896 83 813 329 505 281Z", plot: "matrix(1.25 .13 -.46 1.43 579 52)" });
+  const de1Tablet = clearChassis ? DE1_CLEAR_TABLET : whiteChassis ? DE1_WHITE_TABLET : DE1_BLACK_TABLET;
+  const { screen, plot } = benglePanel ? BENGLE_TABLETS[benglePanel] : de1Tablet;
   return <svg className="de1-tablet-graph" data-display={shot ? "graph" : "home"}
-    viewBox={benglePanel ? "0 0 1313 1198" : "0 0 1331 1181"} preserveAspectRatio="none" aria-hidden="true">
-    <clipPath id={screenId}><path d={screen} /></clipPath>
-    <path fill="#172126" d={screen} />
-    <g clipPath={`url(#${screenId})`}>
+    viewBox={benglePanel ? "0 0 1313 1198" : "0 0 960 852"} preserveAspectRatio="none" aria-hidden="true">
+    <defs>
+      <clipPath id={screenId}><path d={screen} /></clipPath>
+      {!benglePanel && <mask id={wandMaskId} maskUnits="userSpaceOnUse" x="0" y="0" width="960" height="852">
+        <rect width="960" height="852" fill="white" />
+        <path d={de1Tablet.steamWand} fill="black" transform={clearChassis ? `translate(${DE1_CLEAR_TABLET.wandOffset})` : undefined} />
+      </mask>}
+    </defs>
+    <g clipPath={`url(#${screenId})`} mask={benglePanel ? undefined : `url(#${wandMaskId})`}>
+      <path fill="#172126" d={screen} />
       <g transform={plot}>
         {shot ? <>
           {[26, 66, 106, 146].map((y) => <path key={y} d={`M13 ${y}H231`} stroke="#3f535b" strokeWidth={0.9} />)}
@@ -200,7 +230,7 @@ export function BrewStation({ appearance, shot, bag, profileTitle, action }: {
           <div className="de1-group-handle" data-material={appearance.groupHandle} />
         </>}
         <MachineTablet shot={shot} photo={photo} machineTitle={machineTitle} tintCase={tintCase}
-          benglePanel={benglePanel} whiteChassis={whiteChassis} />
+          benglePanel={benglePanel} whiteChassis={whiteChassis} clearChassis={appearance.finish === "clear"} />
         <div className="de1-stream" data-pouring={shot?.pouring || undefined} />
         <div className="de1-cup"><div className="de1-coffee" style={{ transform: surface }} /></div>
       </div>

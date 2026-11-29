@@ -1,10 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
+import type { ShotRecord } from "../src/api/types";
 import type { BagAppearance } from "../src/lib/bags";
 import type { BrewHomeSettings } from "../src/lib/brewHome";
 import type { MenuLayout } from "../src/state/skinSettings";
 
-async function mockStation(page: Page, { targetYield = 36, scale = true, workFlow = false, bag, machineModel }: {
-  targetYield?: number | null; scale?: boolean; workFlow?: boolean; bag?: BagAppearance; machineModel?: string;
+async function mockStation(page: Page, { targetYield = 36, scale = true, workFlow = false, bag, machineModel, shots = [] }: {
+  targetYield?: number | null; scale?: boolean; workFlow?: boolean; bag?: BagAppearance; machineModel?: string; shots?: ShotRecord[];
 } = {}) {
   const profile = { title: "Morning espresso", target_weight: targetYield };
   const workflow = { profile, context: { targetDoseWeight: 18, targetYield, beanBatchId: bag ? "bag-1" : undefined } };
@@ -59,8 +60,9 @@ async function mockStation(page: Page, { targetYield = 36, scale = true, workFlo
       connected: true, scaleConnected: scale, state: { state: mode, substate: phase },
       waterLevels: { currentLevel: 54, refillLevel: 13 }
     };
-    else if (path === "/api/v1/shots") body = { items: [], total: 0 };
-    else if (path === "/api/v1/shots/latest" || path.startsWith("/api/v1/store/")) body = null;
+    else if (path === "/api/v1/shots") body = { items: shots, total: shots.length };
+    else if (path === "/api/v1/shots/latest") body = shots[0] ?? null;
+    else if (path.startsWith("/api/v1/store/")) body = null;
     else if (path === "/api/v1/display") body = { brightness: 100 };
     else if (path === "/api/v1/settings") body = { gatewayMode: "tracking" };
     else if (path === "/api/v1/info") body = { version: "0.9.1" };
@@ -173,6 +175,100 @@ test("keeps Brew compact and remembers widgets and the DE1 appearance", async ({
   await panels.selectOption("silver");
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(photo).toHaveAttribute("src", "/bengle-gold-wing.webp");
+});
+
+test("keeps the current bag and its guidance beneath the machine on a short tablet", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 600 });
+  await mockStation(page, { bag: { icon: "leaf" }, shots: [{
+    id: "one-shot", timestamp: "2026-11-27T08:50:00Z",
+    workflow: { context: { beanBatchId: "bag-1", grinderSetting: "3.4", targetDoseWeight: 18 } },
+    annotations: { actualYield: 36 }
+  }] });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Widgets", exact: true }).click();
+  await page.getByRole("checkbox", { name: "Bag guidance", exact: true }).check();
+  await page.getByRole("button", { name: "Save home" }).click();
+
+  const station = page.getByRole("region", { name: "Shot station" });
+  const bag = page.getByRole("region", { name: "Current bag", exact: true });
+  const guidance = bag.getByRole("heading", { name: "Bag guidance", exact: true });
+  await expect(bag.getByLabel("Current bag", { exact: true })).toHaveValue("bag-1");
+  await expect(bag.locator(".bag-artwork svg.lucide-leaf")).toBeInViewport({ ratio: 1 });
+  await expect(guidance).toBeInViewport({ ratio: 1 });
+  await expect(bag.getByText("Suggested grind 3.4")).toBeInViewport({ ratio: 1 });
+  await expect(bag.getByText("Based on 1 previous shot")).toBeInViewport({ ratio: 1 });
+  const stationBounds = (await station.boundingBox())!;
+  const bagBounds = (await bag.boundingBox())!;
+  expect(bagBounds.x).toBeCloseTo(stationBounds.x, 0);
+  expect(bagBounds.y).toBeGreaterThanOrEqual(stationBounds.y + stationBounds.height);
+});
+
+test("moves and resizes widgets by touch, enforces size limits, and restores the layout", async ({ page, context }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const api = await mockStation(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Widgets", exact: true }).click();
+  for (const name of ["Last shot", "Shot activity", "Coffee bag", "Bag guidance"]) {
+    await page.getByRole("checkbox", { name, exact: true }).check();
+  }
+  await page.getByRole("button", { name: "Save home" }).click();
+  await page.getByRole("button", { name: "Arrange widgets" }).click();
+
+  const editor = page.getByRole("group", { name: "Arrange widgets" });
+  const lastShot = editor.locator('[data-widget="last-shot"]');
+  const moveHandle = editor.getByRole("button", { name: "Move Last shot", exact: true });
+  const resizeHandle = editor.getByRole("button", { name: "Resize Last shot", exact: true });
+  await editor.getByRole("checkbox", { name: "Keep Bag guidance under Current bag" }).uncheck();
+  await expect(editor.getByRole("button", { name: "Move Bag guidance", exact: true })).toBeAttached();
+  await editor.getByRole("checkbox", { name: "Keep Bag guidance under Current bag" }).check();
+
+  const touch = await context.newCDPSession(page);
+  await touch.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  const drag = async (handle: typeof moveHandle, dx: number, dy: number) => {
+    await handle.scrollIntoViewIfNeeded();
+    const bounds = (await handle.boundingBox())!;
+    const center = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [center] });
+    await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: center.x + dx, y: center.y + dy }] });
+    await expect(lastShot).toHaveAttribute("data-dragging", "true");
+    await expect(editor.locator(".brew-widget-drop")).toBeVisible();
+  };
+  const gap = 8;
+  const step = (await lastShot.boundingBox())!.width + gap;
+  await drag(moveHandle, step, 0);
+  await expect.poll(async () => (await lastShot.boundingBox())!.x).toBeGreaterThan(500);
+  await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await expect(lastShot).toHaveCSS("grid-column", "2 / span 1");
+  await expect(editor.locator('[data-widget="shot-activity"]')).toHaveCSS("grid-column", "1 / span 1");
+
+  await drag(resizeHandle, step * 0.6, 0);
+  await expect(lastShot).toHaveCSS("grid-column", "2 / span 2");
+  await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await resizeHandle.press("ArrowUp");
+  await expect(lastShot).toHaveAttribute("data-height", "3");
+  await resizeHandle.press("ArrowDown");
+  await expect(lastShot).toHaveAttribute("data-height", "4");
+
+  await editor.getByRole("button", { name: "Pinned while brewing", exact: true }).click();
+  const resizePressure = editor.getByRole("button", { name: "Resize Pressure", exact: true });
+  await resizePressure.press("ArrowRight");
+  await expect(editor.locator('[data-widget="pressure"]')).toHaveCSS("grid-column", "1 / span 2");
+  await editor.getByRole("button", { name: "Save home" }).click();
+  await expect.poll(() => api.home?.widgetLayouts).toMatchObject({
+    home: { 3: { "last-shot": { column: 1, row: 0, width: 2, height: 4 } } },
+    live: { 3: { pressure: { column: 0, row: 0, width: 2, height: 1 } } }
+  });
+  await page.reload();
+  const homeGrid = page.getByRole("region", { name: "Home widgets", exact: true });
+  await expect(homeGrid.locator('[data-widget="last-shot"]')).toHaveCSS("grid-column", "2 / span 2");
+  await page.setViewportSize({ width: 390, height: 680 });
+  await expect(homeGrid.locator('[data-widget="last-shot"]')).toHaveCSS("grid-column", "1 / span 1");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  api.measure("pouring", 8, 12);
+  const pinned = page.getByRole("region", { name: "Pinned brew widgets" });
+  await expect(pinned.locator('[data-widget="pressure"]')).toHaveCSS("grid-column", "1 / span 2");
+  await expect(pinned.getByRole("img", { name: /Pressure: 8.0 bar/ })).toBeVisible();
 });
 
 test("adds home widgets and pins live gauges with saved custom zones", async ({ page }, testInfo) => {

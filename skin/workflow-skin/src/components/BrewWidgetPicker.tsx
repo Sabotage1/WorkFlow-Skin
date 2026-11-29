@@ -1,6 +1,6 @@
 import { Plus, X } from "lucide-react";
 import { useId, useState } from "react";
-import { BREW_GAUGES, BREW_GAUGE_IDS, MAX_GAUGE_ZONES, brewGaugeLimits, defaultGaugeRange, gaugeRangeError, type BrewGauge, type BrewGaugeRange } from "../lib/brewGauges";
+import { BREW_GAUGES, BREW_GAUGE_IDS, BREW_GAUGE_PREVIEW_READINGS, MAX_GAUGE_ZONES, brewGaugeLimits, defaultGaugeRange, gaugeRangeError, type BrewGauge, type BrewGaugeRange } from "../lib/brewGauges";
 import { HOME_WIDGETS, LIVE_BAG_FIELDS, type BrewHomeSettings, type HomeWidget, type LiveBagField, type MachineModel } from "../lib/brewHome";
 import { BrewGaugeTile } from "./BrewGaugeRow";
 import { BrewHomeWidget } from "./BrewHomeWidget";
@@ -16,10 +16,8 @@ function RangeInput({ label, value, min, max, onChange }: {
     value={Number.isFinite(value) ? value : ""} onChange={(event) => onChange(event.currentTarget.valueAsNumber)} /></label>;
 }
 
-const sampleReadings: Record<BrewGauge, number> = { pressure: 8, flow: 2.5, groupTemperature: 93, mixTemperature: 94 };
-
 function GaugePreview({ id, range, model }: { id: BrewGauge; range: BrewGaugeRange; model: MachineModel }) {
-  const [sample, setSample] = useState(sampleReadings[id]);
+  const [sample, setSample] = useState(BREW_GAUGE_PREVIEW_READINGS[id]);
   if (gaugeRangeError(id, range, model)) return <p className="muted">Enter a valid range and zones to preview this gauge.</p>;
   const reading = Math.max(range.min, Math.min(range.max, sample));
   return <>

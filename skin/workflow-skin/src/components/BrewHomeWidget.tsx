@@ -35,16 +35,17 @@ function formatRecipeValue(value: number | null): string {
   return Number.isInteger(value) ? String(value) : value.toFixed(1);
 }
 
-export function BrewHomeWidget({ widget, data = example, selectedProfileId, onApplyProfile, onOpenShot }: {
+export function BrewHomeWidget({ widget, data = example, selectedProfileId, onApplyProfile, onOpenShot, docked = false }: {
   widget: HomeWidget;
   data?: BrewHomeWidgetData;
   selectedProfileId?: string;
   onApplyProfile?: (profile: Recommendation["profile"]) => void;
   onOpenShot?: (shot: ShotRecord) => void;
+  docked?: boolean;
 }) {
   const { guidance, recommendations, latestShot, latestStats, selectedBag, weeklyShots, latestExtraction } = data;
   const roastDate = widget === "coffee-bag" ? bagRoastDate(selectedBag?.roastDate) : undefined;
-  return <section className="panel brew-widget">
+  return <section className={docked ? "brew-widget brew-widget-docked" : "panel brew-widget"}>
     <h2>{HOME_WIDGETS[widget]}</h2>
     {widget === "bag-guide" && (guidance ? <div className="bag-guidance">
       {guidance.grind && <span>Suggested grind {guidance.grind}</span>}

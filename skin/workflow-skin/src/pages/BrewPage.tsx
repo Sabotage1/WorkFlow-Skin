@@ -1,4 +1,4 @@
-import { ChevronDown, LayoutGrid, Play, Plus, Workflow as WorkflowIcon } from "lucide-react";
+import { ChevronDown, LayoutGrid, Move, Play, Plus, Workflow as WorkflowIcon } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState, type ComponentProps } from "react";
 import type { ProfileRecord, ShotRecord, Workflow } from "../api/types";
 import { BrewStation } from "../components/BrewStation";
@@ -6,15 +6,18 @@ import { BagArtwork } from "../components/BagArtwork";
 import { BagHistory } from "../components/BagHistory";
 import { BrewWidgetPicker } from "../components/BrewWidgetPicker";
 import { BrewHomeWidget } from "../components/BrewHomeWidget";
+import { BrewGaugeRow } from "../components/BrewGaugeRow";
+import { BrewWidgetGrid } from "../components/BrewWidgetGrid";
 import { ProfilePresetGrid } from "../components/ProfilePresetGrid";
 import { bagTitle, type Bag } from "../lib/bags";
-import { BENGLE_PANELS, HANDLE_FINISHES, MACHINE_FINISHES, isWoodHandle, normalizeBrewHome, withMachineFinish,
-  type BenglePanel, type BrewHomeSettings, type HandleFinish, type MachineFinish, type MachineModel } from "../lib/brewHome";
+import { BENGLE_PANELS, HANDLE_FINISHES, HOME_WIDGETS, MACHINE_FINISHES, isWoodHandle, normalizeBrewHome, withMachineFinish,
+  type BenglePanel, type BrewHomeSettings, type HandleFinish, type HomeWidget, type MachineFinish, type MachineModel } from "../lib/brewHome";
 import { BREW_GAUGES, gaugeRangeError } from "../lib/brewGauges";
 import { drinkWorkflowStepLabel, drinkWorkflowStepSummary, type DrinkWorkflow } from "../lib/drinkWorkflows";
 import { recommendProfiles } from "../lib/recommendations";
 import { grindSizeFromShot, previousFiveForBag, shotContext, shotStats } from "../lib/shotStats";
 import { selectedProfileIdFromWorkflow } from "../lib/workflowRouting";
+import { HOME_WIDGET_SIZES } from "../lib/widgetLayout";
 import { isProfileShown, visiblePresetSlots, type SkinSettings } from "../state/skinSettings";
 
 const DEFAULT_BREW_RATIO = 2;
@@ -145,13 +148,17 @@ export function BrewPage({
   const bagHistoryId = useId();
   const historyOpen = Boolean(selectedBag && showBagHistory);
   const [homeDraft, setHomeDraft] = useState<BrewHomeSettings | null>(null);
-  const [homeEditor, setHomeEditor] = useState<"machine" | "widgets">("machine");
+  const [homeEditor, setHomeEditor] = useState<"machine" | "widgets" | "layout">("machine");
+  const [layoutKind, setLayoutKind] = useState<"home" | "live">("home");
   const homeEditorHeading = useRef<HTMLHeadingElement>(null);
   const homeEditorTrigger = useRef<HTMLButtonElement>(null);
   const activeHomeEditor = homeDraft ? homeEditor : null;
   const [homeError, setHomeError] = useState<string | null>(null);
   const [savingHome, setSavingHome] = useState(false);
   const home = settings.brewHome ?? normalizeBrewHome(undefined);
+  const layoutHome = activeHomeEditor === "layout" && homeDraft ? homeDraft : home;
+  const dockedGuidance = layoutHome.widgets.includes("bag-guide") && layoutHome.bagGuidanceDocked !== false;
+  const gridWidgets = layoutHome.widgets.filter((widget) => widget !== "bag-guide" || !dockedGuidance);
   const widgetModel = gaugeModel ?? (homeDraft ?? home).model;
   const latestShot = shots[0];
   const latestStats = latestShot ? shotStats(latestShot) : null;
@@ -213,6 +220,7 @@ export function BrewPage({
     homeEditorTrigger.current = trigger;
     setHomeError(null);
     setHomeEditor(editor);
+    if (editor === "layout") setLayoutKind((homeDraft ?? home).widgets.length ? "home" : "live");
     setHomeDraft(homeDraft && homeEditor === editor ? null : homeDraft ?? normalizeBrewHome(home, widgetModel));
   };
 
@@ -233,6 +241,15 @@ export function BrewPage({
     catch { /* Keep the draft open so the user can retry. */ }
     finally { setSavingHome(false); }
   };
+
+  const renderWidget = (widget: HomeWidget, editing = false, docked = false) => <BrewHomeWidget widget={widget} docked={docked}
+    data={{ guidance, recommendations, latestShot, latestStats, selectedBag, weeklyShots, latestExtraction }}
+    selectedProfileId={selectedProfileId} onApplyProfile={editing ? undefined : onApplyProfile}
+    onOpenShot={editing ? undefined : onOpenShot} />;
+  const editorActions = <div className="recipe-actions">
+    <button type="button" className="ghost-button" onClick={() => setHomeDraft(null)}>Cancel</button>
+    <button type="button" className="primary-button" onClick={() => void saveHome()}>{savingHome ? "Saving…" : "Save home"}</button>
+  </div>;
 
   return (
     <div className="brew-home">
@@ -263,28 +280,6 @@ export function BrewPage({
           )}
         </section>
         <section className="brew-home-recipe" aria-label="Next shot">
-          <div className="bag-artwork-row">
-            {selectedBag && <BagArtwork bag={selectedBag} />}
-            <div className="settings-field compact-field">
-              <div className="brew-current-bag-heading">
-                <label htmlFor={bagSelectId}>Current bag</label>
-                {bagHistory && <button type="button" className="ghost-button compact-button"
-                  disabled={!selectedBag} aria-expanded={historyOpen} aria-controls={historyOpen ? bagHistoryId : undefined}
-                  onClick={() => setShowBagHistory((open) => !open)}>
-                  Bag history
-                </button>}
-              </div>
-              <select id={bagSelectId} value={selectedBag?.id ?? ""} onChange={(event) => onSelectBag?.(event.target.value)}>
-                <option value="">No bag selected</option>
-                {bags.map((bag) => <option key={bag.id} value={bag.id}>{bagTitle(bag)}</option>)}
-              </select>
-            </div>
-          </div>
-          {bagHistory && historyOpen && selectedBag && (
-            <div id={bagHistoryId}>
-              <BagHistory key={selectedBag.id} bag={selectedBag} {...bagHistory} openShot={onOpenShot} />
-            </div>
-          )}
           <details className="brew-recipe-editor">
             <summary aria-label="Edit recipe">
               <span>Recipe</span><strong>{savedRecipe.dose || "—"} g in → {savedRecipe.yield || "—"} g out</strong>
@@ -311,18 +306,46 @@ export function BrewPage({
         <BrewStation appearance={homeDraft ?? home}
           profileTitle={slots.some((slot) => selectedProfileId && slot.profileId === selectedProfileId) ? undefined : workflow.profile?.title}
           action={onSaveHome && <div className="brew-home-actions">
-            <button type="button" className="ghost-button compact-button brew-customize-trigger"
+            <button type="button" className="ghost-button compact-button brew-customize-trigger brew-appearance-trigger"
+              aria-label="Customize home" title="Customize home"
               aria-expanded={Boolean(homeDraft) && homeEditor === "machine"} aria-controls={homeDraft ? "brew-customization" : undefined}
               onClick={(event) => openHomeEditor("machine", event.currentTarget)} disabled={savingHome}>
-              <LayoutGrid size={16} aria-hidden="true" /> Customize home
+              <LayoutGrid size={16} aria-hidden="true" /> <span>Customize <span>home</span></span>
             </button>
             <button type="button" className="ghost-button compact-button brew-customize-trigger"
               aria-expanded={Boolean(homeDraft) && homeEditor === "widgets"} aria-controls={homeDraft ? "brew-customization" : undefined}
               onClick={(event) => openHomeEditor("widgets", event.currentTarget)} disabled={savingHome}>
               <Plus size={16} aria-hidden="true" /> Widgets
             </button>
+            {(home.widgets.length > 0 || home.liveWidgets.length > 0 || Boolean(homeDraft?.widgets.length || homeDraft?.liveWidgets.length)) &&
+              <button type="button" className="ghost-button compact-button brew-customize-trigger brew-arrange-trigger"
+                aria-label="Arrange widgets" title="Arrange widgets" aria-expanded={activeHomeEditor === "layout"}
+                aria-controls={activeHomeEditor === "layout" ? "brew-customization" : undefined}
+                onClick={(event) => openHomeEditor("layout", event.currentTarget)} disabled={savingHome}>
+                <Move size={16} aria-hidden="true" /> <span>Arrange</span>
+              </button>}
           </div>} />
-        {onSaveHome && homeDraft && <fieldset id="brew-customization" className="brew-customization-editor"
+        <section className="brew-home-bag" aria-label="Current bag">
+          <label className="brew-current-bag-label" htmlFor={bagSelectId}>Current bag</label>
+          <div className="brew-current-bag-selection">
+            {selectedBag && <BagArtwork bag={selectedBag} />}
+            <select id={bagSelectId} value={selectedBag?.id ?? ""} title={selectedBag ? bagTitle(selectedBag) : undefined}
+              onChange={(event) => onSelectBag?.(event.target.value)}>
+              <option value="">No bag selected</option>
+              {bags.map((bag) => <option key={bag.id} value={bag.id}>{bagTitle(bag)}</option>)}
+            </select>
+            {bagHistory && <button type="button" className="ghost-button compact-button" aria-label="Bag history"
+              disabled={!selectedBag} aria-expanded={historyOpen} aria-controls={historyOpen ? bagHistoryId : undefined}
+              onClick={() => setShowBagHistory((open) => !open)}>
+              History
+            </button>}
+          </div>
+          {dockedGuidance && renderWidget("bag-guide", false, true)}
+          {bagHistory && historyOpen && selectedBag && <div id={bagHistoryId}>
+            <BagHistory key={selectedBag.id} bag={selectedBag} {...bagHistory} openShot={onOpenShot} />
+          </div>}
+        </section>
+        {onSaveHome && homeDraft && homeEditor !== "layout" && <fieldset id="brew-customization" className="brew-customization-editor"
           aria-labelledby="brew-customization-title" disabled={savingHome}>
           <h2 id="brew-customization-title" className="brew-customization-title" ref={homeEditorHeading} tabIndex={-1}>
             {homeEditor === "machine" ? "Customize home" : "Widget settings"}
@@ -356,17 +379,43 @@ export function BrewPage({
             </>}
           </div> : <BrewWidgetPicker home={homeDraft} model={widgetModel} onChange={(next) => { setHomeError(null); setHomeDraft(next); }} />}
           {homeError && <p className="brew-gauge-error" role="alert">{homeError}</p>}
-          <div className="recipe-actions">
-            <button type="button" className="ghost-button" onClick={() => setHomeDraft(null)}>Cancel</button>
-            <button type="button" className="primary-button" onClick={() => void saveHome()}>{savingHome ? "Saving…" : "Save home"}</button>
-          </div>
+          {editorActions}
         </fieldset>}
       </div>
-      {!!home.widgets.length && <div className="brew-widgets" aria-label="Home widgets">
-        {home.widgets.map((widget) => <BrewHomeWidget key={widget} widget={widget}
-          data={{ guidance, recommendations, latestShot, latestStats, selectedBag, weeklyShots, latestExtraction }}
-          selectedProfileId={selectedProfileId} onApplyProfile={onApplyProfile} onOpenShot={onOpenShot} />)}
-      </div>}
+      {homeDraft && homeEditor === "layout" ? <fieldset id="brew-customization" className="brew-customization-editor brew-widgets brew-widget-layout-editor"
+        aria-labelledby="brew-customization-title" disabled={savingHome}>
+        <h2 id="brew-customization-title" className="brew-customization-title" tabIndex={-1} ref={homeEditorHeading}>Arrange widgets</h2>
+        <div className="brew-widget-layout-choices" role="group" aria-label="Widget layout">
+          <button type="button" className="ghost-button compact-button" aria-pressed={layoutKind === "home"}
+            onClick={() => setLayoutKind("home")}>Home widgets</button>
+          <button type="button" className="ghost-button compact-button" aria-pressed={layoutKind === "live"}
+            onClick={() => setLayoutKind("live")}>Pinned while brewing</button>
+        </div>
+        {layoutKind === "home" && homeDraft.widgets.includes("bag-guide") && <label className="inline-toggle brew-widget-dock-toggle">
+          <input type="checkbox" checked={dockedGuidance}
+            onChange={(event) => setHomeDraft({ ...homeDraft, bagGuidanceDocked: event.target.checked })} />
+          Keep Bag guidance under Current bag
+        </label>}
+        {(layoutKind === "home" ? gridWidgets.length > 0 : homeDraft.liveWidgets.length > 0)
+          ? <p className="muted brew-widget-layout-hint">Drag the handles to move or resize. {layoutKind === "live" && "Gauges show example readings."}</p>
+          : <p className="muted brew-widget-layout-hint">{layoutKind === "home" && dockedGuidance
+            ? "Bag guidance is under Current bag."
+            : "Enable widgets in Widget settings to arrange them here."}</p>}
+        {layoutKind === "home" ? gridWidgets.length > 0 && <BrewWidgetGrid key="home" ids={gridWidgets} layouts={homeDraft.widgetLayouts?.home}
+          kind="home" sizeFor={(id) => HOME_WIDGET_SIZES[id]} labelFor={(id) => HOME_WIDGETS[id]} render={(id) => renderWidget(id, true)}
+          onChange={(columns, layout) => setHomeDraft({ ...homeDraft, widgetLayouts: {
+            ...homeDraft.widgetLayouts,
+            home: { ...homeDraft.widgetLayouts?.home, [columns]: { ...homeDraft.widgetLayouts?.home?.[columns], ...layout } }
+          } })} /> : <BrewGaugeRow key="live" home={homeDraft} model={widgetModel}
+          onLayoutChange={(columns, layout) => setHomeDraft({ ...homeDraft, widgetLayouts: {
+            ...homeDraft.widgetLayouts,
+            live: { ...homeDraft.widgetLayouts?.live, [columns]: { ...homeDraft.widgetLayouts?.live?.[columns], ...layout } }
+          } })} />}
+        {editorActions}
+      </fieldset> : gridWidgets.length > 0 && <section className="brew-widgets" aria-label="Home widgets">
+        <BrewWidgetGrid ids={gridWidgets} layouts={home.widgetLayouts?.home} kind="home"
+          sizeFor={(id) => HOME_WIDGET_SIZES[id]} labelFor={(id) => HOME_WIDGETS[id]} render={(id) => renderWidget(id)} />
+      </section>}
     </div>
   );
 }

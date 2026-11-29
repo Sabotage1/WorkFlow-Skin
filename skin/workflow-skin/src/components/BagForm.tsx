@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type Ref } from "react";
 import { bagPhotoMatches, type Bag } from "../lib/bags";
 import { BagPhotoEditor } from "./BagPhotoEditor";
 import type { ShotRecord } from "../api/types";
@@ -24,6 +24,7 @@ const noPhotos: Bag[] = [];
 const noShots: ShotRecord[] = [];
 
 export function BagForm({
+  ref,
   value,
   onChange,
   onCancel,
@@ -32,6 +33,7 @@ export function BagForm({
   shots = noShots,
   mode = "create"
 }: {
+  ref?: Ref<HTMLFormElement>;
   value: Bag;
   onChange: (value: Bag) => void;
   onCancel: () => void;
@@ -76,6 +78,8 @@ export function BagForm({
 
   return (
     <form
+      ref={ref}
+      tabIndex={-1}
       aria-label={editing ? "Edit a bag" : "Create a bag"}
       className="bag-form"
       onSubmit={(event) => {

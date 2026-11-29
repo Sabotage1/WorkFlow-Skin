@@ -13,6 +13,7 @@ export type BrewGaugeRange = { min: number; max: number; zones: BrewGaugeZone[] 
 export type BrewGaugeRanges = Partial<Record<BrewGauge, BrewGaugeRange>>;
 export const BREW_GAUGE_IDS = Object.keys(BREW_GAUGES) as BrewGauge[];
 export const MAX_GAUGE_ZONES = 6;
+export const BREW_GAUGE_PREVIEW_READINGS: Record<BrewGauge, number> = { pressure: 8, flow: 2.5, groupTemperature: 93, mixTemperature: 94 };
 
 export function brewGaugeLimits(id: BrewGauge, model: MachineModel) {
   // Decent's brew control limits and its published pump specifications.

@@ -155,6 +155,7 @@
 .apple-skin .panel,
 .apple-skin .brew-home-presets,
 .apple-skin .brew-home-recipe,
+.apple-skin .brew-home-bag,
 .apple-skin .brew-station,
 .apple-skin .brew-customization-editor {
   border-color: var(--highlight);
@@ -259,6 +260,8 @@
 .brew-visual-column { min-width: 0; display: grid; gap: 12px; }
 .apple-skin .brew-home-presets,
 .apple-skin .brew-home-recipe { padding: clamp(14px, 1.75vw, 21px); }
+.apple-skin .brew-home-recipe { padding-block: 3px; }
+.apple-skin .brew-home-bag { padding: 10px clamp(12px, 1.5vw, 20px); }
 .apple-skin .brew-home-section-heading { margin-bottom: 14px; }
 .apple-skin .brew-home h2,
 .apple-skin .brew-live-chart h2,
@@ -289,10 +292,13 @@
     radial-gradient(ellipse at 62% 47%, rgba(182, 130, 89, 0.27), transparent 68%),
     linear-gradient(140deg, var(--skin-surface), var(--skin-panel));
 }
-.apple-skin .brew-visual-column .de1-scene { width: 96%; max-width: 490px; margin: 8px auto 0; }
+.apple-skin .brew-visual-column .de1-scene { width: 96%; max-width: clamp(160px, calc(100vh - 362px), 420px); margin: 4px auto 0; }
+.apple-skin .brew-home .brew-station-heading { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
 .apple-skin .brew-station-title > span { margin-top: 2px; }
 .apple-skin .brew-customize-trigger { min-height: 44px; flex-shrink: 0; white-space: nowrap; font-size: 0.78rem; }
+.apple-skin .brew-arrange-trigger, .apple-skin .brew-appearance-trigger { min-width: 44px; }
 .apple-skin .brew-customization-editor { margin: 0; }
+.apple-skin .brew-widget-layout-editor { box-shadow: none; }
 .apple-skin .brew-home-finish {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr));
   align-items: start;
@@ -344,6 +350,12 @@
 }
 .apple-skin .workflow-more-overlay[data-open="true"] .workflow-more-panel { transform: scale(1); }
 .apple-skin .workflow-more-panel h2 { margin: 6px 10px 3px; }
+
+@media (min-width: 761px) and (max-height: 700px) {
+  .apple-skin .scale-brew-banner ~ .brew-home .brew-visual-column .de1-scene {
+    max-width: clamp(148px, calc(100vh - 447px), 255px);
+  }
+}
 
 @media (max-width: 760px) {
   .apple-skin,

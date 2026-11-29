@@ -1379,7 +1379,7 @@ describe("BrewPage workflow controls", () => {
     );
 
     fireEvent.click(screen.getByLabelText("Edit recipe"));
-    await userEvent.selectOptions(screen.getByLabelText("Current bag"), "bag-2");
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Current bag" }), "bag-2");
     expect(onSelectBag).toHaveBeenCalledWith("bag-2");
     expect(screen.getByText("Suggested grind 5.2")).toBeInTheDocument();
     expect(screen.getByText("18.5 g in → 41 g out")).toBeInTheDocument();

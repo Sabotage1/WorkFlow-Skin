@@ -47,11 +47,12 @@ export function BagsPage({
   const [draft, setDraft] = useState<Bag>(emptyBag);
   const [editingBagId, setEditingBagId] = useState<string | null>(null);
   const [showBagForm, setShowBagForm] = useState(false);
-  const [newBagFormVersion, setNewBagFormVersion] = useState(0);
+  const [bagFormOpenVersion, setBagFormOpenVersion] = useState(0);
   const [historyBagId, setHistoryBagId] = useState<string | null>(null);
   const [savedPhotos, setSavedPhotos] = useState<Bag[]>([]);
   const [status, setStatus] = useState<{ type: "success" | "error"; message: string } | null>(null);
   const errorBanner = useRef<HTMLParagraphElement>(null);
+  const bagForm = useRef<HTMLFormElement>(null);
   const visibleBags = useMemo(() => filterBags(bags, filters), [bags, filters]);
   const editingBag = editingBagId ? bags.find((bag) => bag.id === editingBagId) : undefined;
   const formOpen = showBagForm || Boolean(editingBag);
@@ -64,6 +65,11 @@ export function BagsPage({
   }, [status]);
 
   useEffect(() => {
+    bagForm.current?.scrollIntoView?.({ block: "start" });
+    bagForm.current?.focus({ preventScroll: true });
+  }, [bagFormOpenVersion]);
+
+  useEffect(() => {
     if (!formOpen || !loadSavedPhotos) return;
     let alive = true;
     void loadSavedPhotos().then((photos) => { if (alive) setSavedPhotos(photos); }).catch(() => undefined);
@@ -74,7 +80,7 @@ export function BagsPage({
     setDraft(emptyBag);
     setEditingBagId(null);
     setShowBagForm(true);
-    setNewBagFormVersion((version) => version + 1);
+    setBagFormOpenVersion((version) => version + 1);
     setStatus(null);
   };
 
@@ -127,7 +133,8 @@ export function BagsPage({
         {formOpen && (
           <section className="wide">
             <BagForm
-              key={editingBag?.id ?? `new-${newBagFormVersion}`}
+              key={editingBag?.id ?? `new-${bagFormOpenVersion}`}
+              ref={bagForm}
               value={draft}
               onChange={setDraft}
               savedPhotos={photoLibrary}
@@ -201,6 +208,7 @@ export function BagsPage({
                   setDraft(bag);
                   setEditingBagId(bag.id);
                   setShowBagForm(true);
+                  setBagFormOpenVersion((version) => version + 1);
                   setStatus(null);
                 }}
               >

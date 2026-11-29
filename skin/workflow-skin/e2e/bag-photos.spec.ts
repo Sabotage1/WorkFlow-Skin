@@ -77,6 +77,28 @@ async function mockBags(page: Page, sourcePhoto?: string) {
   return { beans, batches, grinds, historyOffsets };
 }
 
+test("brings the bag editor into view every time Edit is pressed", async ({ page }) => {
+  await page.setViewportSize({ width: 850, height: 480 });
+  await mockBags(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("button", { name: "Bags", exact: true }).click();
+  const edit = page.getByRole("button", { name: "Edit Original Halo" });
+  const editor = page.getByRole("form", { name: "Edit a bag" });
+  const field = editor.getByRole("textbox", { name: "Roaster" });
+
+  await edit.click();
+  await expect(editor).toBeFocused();
+  await expect(field).toBeInViewport({ ratio: 1 });
+  await expect(field).toHaveValue("Pilot");
+
+  await edit.scrollIntoViewIfNeeded();
+  await expect(field).not.toBeInViewport();
+  await edit.click();
+  await expect(editor).toBeFocused();
+  await expect(field).toBeInViewport({ ratio: 1 });
+});
+
 test("captures a front-camera bag photo, automatically reuses it by match, and keeps bag histories", async ({ page }, testInfo) => {
   const api = await mockBags(page);
   await page.addInitScript(() => {
@@ -119,7 +141,7 @@ test("captures a front-camera bag photo, automatically reuses it by match, and k
   await expect(page.getByText("Bag updated")).toBeVisible();
   expect(api.batches[0].extras).toMatchObject({ otherApp: { tag: "keep" }, workflowSkin: { photo } });
   await page.getByRole("button", { name: "Brew", exact: true }).click();
-  await expect(page.locator(".brew-home-recipe .bag-artwork img")).toHaveAttribute("src", photo!);
+  await expect(page.getByRole("region", { name: "Current bag" }).locator(".bag-artwork img")).toHaveAttribute("src", photo!);
   await expect(page.locator(".brew-widget .bag-artwork img")).toHaveAttribute("src", photo!);
   await openBags();
 
@@ -251,7 +273,7 @@ test("opens the current bag's brew and grind history from Brew", async ({ page }
   const api = await mockBags(page);
   await page.setViewportSize({ width: 390, height: 640 });
   await page.goto("/");
-  const card = page.getByRole("region", { name: "Next shot" });
+  const card = page.getByRole("region", { name: "Current bag" });
   await expect(card.getByLabel("Current bag")).toHaveValue("bag-origin");
   const history = card.getByRole("button", { name: "Bag history", exact: true });
   await expect(history).toHaveAttribute("aria-expanded", "false");

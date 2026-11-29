@@ -1,4 +1,5 @@
-import { normalizeBrewGauges, type BrewGauge, type BrewGaugeRanges } from "./brewGauges";
+import { BREW_GAUGE_IDS, normalizeBrewGauges, type BrewGauge, type BrewGaugeRanges } from "./brewGauges";
+import { GAUGE_WIDGET_SIZE, HOME_WIDGET_SIZES, normalizeWidgetLayouts, type WidgetLayouts } from "./widgetLayout";
 
 export const MACHINE_FINISHES = {
   black: { label: "Black", color: "#323637" },
@@ -60,6 +61,8 @@ export type BrewHomeSettings = {
   widgets: HomeWidget[];
   liveWidgets: BrewGauge[];
   gaugeRanges: BrewGaugeRanges;
+  bagGuidanceDocked?: boolean;
+  widgetLayouts?: { home?: WidgetLayouts<HomeWidget>; live?: WidgetLayouts<BrewGauge> };
   liveBagFields: LiveBagField[];
   model: MachineModel;
   finish: MachineFinish;
@@ -113,7 +116,12 @@ export function normalizeBrewHome(value: unknown, gaugeModel?: MachineModel): Br
     ? [...new Set(home.liveBagFields.filter((field): field is LiveBagField =>
       typeof field === "string" && Object.prototype.hasOwnProperty.call(LIVE_BAG_FIELDS, field)))]
     : ["artwork", "name"];
+  const layouts = home.widgetLayouts as BrewHomeSettings["widgetLayouts"];
+  const homeLayout = normalizeWidgetLayouts(layouts?.home, Object.keys(HOME_WIDGETS) as HomeWidget[], (id) => HOME_WIDGET_SIZES[id]);
+  const liveLayout = normalizeWidgetLayouts(layouts?.live, BREW_GAUGE_IDS, () => GAUGE_WIDGET_SIZE);
   return { widgets, liveBagFields, ...normalizeBrewGauges(home.liveWidgets, home.gaugeRanges, gaugeModel),
+    ...(home.bagGuidanceDocked === false ? { bagGuidanceDocked: false } : {}),
+    ...(homeLayout || liveLayout ? { widgetLayouts: { home: homeLayout, live: liveLayout } } : {}),
     model: home.model === "bengle" ? "bengle" : "de1", finish, benglePanel,
     caseColor: color(home.caseColor, MACHINE_FINISHES.custom.color),
     portafilter: handle(home.portafilter, finish), groupHandle: handle(home.groupHandle, finish),

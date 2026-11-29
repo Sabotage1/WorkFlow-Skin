@@ -1,6 +1,8 @@
 import type { ShotSnapshot } from "../api/types";
-import { BREW_GAUGES, defaultGaugeRange, limitGaugeRange, type BrewGauge, type BrewGaugeRange } from "../lib/brewGauges";
+import { BREW_GAUGES, BREW_GAUGE_PREVIEW_READINGS, defaultGaugeRange, limitGaugeRange, type BrewGauge, type BrewGaugeRange } from "../lib/brewGauges";
 import type { BrewHomeSettings, MachineModel } from "../lib/brewHome";
+import { GAUGE_WIDGET_SIZE, type WidgetColumns, type WidgetLayout } from "../lib/widgetLayout";
+import { BrewWidgetGrid } from "./BrewWidgetGrid";
 
 const GAUGE_RADIUS = 39;
 
@@ -59,14 +61,19 @@ export function BrewGaugeTile({ id, range, reading }: { id: BrewGauge; range: Br
   </div>;
 }
 
-export function BrewGaugeRow({ home, machine, model = home.model }: {
+export function BrewGaugeRow({ home, machine, model = home.model, onLayoutChange }: {
   home: BrewHomeSettings;
   machine?: ShotSnapshot["machine"];
   model?: MachineModel;
+  onLayoutChange?: (columns: WidgetColumns, layout: WidgetLayout<BrewGauge>) => void;
 }) {
   if (!home.liveWidgets.length) return null;
-  return <section className="brew-live-widgets wide" aria-label="Pinned brew widgets">
-    {home.liveWidgets.map((id) => <BrewGaugeTile key={id} id={id}
-      range={limitGaugeRange(id, home.gaugeRanges[id], model) ?? defaultGaugeRange(id, model)} reading={machine?.[id]} />)}
+  return <section className="brew-live-widgets wide" data-editing={Boolean(onLayoutChange) || undefined}
+    aria-label={onLayoutChange ? "Pinned widget layout" : "Pinned brew widgets"}>
+    <BrewWidgetGrid ids={home.liveWidgets} layouts={home.widgetLayouts?.live} kind="live"
+      sizeFor={() => GAUGE_WIDGET_SIZE} labelFor={(id) => BREW_GAUGES[id].label} onChange={onLayoutChange}
+      render={(id) => <BrewGaugeTile id={id}
+        range={limitGaugeRange(id, home.gaugeRanges[id], model) ?? defaultGaugeRange(id, model)}
+        reading={onLayoutChange ? BREW_GAUGE_PREVIEW_READINGS[id] : machine?.[id]} />} />
   </section>;
 }

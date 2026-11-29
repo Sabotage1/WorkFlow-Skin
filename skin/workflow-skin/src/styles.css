@@ -3578,6 +3578,7 @@ textarea {
 
 .brew-home-presets,
 .brew-home-recipe,
+.brew-home-bag,
 .brew-customization-editor,
 .brew-station {
   border: 1px solid var(--skin-border);
@@ -3627,15 +3628,13 @@ textarea {
 .brew-home .preset-button > button:first-child { min-height: 65px; }
 .brew-home .preset-button strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.brew-home-recipe {
-  display: grid;
-  gap: 12px;
-}
-
-.brew-home-recipe .settings-field { min-width: 0; }
-.brew-current-bag-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 8px; }
-.brew-current-bag-heading button { min-height: 44px; }
-.brew-recipe-editor { border-top: 1px solid var(--skin-border); }
+.brew-home-bag { display: grid; gap: 8px; }
+.brew-current-bag-label { font-weight: 700; }
+.brew-current-bag-selection { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.brew-current-bag-selection button { min-height: 44px; flex-shrink: 0; }
+.brew-current-bag-selection select { flex: 1; width: 100%; min-width: 0; min-height: 44px; text-overflow: ellipsis; }
+.brew-current-bag-selection .bag-artwork { width: 44px; height: 44px; flex-basis: 44px; }
+.brew-current-bag-selection .bag-artwork img { object-fit: contain; }
 .brew-recipe-editor summary {
   display: flex;
   align-items: center;
@@ -3662,7 +3661,7 @@ textarea {
 .brew-widgets { grid-column: 1 / -1; }
 .brew-customization-editor { margin: 10px 0 0; display: grid; gap: 14px; }
 .brew-customization-title { margin: 0; font-size: 1.1rem; scroll-margin-top: 16px; }
-.brew-home-finish, .brew-widgets { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 12px; }
+.brew-home-finish { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 12px; }
 .brew-home-finish select { width: 100%; }
 .brew-home-finish input[type="color"] { display: block; width: 52px; height: 42px; padding: 3px; }
 .brew-handle-picker { min-width: 0; display: grid; gap: 8px; align-content: start; }
@@ -3717,9 +3716,70 @@ textarea {
 .flow-calibration-fields > button { justify-self: start; }
 .flow-calibration-fields p { margin: 0; }
 .flow-calibration-steps { display: grid; gap: 8px; margin: 0; padding-left: 20px; }
-.brew-widget { min-width: 0; }
+.brew-widget { min-width: 0; overflow-wrap: break-word; overflow-wrap: anywhere; }
 .brew-widget h2 { margin-bottom: 10px; }
+.brew-widget button { min-width: 0; max-width: 100%; white-space: normal; }
 .brew-widget-last-shot { display: grid; gap: 4px; justify-items: start; }
+.brew-widget-docked { border-top: 1px solid var(--skin-border); padding-top: 9px; }
+.brew-widget-docked p { margin: 4px 0 0; }
+.brew-widget-docked .bag-guidance {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 12px;
+  border: 0;
+  margin: 4px 0 0;
+  padding: 0;
+}
+.brew-widget-docked .bag-guidance small { flex-basis: 100%; }
+
+.brew-widget-layout-editor { padding: 0; border: 0; background: transparent; }
+.brew-widget-layout-choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.brew-widget-layout-choices button { min-height: 44px; }
+.brew-widget-layout-choices [aria-pressed="true"] { border-color: var(--skin-accent); color: var(--skin-accent); }
+.brew-widget-dock-toggle { min-height: 44px; }
+.brew-widget-layout-hint { margin: 0; }
+.brew-widget-grid {
+  --widget-row: 50px;
+  position: relative;
+  min-width: 0;
+  display: grid;
+  grid-auto-rows: minmax(var(--widget-row), auto);
+  gap: 8px;
+  isolation: isolate;
+}
+.brew-widget-grid[data-kind="live"] { --widget-row: 72px; }
+.brew-widget-cell { min-width: 0; display: flex; flex-direction: column; }
+.brew-widget-cell > .brew-widget, .brew-widget-cell > .brew-gauge { flex: 1 0 auto; }
+.brew-widget-grid[data-editing] .brew-widget-cell {
+  position: relative;
+  border: 1px solid var(--skin-border);
+  border-radius: 16px;
+  padding: 2px;
+  background: var(--skin-panel);
+}
+.brew-widget-grid[data-editing] .brew-widget-cell[data-dragging] { z-index: 3; box-shadow: 0 8px 24px #0007; }
+.brew-widget-slot, .brew-widget-drop { pointer-events: none; border: 1px dashed var(--skin-border); border-radius: 12px; }
+.brew-widget-drop { border: 2px solid var(--skin-accent); z-index: 2; }
+.brew-widget-grips { display: flex; justify-content: space-between; gap: 4px; }
+.brew-widget-grip {
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  color: var(--skin-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+}
+.brew-widget-grip[data-handle="resize"] { cursor: nwse-resize; }
+.brew-widget-grip:active { background: var(--skin-surface); color: var(--skin-accent); }
+.brew-widget-grid[data-kind="live"] .brew-widget-cell[data-height="2"] .brew-gauge svg { max-height: 96px; }
 
 .brew-home-live {
   display: grid;
@@ -3732,14 +3792,15 @@ textarea {
   position: sticky;
   top: 4px;
   z-index: 8;
-  display: flex;
-  gap: 6px;
   border: 1px solid var(--skin-border);
   border-radius: 18px;
   padding: 5px 6px;
   background: var(--skin-panel);
   box-shadow: 0 6px 16px #0003;
+  max-height: 38vh;
+  overflow-y: auto;
 }
+.brew-live-widgets[data-editing] { position: static; width: 100%; max-width: 1180px; max-height: none; justify-self: center; overflow: visible; }
 .brew-gauge {
   flex: 1 1 0;
   min-width: 0;
@@ -3819,7 +3880,8 @@ textarea {
   -webkit-mask: url("/de1xl.webp") center / 100% 100% no-repeat;
   mask: url("/de1xl.webp") center / 100% 100% no-repeat;
 }
-.brew-station[data-model="de1"][data-chassis="white"] .de1-photo { transform: translateX(0.7%); }
+.brew-station[data-model="de1"][data-chassis="white"] .de1-photo,
+.brew-station[data-model="de1"][data-chassis="white"] .de1-tablet-graph { transform: translateX(0.7%); }
 .de1-tablet-graph { z-index: 3; pointer-events: none; }
 .de1-case-overlay, .de1-tablet-case {
   clip-path: polygon(68.3% 17.6%,90.6% 20.9%,92.1% 22.6%,93.2% 25.4%,92.7% 55.3%,91.9% 58.2%,88.5% 61.9%,67.9% 73.9%,67.8% 34.9%,66.6% 31.6%,64.3% 29.9%);
@@ -3950,6 +4012,18 @@ textarea {
   .workflow-more-panel, .menu-collapsed .workflow-more-panel { top: auto; bottom: 74px; left: auto; right: 12px; max-height: calc(100% - 90px); }
   .side-nav > .nav-button { flex-direction: column; justify-content: center; gap: 2px; }
   .side-nav > .nav-button span { display: inline; font-size: 11px; }
+}
+
+@media (max-width: 1100px) {
+  .brew-arrange-trigger { width: 44px; padding: 0; justify-content: center; }
+  .brew-arrange-trigger span { display: none; }
+  .brew-appearance-trigger span span { display: none; }
+  .brew-home .brew-station-heading { gap: 6px; }
+}
+
+@media (max-width: 920px) {
+  .brew-appearance-trigger { width: 44px; padding: 0; justify-content: center; }
+  .brew-appearance-trigger span { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

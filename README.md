@@ -6,8 +6,8 @@ This repository is the public home for the WorkFlow Skin release asset and the c
 
 ## WorkFlow Skin 0.6
 
-- [GitHub release and installable ZIP](https://github.com/Sabotage1/WorkFlow-Skin/releases/tag/v0.6.0)
-- [Full feature list, setup paths, and screenshots](docs/releases/workflow-0.6.0.md)
+- [WorkFlow Skin v0.6.1 release and installable ZIP](https://github.com/Sabotage1/WorkFlow-Skin/releases/tag/v0.6.1)
+- [WorkFlow 0.6 feature overview, setup paths, and screenshots](docs/releases/workflow-0.6.0.md)
 - Community API at `https://workflow-skin-community.sabotage1.workers.dev`
 
 The 0.6 release brings a redesigned Brew home, animated DE1 and Bengle
@@ -124,7 +124,10 @@ WorkFlow Skin turns the machine screen into a complete espresso workflow surface
 Brew keeps presets, the current bag and the next recipe together. Open
 **Customize home** to choose a DE1 or Bengle illustration and its finish. Open
 **Widgets** to preview and add home cards or configure the gauges and bag details
-shown during brewing.
+shown during brewing. Use **Arrange** to move and resize home widgets and pinned
+brew gauges on a grid, then choose **Save home**. The current bag and its artwork
+sit beneath the machine. If Bag guidance is enabled, it appears below the bag by
+default and can be moved into the widget grid from **Arrange**.
 
 During extraction, the machine illustration shows a pour and live pressure, flow,
 and temperature traces on its tablet. Cup fill uses measured weight when available
