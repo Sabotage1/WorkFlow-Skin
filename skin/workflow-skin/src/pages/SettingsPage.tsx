@@ -15,6 +15,7 @@ import type {
 import { bagTitle, type Bag } from "../lib/bags";
 import {
   DEFAULT_COMMUNITY_API_BASE_URL,
+  DEFAULT_NOTIFICATION_COLOR,
   DEFAULT_SKIN_THEMES,
   DEFAULT_R2_MEASURE_DELAY_SECONDS,
   EDITABLE_SKIN_THEME_IDS,
@@ -23,6 +24,7 @@ import {
   hiddenMainMenuItemIdsForSettings,
   mainMenuItemsForSettings,
   MAX_AUTO_SLEEP_MINUTES,
+  MAX_NOTIFICATION_DURATION_SECONDS,
   MAX_PRESET_SLOT_COUNT,
   MAX_R2_MEASURE_DELAY_SECONDS,
   MAX_SKIN_FONT_SCALE,
@@ -692,6 +694,23 @@ export function SettingsPage({
               Show scale disconnection alerts
             </label>
             <span id="scale-disconnection-alerts-help">Turn off to skip scale warnings and confirmations. Decaid’s scale requirements still apply.</span>
+            <div className="notification-settings">
+              <label className="settings-field">
+                Popup duration (seconds)
+                <input type="number" min={1} max={MAX_NOTIFICATION_DURATION_SECONDS} step={1}
+                  value={numberInputValue(draftSettings.notificationDurationSeconds)}
+                  onChange={(event) => updateDraftSettings({ notificationDurationSeconds: numberInputDraft(event.target.value) })} />
+              </label>
+              <div className="skin-background-setting">
+                <label className="settings-field" htmlFor="notification-color">Popup color</label>
+                <div>
+                  <input id="notification-color" type="color" value={draftSettings.notificationColor ?? DEFAULT_NOTIFICATION_COLOR}
+                    onChange={(event) => updateDraftSettings({ notificationColor: event.target.value })} />
+                  <button type="button" className="ghost-button compact-button" disabled={!draftSettings.notificationColor}
+                    onClick={() => updateDraftSettings({ notificationColor: undefined })}>Reset popup color</button>
+                </div>
+              </div>
+            </div>
             <label className="settings-field settings-slider-field">
               <span>Font size</span>
               <span className="settings-slider-row">

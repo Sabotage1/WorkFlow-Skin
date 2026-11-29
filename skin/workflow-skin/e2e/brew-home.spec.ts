@@ -633,9 +633,11 @@ test("animates the Bengle cup without a scale and labels the estimate", async ({
 test("warns before a weight-based brew and lets the user continue an active shot", async ({ page }) => {
   const api = await mockStation(page, { scale: false });
   await page.goto("/");
-  await expect(page.getByText("This profile uses the scale for weight-based stops.")).toBeVisible();
+  const notifications = page.locator(".status-toasts");
+  await expect(notifications.getByText("This profile uses the scale for weight-based stops.")).toBeVisible();
+  await expect(page.locator(".page-surface").getByText("Scale is not connected")).toHaveCount(0);
   api.measure("pouring", 6, 0);
-  await expect(page.getByText("The shot is running. Continue without weight-based stops?")).toBeVisible();
+  await expect(notifications.getByText("The shot is running. Continue without weight-based stops?")).toBeVisible();
   await page.getByRole("button", { name: "Continue without scale" }).click();
   await expect(page.getByRole("button", { name: "Continue without scale" })).toHaveCount(0);
   await expect(page.locator(".de1-stream")).toHaveAttribute("data-pouring", "true");
@@ -649,7 +651,8 @@ test("respects a native no-scale block and can stop an allowed shot", async ({ p
   api.blockShot();
   await expect(page.getByText("Decaid blocked this shot without a scale")).toBeVisible();
   await expect(page.getByRole("button", { name: "Continue without scale" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Dismiss", exact: true }).click();
+  await page.locator(".status-toast").filter({ hasText: "Decaid blocked this shot without a scale" })
+    .getByRole("button", { name: "Dismiss notification" }).click();
   api.measure("pouring", 8, 0);
   await page.getByRole("button", { name: "Stop shot", exact: true }).click();
   await expect.poll(() => api.stateCommands).toEqual(["idle"]);
@@ -667,6 +670,67 @@ test("waits for consent before starting a Work Flow brew with no scale", async (
   await expect(page.getByRole("button", { name: "Continue without scale" })).toHaveCount(0);
 });
 
+test("shows save notifications at the bottom until dismissed or 20 seconds pass", async ({ page }, testInfo) => {
+  await page.clock.install();
+  await mockStation(page, { targetYield: null });
+  await page.goto("/");
+  const toast = page.locator(".status-toast");
+  const save = async (enabled: boolean) => {
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page.getByRole("tab", { name: "Skin settings" }).click();
+    await page.getByRole("checkbox", { name: "Show scale disconnection alerts" }).setChecked(enabled);
+    await page.getByRole("button", { name: "Save settings", exact: true }).click();
+    await expect(toast.getByRole("status")).toHaveText("Settings saved.");
+    await page.getByRole("button", { name: "Brew", exact: true }).click();
+    await expect(toast).toBeVisible();
+  };
+  await save(false);
+  await expect(page.locator(".status-toasts")).toHaveCSS("position", "fixed");
+  await expect(page.locator(".page-surface").getByText("Settings saved.", { exact: true })).toHaveCount(0);
+  const bounds = (await toast.boundingBox())!;
+  expect(page.viewportSize()!.height - bounds.y - bounds.height).toBeCloseTo(16, 0);
+  await page.screenshot({ path: testInfo.outputPath("brew-status-toast.png") });
+
+  await page.clock.fastForward(19_000);
+  await expect(toast).toBeVisible();
+  await page.clock.fastForward(1_000);
+  await expect(toast).toHaveCount(0);
+
+  await save(true);
+  await toast.getByRole("button", { name: "Dismiss notification" }).click();
+  await expect(toast).toHaveCount(0);
+});
+
+test("persists the selected popup duration and color and uses both for saved messages", async ({ page }) => {
+  await page.clock.install();
+  await mockStation(page, { targetYield: null });
+  const openSkinSettings = async () => {
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page.getByRole("tab", { name: "Skin settings" }).click();
+  };
+  await page.goto("/");
+  await openSkinSettings();
+  const seconds = page.getByLabel("Popup duration (seconds)", { exact: true });
+  const color = page.getByLabel("Popup color", { exact: true });
+  await expect(seconds).toHaveValue("20");
+  await seconds.fill("5");
+  await color.fill("#f5e2a6");
+  await page.getByRole("button", { name: "Save settings", exact: true }).click();
+  const toast = page.locator(".status-toast").filter({ hasText: "Settings saved." });
+  await expect(toast).toHaveCSS("background-color", "rgb(245, 226, 166)");
+  await expect(toast.getByRole("status")).toHaveCSS("color", "rgb(0, 0, 0)");
+  await page.clock.fastForward(4_000);
+  await expect(toast).toBeVisible();
+  await page.clock.fastForward(1_000);
+  await expect(toast).toHaveCount(0);
+  await page.reload();
+  await openSkinSettings();
+  await expect(seconds).toHaveValue("5");
+  await expect(color).toHaveValue("#f5e2a6");
+});
+
 test("can turn off scale disconnection alerts and keeps the setting after reload", async ({ page }) => {
   const api = await mockStation(page, { scale: false });
   await page.goto("/");
@@ -681,7 +745,7 @@ test("can turn off scale disconnection alerts and keeps the setting after reload
   await expect.poll(() => api.scaleAlerts).toBe(false);
   await page.reload();
   await expect(page.getByRole("region", { name: "Shot station" })).toBeVisible();
-  const alerts = page.locator(".scale-brew-banner");
+  const alerts = page.locator(".status-toast").filter({ hasText: /Scale is not connected|Scale connection lost|blocked this shot without a scale/ });
   await expect(alerts).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Scale", exact: true })).toBeVisible();
   api.blockShot();
@@ -708,7 +772,7 @@ for (const blockOnNoScale of [false, true]) {
       await expect.poll(() => api.stateCommands).toEqual(["espresso"]);
       await expect(page.getByRole("heading", { name: "Live graph" })).toBeVisible();
     }
-    await expect(page.locator(".scale-brew-banner")).toHaveCount(0);
+    await expect(page.locator(".status-toast").filter({ hasText: /Scale is not connected|Scale connection lost|blocked this shot without a scale/ })).toHaveCount(0);
   });
 }
 

@@ -114,6 +114,7 @@ export function BrewPage({
   onSelectBag,
   bagHistory,
   onSaveHome,
+  onHomeEditorError,
   onOpenShot
 }: {
   workflow: Workflow;
@@ -134,6 +135,7 @@ export function BrewPage({
   onSelectBag?: (bagId: string) => void;
   bagHistory?: Omit<ComponentProps<typeof BagHistory>, "bag" | "openShot">;
   onSaveHome?: (home: BrewHomeSettings) => Promise<void>;
+  onHomeEditorError?: (message: string | null) => void;
   onOpenShot?: (shot: ShotRecord) => void;
 }) {
   const selectedBag = bags.find((bag) => bag.id === workflow.context?.beanBatchId);
@@ -155,7 +157,6 @@ export function BrewPage({
   const homeEditorHeading = useRef<HTMLHeadingElement>(null);
   const homeEditorTrigger = useRef<HTMLButtonElement>(null);
   const activeHomeEditor = homeDraft ? homeEditor : null;
-  const [homeError, setHomeError] = useState<string | null>(null);
   const [savingHome, setSavingHome] = useState(false);
   const home = settings.brewHome ?? normalizeBrewHome(undefined);
   const layoutHome = activeHomeEditor === "layout" && homeDraft ? homeDraft : home;
@@ -220,7 +221,7 @@ export function BrewPage({
 
   const openHomeEditor = (editor: typeof homeEditor, trigger: HTMLButtonElement) => {
     homeEditorTrigger.current = trigger;
-    setHomeError(null);
+    onHomeEditorError?.(null);
     setHomeEditor(editor);
     if (editor === "layout") setLayoutKind((homeDraft ?? home).widgets.length ? "home" : "live");
     setHomeDraft(homeDraft && homeEditor === editor ? null : homeDraft ?? normalizeBrewHome(home, widgetModel));
@@ -233,11 +234,11 @@ export function BrewPage({
       const error = range && gaugeRangeError(id, range, widgetModel);
       if (error) {
         setHomeEditor("widgets");
-        setHomeError(`Check the ${BREW_GAUGES[id].label.toLowerCase()} range and zones. ${error}`);
+        onHomeEditorError?.(`Check the ${BREW_GAUGES[id].label.toLowerCase()} range and zones. ${error}`);
         return;
       }
     }
-    setHomeError(null);
+    onHomeEditorError?.(null);
     setSavingHome(true);
     try { await onSaveHome(normalizeBrewHome(homeDraft, widgetModel)); setHomeDraft(null); }
     catch { /* Keep the draft open so the user can retry. */ }
@@ -249,7 +250,7 @@ export function BrewPage({
     selectedProfileId={selectedProfileId} onApplyProfile={editing ? undefined : onApplyProfile}
     onOpenShot={editing ? undefined : onOpenShot} />;
   const editorActions = <div className="recipe-actions">
-    <button type="button" className="ghost-button" onClick={() => setHomeDraft(null)}>Cancel</button>
+    <button type="button" className="ghost-button" onClick={() => { onHomeEditorError?.(null); setHomeDraft(null); }}>Cancel</button>
     <button type="button" className="primary-button" onClick={() => void saveHome()}>{savingHome ? "Saving…" : "Save home"}</button>
   </div>;
 
@@ -379,8 +380,7 @@ export function BrewPage({
                 onFinish={(groupHandle) => setHomeDraft({ ...homeDraft, groupHandle })}
                 onColor={(groupHandleColor) => setHomeDraft({ ...homeDraft, groupHandleColor })} />
             </>}
-          </div> : <BrewWidgetPicker home={homeDraft} model={widgetModel} onChange={(next) => { setHomeError(null); setHomeDraft(next); }} />}
-          {homeError && <p className="brew-gauge-error" role="alert">{homeError}</p>}
+          </div> : <BrewWidgetPicker home={homeDraft} model={widgetModel} onChange={(next) => { onHomeEditorError?.(null); setHomeDraft(next); }} />}
           {editorActions}
         </fieldset>}
       </div>

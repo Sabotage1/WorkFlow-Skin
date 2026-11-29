@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import skinManifest from "../skin-manifest.json";
+import { NotificationPopup, notificationTextColor } from "./components/NotificationPopup";
 import { CommunityApi } from "./api/community";
 import { apiBaseUrl, isTransientApiError, ReaPrimeApi, ReaPrimeApiError, type CreateGrinderPayload } from "./api/reaprime";
 import { executeR2Measurement, extractR2Tds, findDifluidR2Sensor, isPluginR2Sensor } from "./api/sensors";
@@ -711,7 +712,7 @@ export function App() {
   const moreTriggerRef = useRef<HTMLButtonElement>(null);
   const morePanelRef = useRef<HTMLElement>(null);
   const [editingSlotIndex, setEditingSlotIndex] = useState<number | null>(null);
-  const [status, setStatus] = useState<{ type: "success" | "error"; message: string } | null>(null);
+  const [status, setStatus] = useState<{ type: "success" | "error"; message: string; source?: "home-editor" } | null>(null);
   const [scaleStartPrompt, setScaleStartPrompt] = useState(false);
   const confirmScalelessStart = useRef<((accepted: boolean) => void) | null>(null);
   const [scalelessAccepted, setScalelessAccepted] = useState(false);
@@ -802,6 +803,14 @@ export function App() {
   const flowCalibration = useMemo(() => new FlowCalibration(api, SKIN_NAMESPACE), [api]);
   const [loadedFlowTest, setLoadedFlowTest] = useState(readFlowTestSession);
   const data = useReaData(api);
+  const notificationDurationSeconds = data.settings.notificationDurationSeconds;
+  useEffect(() => {
+    if (!status) return;
+    const timer = window.setTimeout(() => {
+      setStatus((current) => current === status ? null : current);
+    }, notificationDurationSeconds * 1000);
+    return () => window.clearTimeout(timer);
+  }, [status, notificationDurationSeconds]);
   const savedWifeMode = data.settings.wifeMode?.enabled ? data.settings.wifeMode : null;
   const [sessionWifeMode, setSessionWifeMode] = useState<WifeModeSettings | null>();
   const wifeMode = sessionWifeMode === undefined ? savedWifeMode : sessionWifeMode;
@@ -3629,6 +3638,53 @@ export function App() {
     if (item === "review") openLatestReview();
     else setPage(item === "brew" && showLivePage ? "live" : item);
   };
+  const notifications = <div className="status-toasts">
+    {status && <NotificationPopup tone={status.type === "error" ? "error" : undefined} onDismiss={() => setStatus(null)}>
+      {status.message}
+    </NotificationPopup>}
+    {data.error && <NotificationPopup key={data.error} tone="error" timeoutSeconds={notificationDurationSeconds}>{data.error}</NotificationPopup>}
+    {page === "brew" && !data.loaded && <NotificationPopup>
+      <strong>Loading presets…</strong><span>Connecting to your saved workflow.</span>
+    </NotificationPopup>}
+    {softwareUpdates.firmwareBusy && page !== "settings" && <NotificationPopup actions={
+      <button type="button" className="ghost-button compact-button" onClick={() => setPage("settings")}>View update</button>
+    }>Machine firmware update in progress. Keep the machine and tablet powered on.</NotificationPopup>}
+    {(page === "brew" || page === "review") && loadedFlowTest && data.workflow.profile?.title === flowTestProfile(loadedFlowTest.test).title && (
+      <NotificationPopup actions={
+        <button type="button" className="ghost-button compact-button" disabled={!isIdleMode(currentMachineMode)}
+          onClick={() => void restoreFlowTest().catch((error) => setStatus({ type: "error", message: errorMessage(error) }))}>
+          Restore previous profile
+        </button>
+      }>Flow calibration test loaded</NotificationPopup>
+    )}
+    {showScaleDisconnectionAlerts && (scaleStartPrompt || showScalelessShotPrompt) && <NotificationPopup tone="error" actions={<>
+      <button type="button" className="primary-button compact-button" disabled={stoppingScalelessShot}
+        onClick={continueWithoutScale}>Continue without scale</button>
+      <button type="button" className="ghost-button compact-button" disabled={stoppingScalelessShot}
+        onClick={() => void (scaleStartPrompt ? cancelDrinkWorkflow() : stopScalelessShot())}>
+        {scaleStartPrompt ? "Cancel Work Flow" : stoppingScalelessShot ? "Stopping shot…" : "Stop shot"}
+      </button>
+    </>}>
+      <strong>{liveTelemetry.shotLifecycle?.scaleLost ? "Scale connection lost" : "Scale is not connected"}</strong>
+      <span>{scaleStartPrompt ? "This profile uses the scale. Start without weight-based stops?"
+        : "The shot is running. Continue without weight-based stops?"}</span>
+    </NotificationPopup>}
+    {showScaleDisconnectionAlerts && (page === "brew" || page === "live") && showScaleAbort && (
+      <NotificationPopup key={blockedScaleKey} tone="error" timeoutSeconds={notificationDurationSeconds}
+        onDismiss={() => setDismissedScaleAbort(blockedScaleKey)} actions={
+          <button type="button" className="ghost-button compact-button" onClick={() => void forceScaleConnection()}>Connect scale</button>
+        }>
+        <strong>Decaid blocked this shot without a scale</strong><span>Connect the scale and start again.</span>
+      </NotificationPopup>
+    )}
+    {showScaleDisconnectionAlerts && page === "brew" && data.loaded && !brewingCoffee && !scaleAvailable && !showScaleAbort && !scaleStartPrompt && selectedWorkflowNeedsScale && (
+      <NotificationPopup timeoutSeconds={notificationDurationSeconds} actions={
+        <button type="button" className="ghost-button compact-button" onClick={() => void forceScaleConnection()}>Connect scale</button>
+      }>
+        <strong>Scale is not connected</strong><span>This profile uses the scale for weight-based stops.</span>
+      </NotificationPopup>
+    )}
+  </div>;
 
   const navIconSize = 20;
   const theme = activeSkinTheme(data.settings);
@@ -3644,11 +3700,16 @@ export function App() {
     "--skin-muted": theme.muted,
     "--skin-accent": theme.accent,
     "--skin-accent-alt": theme.accentAlt,
+    ...(data.settings.notificationColor ? {
+      "--notification-bg": data.settings.notificationColor,
+      "--notification-text": notificationTextColor(data.settings.notificationColor)
+    } : {}),
     fontSize: `${data.settings.skinFontScale}%`
   } as CSSProperties;
 
   return (
     <main className={data.settings.menuCollapsed ? "app-shell apple-skin menu-collapsed" : "app-shell apple-skin"} style={shellStyle}>
+      {!editingSlot && notifications}
       {waterLow && waterRefillVisible && !waterRefillAcknowledged && !waterRefillAlertSuppressed && (
         <WaterRefillOverlay detail={waterLowDetail} onConfirm={confirmWaterRefill} />
       )}
@@ -3735,72 +3796,11 @@ export function App() {
         </section>
       </div>}
       <section className={`page-surface${page === "brew" || page === "live" ? " brew-home-surface" : ""}`}>
-        {softwareUpdates.firmwareBusy && page !== "settings" && <div className="firmware-update-banner" role="status">
-          <span>Machine firmware update in progress. Keep the machine and tablet powered on.</span>
-          <button type="button" className="ghost-button" onClick={() => setPage("settings")}>View update</button>
-        </div>}
         {page !== "bags" && page !== "community" && <h1 className="visually-hidden">{navById[primaryPage].label}</h1>}
-        {(page === "brew" || page === "review") && loadedFlowTest && data.workflow.profile?.title === flowTestProfile(loadedFlowTest.test).title && (
-          <div className="firmware-update-banner" role="status">
-            <span>Flow calibration test loaded</span>
-            <button type="button" className="ghost-button" disabled={!isIdleMode(currentMachineMode)}
-              onClick={() => void restoreFlowTest().catch((error) => setStatus({ type: "error", message: errorMessage(error) }))}>
-              Restore previous profile
-            </button>
-          </div>
-        )}
         {(page === "review" || page === "history") && <div className="shots-switch" role="group" aria-label="Shots view">
           <button type="button" className="ghost-button compact-button" aria-pressed={page === "review"} onClick={openLatestReview}>Latest</button>
           <button type="button" className="ghost-button compact-button" aria-pressed={page === "history"} onClick={() => setPage("history")}>History</button>
         </div>}
-        {data.error && (
-          <p className="muted" role="alert" aria-live="assertive">
-            {data.error}
-          </p>
-        )}
-        {status && !editingSlot && (
-          <p
-            className={status.type === "error" ? "status-message error" : "status-message"}
-            role={status.type === "error" ? "alert" : "status"}
-            aria-live={status.type === "error" ? "assertive" : "polite"}
-          >
-            {status.message}
-          </p>
-        )}
-        {showScaleDisconnectionAlerts && (scaleStartPrompt || showScalelessShotPrompt) && <div className="scale-brew-banner" role="alert" data-active="true">
-          <div>
-            <strong>{liveTelemetry.shotLifecycle?.scaleLost ? "Scale connection lost" : "Scale is not connected"}</strong>
-            <span>{scaleStartPrompt ? "This profile uses the scale. Start without weight-based stops?"
-              : "The shot is running. Continue without weight-based stops?"}</span>
-          </div>
-          <div className="row-actions">
-            <button type="button" className="primary-button compact-button" disabled={stoppingScalelessShot}
-              onClick={continueWithoutScale}>Continue without scale</button>
-            <button type="button" className="ghost-button compact-button" disabled={stoppingScalelessShot}
-              onClick={() => void (scaleStartPrompt ? cancelDrinkWorkflow() : stopScalelessShot())}>
-              {scaleStartPrompt ? "Cancel Work Flow" : stoppingScalelessShot ? "Stopping shot…" : "Stop shot"}
-            </button>
-          </div>
-        </div>}
-        {showScaleDisconnectionAlerts && (page === "brew" || page === "live") && showScaleAbort && <div className="scale-brew-banner" role="alert">
-          <div><strong>Decaid blocked this shot without a scale</strong><span>Connect the scale and start again.</span></div>
-          <div className="row-actions">
-            <button type="button" className="ghost-button compact-button" onClick={() => void forceScaleConnection()}>Connect scale</button>
-            <button type="button" className="ghost-button compact-button" onClick={() => setDismissedScaleAbort(blockedScaleKey)}>Dismiss</button>
-          </div>
-        </div>}
-        {showScaleDisconnectionAlerts && page === "brew" && data.loaded && !brewingCoffee && !scaleAvailable && !showScaleAbort && !scaleStartPrompt && selectedWorkflowNeedsScale && (
-          <div className="scale-brew-banner" role="status">
-            <div><strong>Scale is not connected</strong><span>This profile uses the scale for weight-based stops.</span></div>
-            <button type="button" className="ghost-button compact-button" onClick={() => void forceScaleConnection()}>Connect scale</button>
-          </div>
-        )}
-        {page === "brew" && !data.loaded && (
-          <div className="panel wide brew-startup-loading" role="status" aria-live="polite">
-            <strong>Loading presets…</strong>
-            <span>Connecting to your saved workflow.</span>
-          </div>
-        )}
         {page === "brew" && data.loaded && (
           <BrewPage
             workflow={displayWorkflow}
@@ -3830,6 +3830,8 @@ export function App() {
             }}
             bagHistory={{ loadBrews: loadBagBrews, loadGrinds: loadBagGrinds, addGrind: addBagGrind }}
             onOpenShot={(shot) => void openHistoryShotReview(shot)}
+            onHomeEditorError={(message) => setStatus((current) => message ? { type: "error", message, source: "home-editor" }
+              : current?.source === "home-editor" ? null : current)}
             onSaveHome={async (brewHome) => {
               try { await data.persistSettings({ ...data.settings, brewHome }); }
               catch (error) {
@@ -4044,6 +4046,7 @@ export function App() {
         )}
         {editingSlot && (
           <div className="preset-editor" role="dialog" aria-modal="true" aria-labelledby="preset-editor-title">
+            {notifications}
             <div className="preset-editor-panel">
               <div className="form-header">
                 <div>
@@ -4054,15 +4057,6 @@ export function App() {
                   Cancel
                 </button>
               </div>
-              {status && (
-                <p
-                  className={status.type === "error" ? "status-message error" : "status-message"}
-                  role={status.type === "error" ? "alert" : "status"}
-                  aria-live={status.type === "error" ? "assertive" : "polite"}
-                >
-                  {status.message}
-                </p>
-              )}
               <div className="preset-source-tabs" role="tablist" aria-label="Preset type">
                 <button
                   type="button"

@@ -351,12 +351,6 @@
 .apple-skin .workflow-more-overlay[data-open="true"] .workflow-more-panel { transform: scale(1); }
 .apple-skin .workflow-more-panel h2 { margin: 6px 10px 3px; }
 
-@media (min-width: 761px) and (max-height: 700px) {
-  .apple-skin .scale-brew-banner ~ .brew-home .brew-visual-column .de1-scene {
-    max-width: clamp(148px, calc(100vh - 447px), 255px);
-  }
-}
-
 @media (max-width: 760px) {
   .apple-skin,
   .apple-skin.menu-collapsed {

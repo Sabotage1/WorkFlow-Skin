@@ -110,7 +110,13 @@ export interface SkinSettings {
   customSkinThemes: Record<EditableSkinThemeId, SkinThemePalette>;
   topStatusIndicatorIds: TopStatusIndicatorId[];
   showScaleDisconnectionAlerts: boolean;
+  notificationDurationSeconds: number;
+  notificationColor?: string;
 }
+
+export const DEFAULT_NOTIFICATION_DURATION_SECONDS = 20;
+export const MAX_NOTIFICATION_DURATION_SECONDS = Math.floor(2_147_483_647 / 1000);
+export const DEFAULT_NOTIFICATION_COLOR = "#162328";
 
 export const SKIN_NAMESPACE = "workflow-skin";
 export const SETTINGS_KEY = "settings";
@@ -218,6 +224,7 @@ export function createDefaultSkinSettings(): SkinSettings {
     },
     topStatusIndicatorIds: [...DEFAULT_TOP_STATUS_INDICATORS],
     showScaleDisconnectionAlerts: true,
+    notificationDurationSeconds: DEFAULT_NOTIFICATION_DURATION_SECONDS,
     shownProfileIds: [],
     profileWorkflows: {},
     drinkWorkflows: []
@@ -478,6 +485,9 @@ export function normalizeSkinSettings(value: unknown): SkinSettings {
     customSkinThemes: normalizeCustomSkinThemes(value.customSkinThemes),
     topStatusIndicatorIds: topStatusIndicatorIdsForSettings({ topStatusIndicatorIds: value.topStatusIndicatorIds }),
     showScaleDisconnectionAlerts: value.showScaleDisconnectionAlerts !== false,
+    notificationDurationSeconds: typeof value.notificationDurationSeconds === "number" && Number.isFinite(value.notificationDurationSeconds)
+      ? Math.min(MAX_NOTIFICATION_DURATION_SECONDS, Math.max(1, Math.round(value.notificationDurationSeconds)))
+      : DEFAULT_NOTIFICATION_DURATION_SECONDS,
     shownProfileIds: normalizeStringList(value.shownProfileIds),
     profileWorkflows: normalizeProfileWorkflows(value.profileWorkflows),
     ...(value.flowCalibrationUsed === true ? { flowCalibrationUsed: true } : {}),
@@ -486,6 +496,8 @@ export function normalizeSkinSettings(value: unknown): SkinSettings {
 
   const backgroundColor = normalizeColor(value.skinBackgroundColor, "");
   if (backgroundColor) settings.skinBackgroundColor = backgroundColor;
+  const notificationColor = normalizeColor(value.notificationColor, "");
+  if (notificationColor) settings.notificationColor = notificationColor;
   if (typeof value.startupProfileId === "string") settings.startupProfileId = value.startupProfileId;
   if (isPlainRecord(value.wifeMode)) {
     const mode = value.wifeMode;
