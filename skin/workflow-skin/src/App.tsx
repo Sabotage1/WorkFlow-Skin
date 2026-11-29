@@ -68,6 +68,7 @@ import {
   isBrewingMode,
   isIdleMode,
   isSleepingMode,
+  isSteamFlowing,
   isSteamingMode,
   resolveMachineModeSnapshot,
   shouldPollMachineState,
@@ -1015,8 +1016,8 @@ export function App() {
   const workflowLiveVisible = Boolean(drinkWorkflowRun.workflow && drinkWorkflowBusy);
   const showLivePage = page === "live" && (brewingCoffee || holdingCompletedBrewOnLivePage || workflowLiveVisible);
   const steamingMilk = isSteamingMode(currentMachineMode);
-  const steamFlowing = steamingMilk && (!currentMachineSubstate ||
-    ["pouring", "steaming", "puffing"].includes(compactMachineMode(currentMachineSubstate)));
+  // Follow the live phase for the visual so a short puff between polls is visible.
+  const steamFlowing = isSteamFlowing(liveMachineState?.state ? liveMachineState : resolvedMachineMode);
   const manualScaleRetareAllowedRef = useRef(false);
   manualScaleRetareAllowedRef.current =
     !brewingCoffee && !steamingMilk && compactMachineMode(currentMachineMode) !== "hotwater" &&

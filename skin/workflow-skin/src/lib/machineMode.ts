@@ -41,6 +41,15 @@ export function isSteamingMode(state: string | undefined): boolean {
   return mode === "steam" || mode === "steaming" || mode === "puffing" || mode.includes("steam");
 }
 
+export function isSteamFlowing({ state, substate }: MachineModeSnapshot): boolean {
+  const mode = compactMachineMode(state);
+  if (!["steam", "steaming", "steamrinse", "puffing"].includes(mode)) return false;
+
+  // Decaid can report idle as the substate when the machine has no steam phase.
+  const phase = compactMachineMode(substate);
+  return ["", "idle", "pouring", "steaming", "puffing"].includes(phase);
+}
+
 export function isIdleMode(state: string | undefined): boolean {
   return compactMachineMode(state) === "idle";
 }

@@ -234,7 +234,9 @@ export function BrewStation({ appearance, shot, bag, profileTitle, action, steam
           benglePanel={benglePanel} whiteChassis={whiteChassis} clearChassis={appearance.finish === "clear"} />
         <div className="de1-stream" data-pouring={shot?.pouring || undefined} />
         <div className="de1-cup"><div className="de1-coffee" style={{ transform: surface }} /></div>
-        {steamFlowing && <div className="de1-steam"><span /><span /><span /><span /></div>}
+        {steamFlowing && (bengle
+          ? <div className="bengle-steam"><span /><span /><span /></div>
+          : <div className="de1-steam"><span /><span /><span /><span /></div>)}
       </div>
       {shot && (
         <div className="brew-shot-reading">

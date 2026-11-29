@@ -6,7 +6,7 @@ This repository is the public home for the WorkFlow Skin release asset and the c
 
 ## WorkFlow Skin 0.6
 
-- [WorkFlow Skin v0.6.3 release and installable ZIP](https://github.com/Sabotage1/WorkFlow-Skin/releases/tag/v0.6.3)
+- [WorkFlow Skin v0.6.4 release and installable ZIP](https://github.com/Sabotage1/WorkFlow-Skin/releases/tag/v0.6.4)
 - [WorkFlow 0.6 feature overview, setup paths, and screenshots](docs/releases/workflow-0.6.0.md)
 - Community API at `https://workflow-skin-community.sabotage1.workers.dev`
 
