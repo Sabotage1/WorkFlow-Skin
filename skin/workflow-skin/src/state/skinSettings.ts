@@ -109,6 +109,7 @@ export interface SkinSettings {
   skinThemeId: SkinThemeId;
   customSkinThemes: Record<EditableSkinThemeId, SkinThemePalette>;
   topStatusIndicatorIds: TopStatusIndicatorId[];
+  showScaleDisconnectionAlerts: boolean;
 }
 
 export const SKIN_NAMESPACE = "workflow-skin";
@@ -216,6 +217,7 @@ export function createDefaultSkinSettings(): SkinSettings {
       ruby: { ...DEFAULT_SKIN_THEMES.ruby }
     },
     topStatusIndicatorIds: [...DEFAULT_TOP_STATUS_INDICATORS],
+    showScaleDisconnectionAlerts: true,
     shownProfileIds: [],
     profileWorkflows: {},
     drinkWorkflows: []
@@ -475,6 +477,7 @@ export function normalizeSkinSettings(value: unknown): SkinSettings {
     skinThemeId: normalizeSkinThemeId(value.skinThemeId),
     customSkinThemes: normalizeCustomSkinThemes(value.customSkinThemes),
     topStatusIndicatorIds: topStatusIndicatorIdsForSettings({ topStatusIndicatorIds: value.topStatusIndicatorIds }),
+    showScaleDisconnectionAlerts: value.showScaleDisconnectionAlerts !== false,
     shownProfileIds: normalizeStringList(value.shownProfileIds),
     profileWorkflows: normalizeProfileWorkflows(value.profileWorkflows),
     ...(value.flowCalibrationUsed === true ? { flowCalibrationUsed: true } : {}),

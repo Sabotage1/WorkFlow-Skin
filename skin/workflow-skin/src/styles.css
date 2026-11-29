@@ -3929,6 +3929,50 @@ textarea {
   0%, 100% { transform: scale(0.84, 0.95); opacity: 0.85; }
   50% { transform: scale(1.1, 1); opacity: 1; }
 }
+.de1-steam {
+  /* Percentages track the nozzle on each machine cutout as the render resizes. */
+  left: 47.1%;
+  top: 54.7%;
+  width: 16%;
+  height: 18%;
+  z-index: 7;
+  pointer-events: none;
+}
+.brew-station[data-model="de1"][data-finish="clear"] .de1-steam { left: 46.6%; top: 54.8%; }
+.brew-station[data-model="de1"][data-chassis="white"] .de1-steam { left: 47.5%; top: 55%; }
+.brew-station[data-model="bengle"] .de1-steam { left: 85.8%; top: 70.2%; }
+.brew-station[data-bengle-panel="gold"] .de1-steam { left: 85%; }
+.de1-steam::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 26%;
+  height: 53%;
+  background: radial-gradient(ellipse at 50% 12%, #fafdff, rgba(221, 240, 253, 0.7) 34%, transparent 73%);
+  filter: drop-shadow(0 1px 2px rgba(43, 65, 82, 0.56));
+  transform: translateX(-50%) rotate(-13deg);
+  transform-origin: top center;
+}
+.de1-steam span {
+  position: absolute;
+  top: 12%;
+  left: -11%;
+  width: 44%;
+  height: 35%;
+  background: radial-gradient(ellipse, rgba(250, 254, 255, 0.95), rgba(229, 243, 252, 0.48) 43%, transparent 72%);
+  filter: drop-shadow(0 1px 3px rgba(78, 106, 126, 0.42));
+  animation: de1-steam-wisp 1200ms linear infinite;
+}
+.de1-steam span:nth-child(2) { left: -15%; animation-delay: -300ms; }
+.de1-steam span:nth-child(3) { left: -5%; animation-delay: -600ms; }
+.de1-steam span:nth-child(4) { left: -14%; animation-delay: -900ms; }
+@keyframes de1-steam-wisp {
+  0% { transform: translate(0, 0) scale(0.95); opacity: 0; }
+  23% { transform: translate(19%, 53%) scale(1.02); opacity: 0.8; }
+  59% { transform: translate(53%, 113%) scale(1.55); opacity: 0.48; }
+  100% { transform: translate(111%, 55%) scale(2); opacity: 0; }
+}
 .de1-cup {
   top: 58.4%; left: 34.5%; width: 11.9%; height: 13.1%; z-index: 6;
   clip-path: polygon(0% 3%,11% 0%,89% 0%,100% 3%,96% 78%,91% 91%,76% 97%,50% 100%,25% 97%,10% 91%,4% 78%);
@@ -4029,6 +4073,8 @@ textarea {
 @media (prefers-reduced-motion: reduce) {
   .de1-coffee, .brew-shot-progress div, .de1-stream { transition: none; }
   .de1-stream[data-pouring] { animation: none; transform: none; }
+  .de1-steam span { animation: none; opacity: 0; }
+  .de1-steam span:first-child { opacity: 0.54; transform: translate(41%, 74%) scale(1.45); }
 }
 
 .review-disclosure > summary,

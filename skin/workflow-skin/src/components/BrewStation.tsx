@@ -162,12 +162,13 @@ function formatWeight(value: number): string {
   return new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(value);
 }
 
-export function BrewStation({ appearance, shot, bag, profileTitle, action }: {
+export function BrewStation({ appearance, shot, bag, profileTitle, action, steamFlowing }: {
   appearance: BrewHomeSettings;
   shot?: ShotProgress;
   bag?: Bag;
   profileTitle?: string;
   action?: ReactNode;
+  steamFlowing?: boolean;
 }) {
   const paint = appearance.finish === "custom" ? appearance.caseColor : MACHINE_FINISHES[appearance.finish].color;
   const weight = shot?.weight ?? null;
@@ -233,6 +234,7 @@ export function BrewStation({ appearance, shot, bag, profileTitle, action }: {
           benglePanel={benglePanel} whiteChassis={whiteChassis} clearChassis={appearance.finish === "clear"} />
         <div className="de1-stream" data-pouring={shot?.pouring || undefined} />
         <div className="de1-cup"><div className="de1-coffee" style={{ transform: surface }} /></div>
+        {steamFlowing && <div className="de1-steam"><span /><span /><span /><span /></div>}
       </div>
       {shot && (
         <div className="brew-shot-reading">

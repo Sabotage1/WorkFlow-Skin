@@ -1,21 +1,22 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { ShotRecord } from "../src/api/types";
 import type { BagAppearance } from "../src/lib/bags";
-import type { BrewHomeSettings } from "../src/lib/brewHome";
-import type { MenuLayout } from "../src/state/skinSettings";
+import type { SkinSettings } from "../src/state/skinSettings";
 
-async function mockStation(page: Page, { targetYield = 36, scale = true, workFlow = false, bag, machineModel, shots = [] }: {
-  targetYield?: number | null; scale?: boolean; workFlow?: boolean; bag?: BagAppearance; machineModel?: string; shots?: ShotRecord[];
+async function mockStation(page: Page, { targetYield = 36, scale = true, workFlow = false, scaleAlerts, blockOnNoScale = false, bag, machineModel, shots = [] }: {
+  targetYield?: number | null; scale?: boolean; workFlow?: boolean; scaleAlerts?: boolean; blockOnNoScale?: boolean;
+  bag?: BagAppearance; machineModel?: string; shots?: ShotRecord[];
 } = {}) {
   const profile = { title: "Morning espresso", target_weight: targetYield };
   const workflow = { profile, context: { targetDoseWeight: 18, targetYield, beanBatchId: bag ? "bag-1" : undefined } };
-  let settings: { brewHome?: BrewHomeSettings; menuLayout?: MenuLayout; skinBackgroundColor?: string } = {};
+  let settings: Partial<SkinSettings> = { showScaleDisconnectionAlerts: scaleAlerts };
   let mode = "idle";
   let phase = "idle";
   let weight = 0;
   let weightFlow = 0;
   let elapsed = 0;
   let blocked = false;
+  let blockedDecisions = 0;
   const stateCommands: string[] = [];
   const startedAt = Date.now();
   const timestamp = () => new Date(startedAt + elapsed * 1000).toISOString();
@@ -40,6 +41,7 @@ async function mockStation(page: Page, { targetYield = 36, scale = true, workFlo
           event: "decision", state: "idle", shotId: "blocked-shot", scaleConnected: false,
           decision: { kind: "abort", reason: "noScale" }
         }));
+        blockedDecisions++;
       }, 100);
     }
     socket.onClose(() => { if (timer) clearInterval(timer); });
@@ -64,7 +66,7 @@ async function mockStation(page: Page, { targetYield = 36, scale = true, workFlo
     else if (path === "/api/v1/shots/latest") body = shots[0] ?? null;
     else if (path.startsWith("/api/v1/store/")) body = null;
     else if (path === "/api/v1/display") body = { brightness: 100 };
-    else if (path === "/api/v1/settings") body = { gatewayMode: "tracking" };
+    else if (path === "/api/v1/settings") body = { gatewayMode: "tracking", blockOnNoScale };
     else if (path === "/api/v1/info") body = { version: "0.9.1" };
     else if (path === "/api/v1/scale/tare" && !scale) {
       await route.fulfill({ status: 503, json: { error: "No connected scale" } });
@@ -87,8 +89,14 @@ async function mockStation(page: Page, { targetYield = 36, scale = true, workFlo
     get home() { return settings.brewHome; },
     get menuLayout() { return settings.menuLayout; },
     get backgroundColor() { return settings.skinBackgroundColor; },
+    get scaleAlerts() { return settings.showScaleDisconnectionAlerts; },
+    get blockedDecisions() { return blockedDecisions; },
     stateCommands,
     blockShot() { blocked = true; },
+    setMode(nextMode: string, nextPhase: string) {
+      mode = nextMode;
+      phase = nextPhase;
+    },
     measure(nextPhase: string, nextElapsed: number, nextWeight: number) {
       mode = "espresso";
       phase = nextPhase;
@@ -658,3 +666,94 @@ test("waits for consent before starting a Work Flow brew with no scale", async (
   await expect.poll(() => api.stateCommands).toEqual(["espresso"]);
   await expect(page.getByRole("button", { name: "Continue without scale" })).toHaveCount(0);
 });
+
+test("can turn off scale disconnection alerts and keeps the setting after reload", async ({ page }) => {
+  const api = await mockStation(page, { scale: false });
+  await page.goto("/");
+  await expect(page.getByText("This profile uses the scale for weight-based stops.")).toBeVisible();
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("tab", { name: "Skin settings" }).click();
+  const option = page.getByRole("checkbox", { name: "Show scale disconnection alerts" });
+  await expect(option).toBeChecked();
+  await option.uncheck();
+  await page.getByRole("button", { name: "Save settings", exact: true }).click();
+  await expect.poll(() => api.scaleAlerts).toBe(false);
+  await page.reload();
+  await expect(page.getByRole("region", { name: "Shot station" })).toBeVisible();
+  const alerts = page.locator(".scale-brew-banner");
+  await expect(alerts).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Scale", exact: true })).toBeVisible();
+  api.blockShot();
+  await expect.poll(() => api.blockedDecisions).toBeGreaterThan(0);
+  await expect(alerts).toHaveCount(0);
+
+  api.measure("pouring", 8, 0);
+  await expect(page.getByRole("heading", { name: "Live graph" })).toBeVisible();
+  await expect(alerts).toHaveCount(0);
+  expect(api.stateCommands).toEqual([]);
+});
+
+for (const blockOnNoScale of [false, true]) {
+  test(`uses Decaid’s scale rule with WorkFlow alerts off (native block: ${blockOnNoScale})`, async ({ page }) => {
+    const api = await mockStation(page, { scale: false, workFlow: true, scaleAlerts: false, blockOnNoScale });
+    await page.goto("/");
+    await page.getByRole("button", { name: "Morning No-scale test" }).click();
+    await page.getByRole("button", { name: "Activate Work Flow" }).click();
+    if (blockOnNoScale) {
+      await expect(page.getByRole("region", { name: "Work Flow run" })).toContainText("Decaid blocks brewing without a scale.");
+      expect(api.stateCommands).not.toContain("espresso");
+      await expect(page.getByRole("alert").filter({ hasText: "without a scale" })).toHaveCount(0);
+    } else {
+      await expect.poll(() => api.stateCommands).toEqual(["espresso"]);
+      await expect(page.getByRole("heading", { name: "Live graph" })).toBeVisible();
+    }
+    await expect(page.locator(".scale-brew-banner")).toHaveCount(0);
+  });
+}
+
+for (const model of ["de1", "bengle"] as const) {
+  test(`shows steam at the ${model} wand only while steam is flowing`, async ({ page }, testInfo) => {
+    const api = await mockStation(page);
+    await page.goto("/");
+    const station = page.getByRole("region", { name: "Shot station" });
+    await expect(station).toBeVisible();
+    if (model === "bengle") {
+      await page.getByRole("button", { name: "Customize home" }).click();
+      await page.getByLabel("Machine model").selectOption("bengle");
+      await page.getByLabel("Bengle panels").selectOption("gold");
+      await page.getByRole("button", { name: "Save home" }).click();
+      await expect(station).toHaveAttribute("data-bengle-panel", "gold");
+    }
+    const status = page.getByLabel("Machine current status");
+    const vapor = station.locator(".de1-steam");
+    const wisp = vapor.locator("span").first();
+    await expect(vapor).toHaveCount(0);
+
+    api.setMode("steam", "preparingForShot");
+    await expect(status).toContainText("Heating");
+    await expect(vapor).toHaveCount(0);
+
+    api.setMode("steam", "pouring");
+    await expect(wisp).toHaveCSS("animation-name", "de1-steam-wisp");
+    const scene = (await station.locator(".de1-scene").boundingBox())!;
+    const nozzle = (await vapor.boundingBox())!;
+    expect((nozzle.x - scene.x) / scene.width).toBeCloseTo(model === "bengle" ? 0.85 : 0.471, 2);
+    expect((nozzle.y - scene.y) / scene.height).toBeCloseTo(model === "bengle" ? 0.702 : 0.547, 2);
+    await station.screenshot({ path: testInfo.outputPath("steam-at-wand.png") });
+
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect(wisp).toHaveCSS("animation-name", "none");
+    await expect(wisp).toHaveCSS("opacity", "0.54");
+
+    api.setMode("steam", "pausedSteam");
+    await expect(status).toContainText("Paused Steam");
+    await expect(vapor).toHaveCount(0);
+
+    api.setMode("steam", "puffing");
+    await expect(vapor).toBeVisible();
+    api.setMode("idle", "idle");
+    await expect(status).toContainText("Idle");
+    await expect(vapor).toHaveCount(0);
+  });
+}

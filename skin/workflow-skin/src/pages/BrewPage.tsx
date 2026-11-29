@@ -101,6 +101,7 @@ export function BrewPage({
   bags,
   shots,
   settings,
+  steamFlowing,
   gaugeModel,
   drinkWorkflows = [],
   selectedDrinkWorkflowId,
@@ -120,6 +121,7 @@ export function BrewPage({
   bags: Bag[];
   shots: ShotRecord[];
   settings: SkinSettings;
+  steamFlowing?: boolean;
   gaugeModel?: MachineModel;
   drinkWorkflows?: DrinkWorkflow[];
   selectedDrinkWorkflowId?: string;
@@ -303,7 +305,7 @@ export function BrewPage({
         </section>
       </fieldset>
       <div className="brew-visual-column">
-        <BrewStation appearance={homeDraft ?? home}
+        <BrewStation appearance={homeDraft ?? home} steamFlowing={steamFlowing}
           profileTitle={slots.some((slot) => selectedProfileId && slot.profileId === selectedProfileId) ? undefined : workflow.profile?.title}
           action={onSaveHome && <div className="brew-home-actions">
             <button type="button" className="ghost-button compact-button brew-customize-trigger brew-appearance-trigger"

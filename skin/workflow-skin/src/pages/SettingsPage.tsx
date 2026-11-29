@@ -685,6 +685,13 @@ export function SettingsPage({
           </div>
           <div className="list-row settings-update-row">
             <strong>Skin controls</strong>
+            <label className="inline-toggle">
+              <input type="checkbox" checked={draftSettings.showScaleDisconnectionAlerts}
+                aria-describedby="scale-disconnection-alerts-help"
+                onChange={(event) => updateDraftSettings({ showScaleDisconnectionAlerts: event.target.checked })} />
+              Show scale disconnection alerts
+            </label>
+            <span id="scale-disconnection-alerts-help">Turn off to skip scale warnings and confirmations. Decaid’s scale requirements still apply.</span>
             <label className="settings-field settings-slider-field">
               <span>Font size</span>
               <span className="settings-slider-row">

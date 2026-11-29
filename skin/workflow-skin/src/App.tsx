@@ -975,6 +975,9 @@ export function App() {
   const scaleAvailable = scaleConnectedForShot || (brewingCoffee && liveTelemetry.shotLifecycle?.scaleConnected === true);
   const scaleAvailableRef = useRef(scaleAvailable);
   scaleAvailableRef.current = scaleAvailable;
+  const showScaleDisconnectionAlerts = data.settings.showScaleDisconnectionAlerts;
+  const showScaleDisconnectionAlertsRef = useRef(showScaleDisconnectionAlerts);
+  showScaleDisconnectionAlertsRef.current = showScaleDisconnectionAlerts;
   const blockedScaleEvent = liveTelemetry.latestScaleBlockedShot;
   const blockedScaleKey = blockedScaleEvent?.shotId ?? blockedScaleEvent?.timestamp;
   const showScaleAbort = Boolean(blockedScaleKey && blockedScaleKey !== dismissedScaleAbort && !brewingCoffee && !scaleAvailable);
@@ -1003,6 +1006,8 @@ export function App() {
   const workflowLiveVisible = Boolean(drinkWorkflowRun.workflow && drinkWorkflowBusy);
   const showLivePage = page === "live" && (brewingCoffee || holdingCompletedBrewOnLivePage || workflowLiveVisible);
   const steamingMilk = isSteamingMode(currentMachineMode);
+  const steamFlowing = steamingMilk && (!currentMachineSubstate ||
+    ["pouring", "steaming", "puffing"].includes(compactMachineMode(currentMachineSubstate)));
   const manualScaleRetareAllowedRef = useRef(false);
   manualScaleRetareAllowedRef.current =
     !brewingCoffee && !steamingMilk && compactMachineMode(currentMachineMode) !== "hotwater" &&
@@ -1910,6 +1915,17 @@ export function App() {
     if (scaleAvailable && blockedScaleKey) setDismissedScaleAbort(blockedScaleKey);
   }, [blockedScaleKey, scaleAvailable]);
 
+  const continueWithoutScale = useCallback(() => {
+    setScalelessAccepted(true);
+    confirmScalelessStart.current?.(true);
+    confirmScalelessStart.current = null;
+    setScaleStartPrompt(false);
+  }, []);
+
+  useEffect(() => {
+    if (!showScaleDisconnectionAlerts && scaleStartPrompt) continueWithoutScale();
+  }, [continueWithoutScale, scaleStartPrompt, showScaleDisconnectionAlerts]);
+
   useEffect(() => () => { confirmScalelessStart.current?.(false); }, []);
 
   useEffect(() => {
@@ -2404,6 +2420,7 @@ export function App() {
     setDrinkWorkflowRun({ workflow, currentStepIndex: 0, phase: "preparing", message: `Preparing ${workflow.name}.` });
     skinLog("drink_workflow_started", { workflowId: workflow.id, name: workflow.name, steps: workflow.steps.map((step) => step.type) });
 
+    const nativeScaleBlock = new Error("Decaid blocks brewing without a scale. Connect it and start again.");
     try {
       const result = await executeDrinkWorkflow({
         api,
@@ -2415,10 +2432,10 @@ export function App() {
         onBrewTareFailed: async (brewWorkflow) => {
           if (scaleAvailableRef.current) return false;
           if ((await api.getSettings().catch(() => null))?.blockOnNoScale) {
-            throw new Error("Decaid blocks brewing without a scale. Connect it and start again.");
+            throw nativeScaleBlock;
           }
           if (drinkWorkflowRunTokenRef.current !== token) return false;
-          if (!workflowNeedsScale(brewWorkflow)) return true;
+          if (!showScaleDisconnectionAlertsRef.current || !workflowNeedsScale(brewWorkflow)) return true;
           return new Promise<boolean>((resolve) => {
             confirmScalelessStart.current = resolve;
             setScaleStartPrompt(true);
@@ -2475,7 +2492,7 @@ export function App() {
       if (error instanceof DrinkWorkflowCanceledError || drinkWorkflowRunTokenRef.current !== token) return;
       const message = errorMessage(error);
       setDrinkWorkflowRun((current) => ({ ...current, workflow, currentStepIndex: Math.max(0, current.currentStepIndex), phase: "error", message }));
-      setStatus({ type: "error", message });
+      if (showScaleDisconnectionAlertsRef.current || error !== nativeScaleBlock) setStatus({ type: "error", message });
       setPage("workflows");
       skinLog("drink_workflow_failed", { workflowId: workflow.id, error: message });
       await api.requestMachineState("idle").catch(() => undefined);
@@ -2507,13 +2524,6 @@ export function App() {
       setStatus({ type: "error", message: `Work Flow canceled, but the machine did not confirm idle: ${errorMessage(error)}` });
     }
     await data.refresh().catch(() => undefined);
-  };
-
-  const continueWithoutScale = () => {
-    setScalelessAccepted(true);
-    confirmScalelessStart.current?.(true);
-    confirmScalelessStart.current = null;
-    setScaleStartPrompt(false);
   };
 
   const stopScalelessShot = async () => {
@@ -3757,7 +3767,7 @@ export function App() {
             {status.message}
           </p>
         )}
-        {(scaleStartPrompt || showScalelessShotPrompt) && <div className="scale-brew-banner" role="alert" data-active="true">
+        {showScaleDisconnectionAlerts && (scaleStartPrompt || showScalelessShotPrompt) && <div className="scale-brew-banner" role="alert" data-active="true">
           <div>
             <strong>{liveTelemetry.shotLifecycle?.scaleLost ? "Scale connection lost" : "Scale is not connected"}</strong>
             <span>{scaleStartPrompt ? "This profile uses the scale. Start without weight-based stops?"
@@ -3772,14 +3782,14 @@ export function App() {
             </button>
           </div>
         </div>}
-        {(page === "brew" || page === "live") && showScaleAbort && <div className="scale-brew-banner" role="alert">
+        {showScaleDisconnectionAlerts && (page === "brew" || page === "live") && showScaleAbort && <div className="scale-brew-banner" role="alert">
           <div><strong>Decaid blocked this shot without a scale</strong><span>Connect the scale and start again.</span></div>
           <div className="row-actions">
             <button type="button" className="ghost-button compact-button" onClick={() => void forceScaleConnection()}>Connect scale</button>
             <button type="button" className="ghost-button compact-button" onClick={() => setDismissedScaleAbort(blockedScaleKey)}>Dismiss</button>
           </div>
         </div>}
-        {page === "brew" && data.loaded && !brewingCoffee && !scaleAvailable && !showScaleAbort && !scaleStartPrompt && selectedWorkflowNeedsScale && (
+        {showScaleDisconnectionAlerts && page === "brew" && data.loaded && !brewingCoffee && !scaleAvailable && !showScaleAbort && !scaleStartPrompt && selectedWorkflowNeedsScale && (
           <div className="scale-brew-banner" role="status">
             <div><strong>Scale is not connected</strong><span>This profile uses the scale for weight-based stops.</span></div>
             <button type="button" className="ghost-button compact-button" onClick={() => void forceScaleConnection()}>Connect scale</button>
@@ -3798,6 +3808,7 @@ export function App() {
             bags={data.bags}
             shots={data.shots}
             settings={data.settings}
+            steamFlowing={steamFlowing}
             gaugeModel={brewGaugeModel}
             drinkWorkflows={data.settings.drinkWorkflows}
             selectedDrinkWorkflowId={selectedPresetWorkflowId}
@@ -3888,7 +3899,7 @@ export function App() {
           onCancelDrinkWorkflow={cancelDrinkWorkflow}
           brewGauges={brewingCoffee ? data.settings.brewHome : undefined}
           gaugeModel={brewGaugeModel}
-          station={<BrewStation appearance={data.settings.brewHome} shot={liveStationShot} bag={liveBag}
+          station={<BrewStation appearance={data.settings.brewHome} shot={liveStationShot} bag={liveBag} steamFlowing={steamFlowing}
             profileTitle={activeProfile?.profile.title ?? data.workflow.profile?.title} />}
         />}
         {page === "review" &&
