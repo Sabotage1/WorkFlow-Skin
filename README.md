@@ -4,11 +4,16 @@ WorkFlow Skin is a workflow-focused ReaPrime skin for Decent Espresso users who 
 
 This repository is the public home for the WorkFlow Skin release asset and the community recommendation backend. The skin itself is designed to run inside ReaPrime/Decent Espresso, while this repo stores the shared recommendation data under `Profiles/` and serves it through the Cloudflare Worker in `worker/`.
 
-Latest release:
+## WorkFlow Skin 0.6
 
-- [WorkFlow Skin v0.5.5](https://github.com/Sabotage1/WorkFlow-Skin/releases/tag/v0.5.5)
-- Release asset: `workflow-skin.zip`
-- Community API: `https://workflow-skin-community.sabotage1.workers.dev`
+- [GitHub release and installable ZIP](https://github.com/Sabotage1/WorkFlow-Skin/releases/tag/v0.6.0)
+- [Full feature list, setup paths, and screenshots](docs/releases/workflow-0.6.0.md)
+- Community API at `https://workflow-skin-community.sabotage1.workers.dev`
+
+The 0.6 release brings a redesigned Brew home, animated DE1 and Bengle
+illustrations, configurable live gauges, bag photos and history, a flow
+calibration wizard, and optional startup defaults. The machine illustration and
+the full live graph share the Brew screen during extraction.
 
 In the profile editor, drag a pressure, flow or temperature line up or down to
 change its target. The graph shows the value and units as you drag. To reorder
@@ -69,6 +74,12 @@ It retains external machine sleep and wake synchronization. Apple Home sleep ent
 
 ## Screenshots
 
+![WorkFlow Brew home with a customized DE1 and its idle tablet display](assets/screenshots/v0.6.0/brew-de1.png)
+
+![WorkFlow live Brew with a Bengle, three pinned gauges, and the full shot graph](assets/screenshots/v0.6.0/live-bengle.png)
+
+[See the bag, profile editor, widget, calibration, and startup settings screenshots.](docs/releases/workflow-0.6.0.md#screenshots)
+
 | Brew | Review | Community |
 | --- | --- | --- |
 | ![WorkFlow Brew page with profile presets and current bag](assets/screenshots/workflow-brew.png) | ![WorkFlow Review page with shot graph and extraction details](assets/screenshots/workflow-review.png) | ![WorkFlow Community page with profile recommendations](assets/screenshots/workflow-community.png) |
@@ -107,6 +118,22 @@ WorkFlow Skin turns the machine screen into a complete espresso workflow surface
 | Settings | Menu layout, top indicators, themes, preset count, R2 setup, screensaver, wake/auto-sleep, and machine settings. |
 
 ## Core Features
+
+### Brew home
+
+Brew keeps presets, the current bag and the next recipe together. Open
+**Customize home** to choose a DE1 or Bengle illustration and its finish. Open
+**Widgets** to preview and add home cards or configure the gauges and bag details
+shown during brewing.
+
+During extraction, the machine illustration shows a pour and live pressure, flow,
+and temperature traces on its tablet. Cup fill uses measured weight when available
+and estimates from flow otherwise. A yield progress bar appears when a target
+and a scale reading are available. The full live graph appears beside
+the smaller machine during a shot and below it on narrow screens. Open **Shot
+details** for the current step and live readings. **Shots** contains the latest
+review and History. In **Settings → Skin settings → Menu layout**, choose Main
+menu, More, or Hidden for each item and use the arrows to set the order.
 
 ### Profile Presets
 
@@ -414,6 +441,6 @@ Production-style skin release metadata follows ReaPrime's GitHub Release skin de
 
 The skin itself no longer contains GitHub update controls. Updates should come from the app bundle or from a curated release/install path outside the open-source skin UI.
 
-## Current Status
+## Earlier Releases
 
 WorkFlow Skin v0.5.0 adds the visual editor for new and existing profiles. It includes the firmware and Decaid Updates screen in Settings and keeps the refill kit Always on fix, per-profile saved Brew recipes and opt-in Atom65 grinder dose controls. It keeps scale and R2 diagnostics in logs and requires a current connection for automatic readings. It retains dedicated-driver R2 readings on Decaid 0.9.0 and 0.9.1. It retains native scale recovery and compatibility checks for Decaid 0.8.8 and 0.9.0-beta.2 while retaining Apple Home sleep and Home Assistant wake synchronization. It retains startup preset restoration, confirmed sleep, immediate post-shot Review, and scale-free shot completion, with API contract checks against Decaid 0.8.5 and 0.8.6. It includes community uploads, downloads, downloader profile ranks, emoji star badges in the top-right of community recommendation cards, half-star display for rounded-up community averages, sorting by rank count and uploader score, uploaded-profile edits and deletes, Review-page sharing, History-page sharing, shot ranks inside shorter History cards, recommendation star ratings and rating filters, burr type filtering, grinder search, default-grinder-first Review dropdowns, up to eight brew-page presets, a narrower expanded menu, R2 review support, upload status messages above the recommendation form fields, Android WebView scroll tuning, a low-water refill warning screen, and the Worker path allowlist that keeps community data separate from skin release files.

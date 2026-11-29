@@ -69,6 +69,7 @@ async function routeApi(page: Page) {
 test("profile grinder choices persist independently without selecting the recipe", async ({ page }, testInfo) => {
   const api = await routeApi(page);
   await page.goto("/");
+  await page.getByRole("button", { name: "More", exact: true }).click();
   await page.getByRole("button", { name: "Profiles", exact: true }).click();
   await page.getByRole("button", { name: "Morning espresso grinder dose", exact: true }).click();
   const editor = page.getByRole("form", { name: "Morning espresso grinder dose" });
@@ -88,6 +89,7 @@ test("profile grinder choices persist independently without selecting the recipe
   expect(bounds.right).toBeLessThanOrEqual(bounds.viewport);
   await page.screenshot({ path: testInfo.outputPath("atom65-fixed-dose.png"), fullPage: true });
   await page.reload();
+  await page.getByRole("button", { name: "More", exact: true }).click();
   await page.getByRole("button", { name: "Profiles", exact: true }).click();
   await page.getByRole("button", { name: "Morning espresso grinder dose", exact: true }).click();
   await expect(page.getByRole("spinbutton", { name: "Grind weight (g)" })).toHaveValue("20.5");
@@ -108,6 +110,7 @@ test("profile grinder choices persist independently without selecting the recipe
 test("an unconfirmed driver save stays visibly unsaved", async ({ page }) => {
   const api = await routeApi(page);
   await page.goto("/");
+  await page.getByRole("button", { name: "More", exact: true }).click();
   await page.getByRole("button", { name: "Profiles", exact: true }).click();
   await page.getByRole("button", { name: "Morning espresso grinder dose", exact: true }).click();
   const mode = page.getByRole("combobox", { name: "When I choose this profile" });
@@ -124,6 +127,7 @@ test("an unconfirmed driver save stays visibly unsaved", async ({ page }) => {
 test("saved Brew recipes survive profile switches, reloads, and an older refresh", async ({ page }, testInfo) => {
   const api = await routeApi(page);
   await page.goto("/");
+  await page.getByLabel("Edit recipe").click();
   await expect(page.getByLabel("Dose", { exact: true })).toHaveValue("18.6");
   await page.getByRole("button", { name: "Espresso Morning espresso", exact: true }).click();
   const releaseRefresh = api.holdRefresh();

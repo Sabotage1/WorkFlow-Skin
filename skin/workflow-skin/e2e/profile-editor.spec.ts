@@ -117,6 +117,7 @@ async function routeProfileEditorApi(page: Page) {
 test("creates and reopens a profile in the visual editor with the saved step order and targets", async ({ page }, testInfo) => {
   const api = await routeProfileEditorApi(page);
   await page.goto("/");
+  await page.getByRole("button", { name: "More", exact: true }).click();
   await page.getByRole("button", { name: "Profiles", exact: true }).click();
   await page.getByRole("button", { name: "New Profile", exact: true }).click();
   const editor = page.getByRole("dialog", { name: "New profile" });
@@ -211,6 +212,7 @@ test("touch shows a live reorder preview and can move a step past the visible ca
   const touch = await page.context().newCDPSession(page);
   await touch.send("Emulation.setTouchEmulationEnabled", { enabled: true });
   await page.goto("/");
+  await page.getByRole("button", { name: "More", exact: true }).click();
   await page.getByRole("button", { name: "Profiles", exact: true }).click();
   await page.getByRole("button", { name: "New Profile", exact: true }).click();
   const editor = page.getByRole("dialog", { name: "New profile" });
@@ -277,6 +279,7 @@ test("touch drags update graph labels and draft targets before the finger lifts"
   const touch = await page.context().newCDPSession(page);
   await touch.send("Emulation.setTouchEmulationEnabled", { enabled: true });
   await page.goto("/");
+  await page.getByRole("button", { name: "More", exact: true }).click();
   await page.getByRole("button", { name: "Profiles", exact: true }).click();
   await page.getByRole("button", { name: "New Profile", exact: true }).click();
   const editor = page.getByRole("dialog", { name: "New profile" });
@@ -345,6 +348,7 @@ test("touch drags update graph labels and draft targets before the finger lifts"
 test("loads JSON into the editor and retains its extra fields until the user saves", async ({ page }) => {
   const api = await routeProfileEditorApi(page);
   await page.goto("/");
+  await page.getByRole("button", { name: "More", exact: true }).click();
   await page.getByRole("button", { name: "Profiles", exact: true }).click();
   await page.getByRole("button", { name: "New Profile", exact: true }).click();
   const editor = page.getByRole("dialog", { name: "New profile" });
@@ -379,6 +383,7 @@ test("opens a historical version as a draft, exports it, and saves it as a linke
     json: [profiles[0], older]
   }));
   await page.goto("/");
+  await page.getByRole("button", { name: "More", exact: true }).click();
   await page.getByRole("button", { name: "Profiles", exact: true }).click();
   await page.getByRole("button", { name: "Edit Long Profile 1", exact: true }).click();
   const editor = page.getByRole("dialog", { name: "Edit profile" });
@@ -408,6 +413,7 @@ test("keeps editing usable on a narrow touch layout and protects an unsaved draf
   await page.setViewportSize({ width: 390, height: 640 });
   const api = await routeProfileEditorApi(page);
   await page.goto("/");
+  await page.getByRole("button", { name: "More", exact: true }).click();
   await page.getByRole("button", { name: "Profiles", exact: true }).click();
   await page.getByRole("button", { name: "New Profile", exact: true }).click();
   const editor = page.getByRole("dialog", { name: "New profile" });
@@ -524,7 +530,8 @@ test("the WorkFlow logo toggles the menu across reload and on a narrow screen", 
   await expect(logo.getByText("WF", { exact: true })).toBeVisible();
   await logo.click();
   await expect(logo).toHaveAttribute("aria-expanded", "false");
-  await nav.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Settings", exact: true, level: 1 })).toBeVisible();
   await logo.click();
   await expect(logo).toHaveAttribute("aria-expanded", "true");
@@ -558,7 +565,8 @@ test("top machine status stays compact beside action buttons", async ({ page }) 
   });
 
   expect(metrics.bar).not.toBeNull();
-  expect(metrics.bar!.top).toBe(0);
+  expect(metrics.bar!.top).toBeGreaterThanOrEqual(6);
+  expect(metrics.bar!.top).toBeLessThanOrEqual(14);
   expect(metrics.indicators).not.toBeNull();
   expect(metrics.title).not.toBeNull();
   expect(metrics.titleStyle).not.toBeNull();

@@ -54,3 +54,22 @@ export function shotWindowDurationSeconds(measurements: ShotSnapshot[]): number 
   if (timestamps.length < 2) return null;
   return Math.round(((timestamps[timestamps.length - 1] - timestamps[0]) / 1000) * 10) / 10;
 }
+
+export function estimatedPourVolume(measurements: ShotSnapshot[]): number {
+  let volume = 0;
+  let previousTime: number | null = null;
+  let previousFlow = 0;
+  for (const sample of measurements) {
+    const time = machineTimestampMs(sample);
+    if (time === null || (previousTime !== null && time <= previousTime)) continue;
+    const flow = brewSubstate(sample) === "pouring" ? Math.max(0, numeric(sample.machine?.flow) ?? 0) : 0;
+    if (previousTime !== null && previousFlow > 0 && flow > 0) {
+      const interval = time - previousTime;
+      // Skip gaps in live telemetry rather than assuming the machine kept pouring.
+      if (interval <= 1000) volume += ((previousFlow + flow) / 2) * interval / 1000;
+    }
+    previousTime = time;
+    previousFlow = flow;
+  }
+  return volume;
+}

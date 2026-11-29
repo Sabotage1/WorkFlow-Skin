@@ -72,13 +72,14 @@ test("confirms physical sleep and immediately reviews a scale-free shot while pe
 
     // A native preheating event with an idle machine must not finish the shot.
     sendLifecycle("preheating");
-    await expect(page.getByRole("heading", { name: "Live Brew" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Live graph" })).toBeVisible();
+    await expect(page.getByRole("progressbar", { name: "Shot yield progress" })).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Shot Review" })).toHaveCount(0);
     mode = "espresso";
     sendLifecycle("pouring");
     await expect(page.getByRole("button", { name: "State", exact: true })).toHaveAttribute("title", /Pouring/);
     sampleTime = "2026-09-07T10:00:25Z";
-    await expect(page.locator(".shot-graph")).toContainText("25");
+    await expect(page.getByRole("img", { name: "Shot pressure graph" })).toContainText("25");
     holdHistory = true;
     await page.evaluate(() => window.dispatchEvent(new Event("pageshow")));
     mode = "idle";

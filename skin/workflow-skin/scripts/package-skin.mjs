@@ -1,5 +1,5 @@
 import { readdir, readFile, writeFile } from "node:fs/promises";
-import { join, relative } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import JSZip from "jszip";
 
@@ -22,5 +22,6 @@ async function addDir(dir) {
 await addDir(dist);
 zip.file("skin-manifest.json", JSON.stringify(manifest, null, 2));
 const bytes = await zip.generateAsync({ type: "uint8array" });
-await writeFile(join(root, "workflow-skin.zip"), bytes);
-console.log(`Created workflow-skin.zip for ${manifest.id} ${manifest.version}`);
+const output = resolve(root, process.argv[2] ?? "workflow-skin.zip");
+await writeFile(output, bytes);
+console.log(`Created ${output} for ${manifest.id} ${manifest.version}`);

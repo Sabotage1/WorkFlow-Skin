@@ -85,41 +85,44 @@ function StepInspector({ step, index, onChange }: { step: JsonMap; index: number
       </div>
     </fieldset>
 
-    <fieldset>
-      <legend>Early exit</legend>
-      <div className="recipe-fields">
-        <SelectField label="Measurement" name={`Step ${number} exit type`} value={profileText(exit?.type) || "none"} onChange={(value) => patch({
-          exit: value === "none" ? null : { ...exit, type: value, condition: exit?.condition ?? "over", value: exit?.value ?? 0 }
-        })}>
-          <option value="none">No early exit</option>
-          <option value="pressure">Pressure</option>
-          <option value="flow">Flow</option>
-        </SelectField>
-        {exit && <>
-          <SelectField label="Condition" name={`Step ${number} exit condition`} value={profileText(exit.condition)} onChange={(value) => patch({ exit: { ...exit, condition: value } })}>
-            <option value="over">Goes over</option>
-            <option value="under">Goes under</option>
+    <details className="profile-options">
+      <summary>Advanced step settings</summary>
+      <fieldset>
+        <legend>Early exit</legend>
+        <div className="recipe-fields">
+          <SelectField label="Measurement" name={`Step ${number} exit type`} value={profileText(exit?.type) || "none"} onChange={(value) => patch({
+            exit: value === "none" ? null : { ...exit, type: value, condition: exit?.condition ?? "over", value: exit?.value ?? 0 }
+          })}>
+            <option value="none">No early exit</option>
+            <option value="pressure">Pressure</option>
+            <option value="flow">Flow</option>
           </SelectField>
-          <NumberField label={exit.type === "flow" ? "Threshold · mL/s" : "Threshold · bar"} name={`Step ${number} exit value`}
-            value={exit.value} onChange={(value) => patch({ exit: { ...exit, value } })} />
-        </>}
-      </div>
-    </fieldset>
+          {exit && <>
+            <SelectField label="Condition" name={`Step ${number} exit condition`} value={profileText(exit.condition)} onChange={(value) => patch({ exit: { ...exit, condition: value } })}>
+              <option value="over">Goes over</option>
+              <option value="under">Goes under</option>
+            </SelectField>
+            <NumberField label={exit.type === "flow" ? "Threshold · mL/s" : "Threshold · bar"} name={`Step ${number} exit value`}
+              value={exit.value} onChange={(value) => patch({ exit: { ...exit, value } })} />
+          </>}
+        </div>
+      </fieldset>
 
-    <fieldset>
-      <legend>Pump limiter</legend>
-      <label className="inline-toggle">
-        <input type="checkbox" checked={limiter !== null}
-          onChange={(event) => patch({ limiter: event.target.checked ? { value: pump === "pressure" ? 4 : 8, range: 0.6 } : null })} />
-        Limit {otherPump}
-      </label>
-      {limiter && <div className="recipe-fields">
-        <NumberField label={pump === "pressure" ? "Flow limit · mL/s" : "Pressure limit · bar"} name={`Step ${number} limiter value`}
-          value={limiter.value} onChange={(value) => patch({ limiter: { ...limiter, value } })} />
-        <NumberField label={pump === "pressure" ? "Control range · mL/s" : "Control range · bar"} name={`Step ${number} limiter range`}
-          value={limiter.range} onChange={(value) => patch({ limiter: { ...limiter, range: value } })} />
-      </div>}
-    </fieldset>
+      <fieldset>
+        <legend>Pump limiter</legend>
+        <label className="inline-toggle">
+          <input type="checkbox" checked={limiter !== null}
+            onChange={(event) => patch({ limiter: event.target.checked ? { value: pump === "pressure" ? 4 : 8, range: 0.6 } : null })} />
+          Limit {otherPump}
+        </label>
+        {limiter && <div className="recipe-fields">
+          <NumberField label={pump === "pressure" ? "Flow limit · mL/s" : "Pressure limit · bar"} name={`Step ${number} limiter value`}
+            value={limiter.value} onChange={(value) => patch({ limiter: { ...limiter, value } })} />
+          <NumberField label={pump === "pressure" ? "Control range · mL/s" : "Control range · bar"} name={`Step ${number} limiter range`}
+            value={limiter.range} onChange={(value) => patch({ limiter: { ...limiter, range: value } })} />
+        </div>}
+      </fieldset>
+    </details>
   </div>;
 }
 

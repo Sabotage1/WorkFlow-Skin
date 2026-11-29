@@ -477,77 +477,9 @@ export function ReviewPage({
         <p>Duration: {formatStat(selectedStats.durationSeconds, "s")}</p>
         <p>Dose: {formatStat(selectedDose, " g")}</p>
         <p>Yield: {formatStat(selectedYield, " g")}</p>
-        <p>TDS: {formatStat(selectedTds, "%")}</p>
-        <p>Current EY: {formatStat(selectedEy, "%")}</p>
-        <p>Grind: {selectedGrindSize || "—"}</p>
-        <p>Peak pressure: {formatDecimalStat(selectedStats.peakPressure, " bar", 2)}</p>
-        <p>Average flow: {formatStat(selectedStats.averageFlow, " mL/s")}</p>
-      </section>
-      <section className="panel review-form">
-        <h2>Extraction Yield</h2>
-        <label>
-          Dose
-          <input value={doseText} onChange={(event) => setDoseText(event.target.value)} inputMode="decimal" />
-        </label>
-        <label>
-          Yield
-          <input value={yieldText} onChange={(event) => setYieldText(event.target.value)} inputMode="decimal" />
-        </label>
-        <label>
-          TDS
-          <input aria-label="TDS" value={tdsText} onChange={(event) => setTdsText(event.target.value)} inputMode="decimal" />
-        </label>
-        <p>EY: {ey ?? "—"}%</p>
-        <button type="button" className="ghost-button" disabled={r2Busy} onClick={() => void readR2()}>
-          {r2Busy ? "Reading R2" : "Read from R2"}
-        </button>
-      </section>
-      <section className="panel wide review-comparison">
-        <h2>Same Bag Comparison</h2>
-        <p>Previous same-bag shots: {sameBagShots.length}</p>
-        <div className="review-comparison-grid">
-          <span>Avg duration: {formatStat(sameBagAverages.duration, "s")}</span>
-          <span>Avg yield: {formatStat(sameBagAverages.yield, " g")}</span>
-          <span>Avg TDS: {formatStat(sameBagAverages.tds, "%")}</span>
-          <span>Avg EY: {formatStat(sameBagAverages.ey, "%")}</span>
-        </div>
-        <p>Grinds: {sameBagGrinds.join(", ") || "—"}</p>
-        {sameBagStats.length > 0 ? (
-          <div className="review-shot-list" aria-label="Previous same-bag shot details">
-            {sameBagStats.map((item) => (
-              <div className="review-shot-row" key={item.shot.id}>
-                <strong>{shotTimestampLabel(item.shot.timestamp)}</strong>
-                <span>Yield {formatStat(item.stats.finalYield, " g")}</span>
-                <span>TDS {formatStat(item.shot.annotations?.drinkTds ?? null, "%")}</span>
-                <span>EY {formatStat(item.shot.annotations?.drinkEy ?? null, "%")}</span>
-                <span>Grind {item.grindSize || "—"}</span>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p className="muted">No previous shots for this bag yet.</p>
-        )}
-      </section>
-      <section className="panel review-form">
-        <h2>Dial In</h2>
-        {grinders.length > 0 && (
-          <label>
-            Grinder
-            <select aria-label="Grinder" value={selectedGrinderId} onChange={(event) => setSelectedGrinderId(event.target.value)}>
-              <option value="">No grinder selected</option>
-              {orderedGrinders.map((grinder) => (
-                <option key={grinder.id} value={grinder.id}>
-                  {grinder.model}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        <label>
-          Grind size
-          <input value={grindSize} onChange={(event) => setGrindSize(event.target.value)} />
-        </label>
-        <p>Previous grind sizes: {sameBagShots.map(grindSizeFromShot).filter(Boolean).join(", ") || "—"}</p>
+        {(selectedTds !== null || selectedEy !== null) && <p className="review-extraction-summary">
+          <span>TDS: {formatStat(selectedTds, "%")}</span><span>Current EY: {formatStat(selectedEy, "%")}</span>
+        </p>}
       </section>
       <section className="panel review-form taste-card">
         <h2>{reviewedDrinkWorkflow ? "Work Flow Rating" : "Taste"}</h2>
@@ -574,6 +506,91 @@ export function ReviewPage({
         <h2>Tasting Notes</h2>
         <textarea aria-label="Tasting Notes" value={notes} onChange={(event) => setNotes(event.target.value)} />
         <div className="form-actions review-actions">
+          <button type="button" className="primary-button" onClick={save}>
+            {reviewedDrinkWorkflow ? "Save Work Flow Review" : "Save Review"}
+          </button>
+        </div>
+      </section>
+      <details className="panel review-form review-disclosure">
+        <summary>Measurements and R2</summary>
+        <div className="review-disclosure-content">
+          <div className="review-extraction-summary">
+            <span>Peak pressure: {formatDecimalStat(selectedStats.peakPressure, " bar", 2)}</span>
+            <span>Average flow: {formatStat(selectedStats.averageFlow, " mL/s")}</span>
+          </div>
+          <label>
+            Dose
+            <input value={doseText} onChange={(event) => setDoseText(event.target.value)} inputMode="decimal" />
+          </label>
+          <label>
+            Yield
+            <input value={yieldText} onChange={(event) => setYieldText(event.target.value)} inputMode="decimal" />
+          </label>
+          <label>
+            TDS
+            <input aria-label="TDS" value={tdsText} onChange={(event) => setTdsText(event.target.value)} inputMode="decimal" />
+          </label>
+          <p>EY: {ey ?? "—"}%</p>
+          <button type="button" className="ghost-button" disabled={r2Busy} onClick={() => void readR2()}>
+            {r2Busy ? "Reading R2" : "Read from R2"}
+          </button>
+        </div>
+      </details>
+      <details className="panel review-form review-disclosure">
+        <summary>Dial In</summary>
+        <div className="review-disclosure-content">
+          <p>Grind: {selectedGrindSize || "—"}</p>
+          {grinders.length > 0 && (
+            <label>
+              Grinder
+              <select aria-label="Grinder" value={selectedGrinderId} onChange={(event) => setSelectedGrinderId(event.target.value)}>
+                <option value="">No grinder selected</option>
+                {orderedGrinders.map((grinder) => (
+                  <option key={grinder.id} value={grinder.id}>
+                    {grinder.model}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <label>
+            Grind size
+            <input value={grindSize} onChange={(event) => setGrindSize(event.target.value)} />
+          </label>
+          <p>Previous grind sizes: {sameBagShots.map(grindSizeFromShot).filter(Boolean).join(", ") || "—"}</p>
+        </div>
+      </details>
+      <details className="panel wide review-comparison review-disclosure">
+        <summary>Same Bag Comparison</summary>
+        <div className="review-disclosure-content">
+          <p>Previous same-bag shots: {sameBagShots.length}</p>
+          <div className="review-comparison-grid">
+            <span>Avg duration: {formatStat(sameBagAverages.duration, "s")}</span>
+            <span>Avg yield: {formatStat(sameBagAverages.yield, " g")}</span>
+            <span>Avg TDS: {formatStat(sameBagAverages.tds, "%")}</span>
+            <span>Avg EY: {formatStat(sameBagAverages.ey, "%")}</span>
+          </div>
+          <p>Grinds: {sameBagGrinds.join(", ") || "—"}</p>
+          {sameBagStats.length > 0 ? (
+            <div className="review-shot-list" aria-label="Previous same-bag shot details">
+              {sameBagStats.map((item) => (
+                <div className="review-shot-row" key={item.shot.id}>
+                  <strong>{shotTimestampLabel(item.shot.timestamp)}</strong>
+                  <span>Yield {formatStat(item.stats.finalYield, " g")}</span>
+                  <span>TDS {formatStat(item.shot.annotations?.drinkTds ?? null, "%")}</span>
+                  <span>EY {formatStat(item.shot.annotations?.drinkEy ?? null, "%")}</span>
+                  <span>Grind {item.grindSize || "—"}</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="muted">No previous shots for this bag yet.</p>
+          )}
+        </div>
+      </details>
+      <details className="panel wide review-disclosure">
+        <summary>Sharing</summary>
+        <div className="form-actions review-disclosure-content">
           <button type="button" className="ghost-button" onClick={onUploadVisualizer}>
             Upload to Visualizer
           </button>
@@ -583,11 +600,8 @@ export function ReviewPage({
               Share recommendation
             </button>
           )}
-          <button type="button" className="primary-button" onClick={save}>
-            {reviewedDrinkWorkflow ? "Save Work Flow Review" : "Save Review"}
-          </button>
         </div>
-      </section>
+      </details>
     </fieldset>
   );
 }

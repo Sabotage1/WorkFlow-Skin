@@ -1,15 +1,18 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { MenuLayoutEditor } from "../components/MenuLayoutEditor";
 import type {
   De1AdvancedMachineSettings,
-  De1MachineCalibration,
   De1MachineSettings,
   DisplayState,
+  Grinder,
   JsonMap,
   PluginManifest,
+  ProfileRecord,
   SensorListItem,
   UpdateDe1MachineSettings,
   VisualizerStatus
 } from "../api/types";
+import { bagTitle, type Bag } from "../lib/bags";
 import {
   DEFAULT_COMMUNITY_API_BASE_URL,
   DEFAULT_SKIN_THEMES,
@@ -27,15 +30,17 @@ import {
   MIN_SKIN_FONT_SCALE,
   TOP_STATUS_INDICATOR_LABELS,
   normalizeSkinSettings,
+  skinBackgroundColor,
   skinThemesForSettings,
   type EditableSkinThemeId,
   type SkinSettings,
   type SkinThemePalette,
   type TopStatusIndicatorId,
+  type WifeModeSettings,
   topStatusIndicatorIdsForSettings
 } from "../state/skinSettings";
 
-type SettingsSection = "machine" | "app" | "skin" | "updates";
+type SettingsSection = "machine" | "app" | "skin" | "wife-mode" | "updates";
 
 const themeColorFields: Array<{ key: keyof Omit<SkinThemePalette, "name">; label: string }> = [
   { key: "background", label: "Background" },
@@ -69,10 +74,6 @@ const defaultAdvancedMachineSettings: Required<De1AdvancedMachineSettings> = {
   refillKitSetting: 2
 };
 
-const defaultMachineCalibration: Required<De1MachineCalibration> = {
-  flowMultiplier: 1
-};
-
 function boundedNumber(value: number | undefined, fallback: number, min: number, max: number): number {
   if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
   return Math.min(max, Math.max(min, value));
@@ -103,12 +104,6 @@ function normalizeAdvancedMachineSettingsDraft(settings: De1AdvancedMachineSetti
       settings?.refillKitSetting === 0 || settings?.refillKitSetting === 1
         ? settings.refillKitSetting
         : defaultAdvancedMachineSettings.refillKitSetting
-  };
-}
-
-function normalizeMachineCalibrationDraft(settings: De1MachineCalibration | null | undefined): Required<De1MachineCalibration> {
-  return {
-    flowMultiplier: boundedNumber(settings?.flowMultiplier, defaultMachineCalibration.flowMultiplier, 0.1, 3)
   };
 }
 
@@ -210,6 +205,9 @@ function normalizeDraftSettings(settings: SkinSettings): SkinSettings {
 
 export function SettingsPage({
   settings,
+  profiles = [],
+  bags = [],
+  grinders = [],
   r2Sensor,
   onUpdateSettings,
   displayState,
@@ -220,19 +218,22 @@ export function SettingsPage({
   onRefreshR2,
   machineSettings,
   advancedMachineSettings,
-  machineCalibration,
+  flowCalibrationPanel,
   onSaveMachineSettings,
   onResetMachineSettings,
   updatesPanel,
   initialSection = "machine"
 }: {
   settings: SkinSettings;
+  profiles?: ProfileRecord[];
+  bags?: Bag[];
+  grinders?: Grinder[];
   r2Sensor: SensorListItem | null;
   onUpdateSettings: (settings: SkinSettings) => void;
   displayState?: DisplayState | null;
   machineSettings?: De1MachineSettings | null;
   advancedMachineSettings?: De1AdvancedMachineSettings | null;
-  machineCalibration?: De1MachineCalibration | null;
+  flowCalibrationPanel?: ReactNode;
   visualizerPlugin?: PluginManifest | null;
   visualizerSettings?: JsonMap | null;
   visualizerStatus?: VisualizerStatus | null;
@@ -240,8 +241,7 @@ export function SettingsPage({
   onRefreshR2?: () => Promise<void> | void;
   onSaveMachineSettings?: (
     machineSettings: UpdateDe1MachineSettings,
-    advancedMachineSettings: De1AdvancedMachineSettings,
-    machineCalibration: De1MachineCalibration
+    advancedMachineSettings: De1AdvancedMachineSettings
   ) => Promise<void> | void;
   onResetMachineSettings?: () => Promise<void> | void;
   updatesPanel?: ReactNode;
@@ -252,7 +252,6 @@ export function SettingsPage({
   const [acknowledgedSettings, setAcknowledgedSettings] = useState(settings);
   const [machineDraft, setMachineDraft] = useState(() => normalizeMachineSettingsDraft(machineSettings));
   const [advancedMachineDraft, setAdvancedMachineDraft] = useState(() => normalizeAdvancedMachineSettingsDraft(advancedMachineSettings));
-  const [calibrationDraft, setCalibrationDraft] = useState(() => normalizeMachineCalibrationDraft(machineCalibration));
   const [advancedMachineAcknowledged, setAdvancedMachineAcknowledged] = useState(false);
   const savedSettings = normalizeDraftSettings(acknowledgedSettings);
   const nextSettings = normalizeDraftSettings(draftSettings);
@@ -261,6 +260,7 @@ export function SettingsPage({
   const screensaverBrightness = brightnessValue(draftSettings.screensaverBrightness);
   const skinFontScale = skinFontScaleValue(draftSettings.skinFontScale);
   const skinThemes = skinThemesForSettings(draftSettings);
+  const wifeMode = draftSettings.wifeMode ?? { enabled: false };
 
   useEffect(() => {
     setDraftSettings(settings);
@@ -275,12 +275,12 @@ export function SettingsPage({
     setAdvancedMachineDraft(normalizeAdvancedMachineSettingsDraft(advancedMachineSettings));
   }, [advancedMachineSettings]);
 
-  useEffect(() => {
-    setCalibrationDraft(normalizeMachineCalibrationDraft(machineCalibration));
-  }, [machineCalibration]);
-
   const updateDraftSettings = (patch: Partial<SkinSettings>) => {
     setDraftSettings((current) => ({ ...current, ...patch }));
+  };
+
+  const updateWifeMode = (patch: Partial<WifeModeSettings>) => {
+    setDraftSettings((current) => ({ ...current, wifeMode: { enabled: false, ...current.wifeMode, ...patch } }));
   };
 
   const updateMachineDraft = (patch: Partial<Required<De1MachineSettings>>) => {
@@ -289,10 +289,6 @@ export function SettingsPage({
 
   const updateAdvancedMachineDraft = (patch: Partial<Required<De1AdvancedMachineSettings>>) => {
     setAdvancedMachineDraft((current) => ({ ...current, ...patch }));
-  };
-
-  const updateCalibrationDraft = (patch: Partial<Required<De1MachineCalibration>>) => {
-    setCalibrationDraft((current) => ({ ...current, ...patch }));
   };
 
   const updatePresetCount = (value: string) => {
@@ -360,8 +356,7 @@ export function SettingsPage({
   const saveMachineSettings = () => {
     void onSaveMachineSettings?.(
       normalizeMachineSettingsDraft(machineDraft),
-      normalizeAdvancedMachineSettingsDraft(advancedMachineDraft),
-      normalizeMachineCalibrationDraft(calibrationDraft)
+      normalizeAdvancedMachineSettingsDraft(advancedMachineDraft)
     );
   };
 
@@ -373,6 +368,7 @@ export function SettingsPage({
           ["machine", "Machine settings"],
           ["app", "App settings"],
           ["skin", "Skin settings"],
+          ["wife-mode", "Wife Mode"],
           ["updates", "Updates"]
         ].map(([section, label]) => (
           <button
@@ -617,18 +613,6 @@ export function SettingsPage({
                     <option value="2">Automatic</option>
                   </select>
                 </label>
-                <label className="settings-field">
-                  Flow calibration
-                  <input
-                    aria-label="Flow calibration"
-                    type="number"
-                    min={0.1}
-                    max={3}
-                    step={0.01}
-                    value={numberInputValue(calibrationDraft.flowMultiplier)}
-                    onChange={(event) => updateCalibrationDraft({ flowMultiplier: numberInputDraft(event.target.value) })}
-                  />
-                </label>
                 <label className="inline-toggle machine-usb-toggle">
                   <input type="checkbox" checked={machineDraft.usb} onChange={(event) => updateMachineDraft({ usb: event.target.checked })} />
                   USB charger output
@@ -644,6 +628,7 @@ export function SettingsPage({
               Reset machine settings
             </button>
           </div>
+          {flowCalibrationPanel}
         </section>
       )}
 
@@ -662,6 +647,7 @@ export function SettingsPage({
 
       {activeSection === "skin" && (
         <section className="settings-section" role="tabpanel" aria-label="Skin settings">
+          <MenuLayoutEditor value={draftSettings.menuLayout} onChange={(menuLayout) => updateDraftSettings({ menuLayout })} />
           <div className="list-row settings-update-row">
             <strong>DiFluid R2 status</strong>
             <span>{r2Configured ? `Configured sensor: ${draftSettings.r2SensorId}` : "R2 status is hidden until setup."}</span>
@@ -714,6 +700,17 @@ export function SettingsPage({
                 <strong className="settings-slider-value">{skinFontScale}%</strong>
               </span>
             </label>
+            <div className="skin-background-setting">
+              <label className="settings-field" htmlFor="skin-background-color">Background color</label>
+              <div>
+                <input id="skin-background-color" type="color" value={skinBackgroundColor(draftSettings)}
+                  onChange={(event) => updateDraftSettings({ skinBackgroundColor: event.target.value })} />
+                <button type="button" className="ghost-button compact-button" disabled={!draftSettings.skinBackgroundColor}
+                  onClick={() => updateDraftSettings({ skinBackgroundColor: undefined })}>
+                  Reset background color
+                </button>
+              </div>
+            </div>
             <label className="settings-field">
               Theme
               <select
@@ -840,6 +837,64 @@ export function SettingsPage({
           </div>
         </section>
       )}
+
+      {activeSection === "wife-mode" && <section className="settings-section" role="tabpanel" aria-label="Wife Mode">
+        <div className="list-row settings-machine-row">
+          <label className="inline-toggle">
+            <input type="checkbox" checked={wifeMode.enabled} onChange={(event) => updateWifeMode({ enabled: event.target.checked })} />
+            Enable Wife Mode
+          </label>
+          <span>Apply these defaults when WorkFlow opens or the machine wakes. Turn Wife Mode off to return to the usual profile and recipe.</span>
+          <div className="machine-settings-grid">
+            <label className="settings-field">Startup profile
+              <select value={wifeMode.profileId ?? ""} onChange={(event) => updateWifeMode({ profileId: event.target.value || undefined })}>
+                <option value="">Use usual startup profile</option>
+                {wifeMode.profileId && !profiles.some(({ id }) => id === wifeMode.profileId) &&
+                  <option value={wifeMode.profileId}>Saved profile is unavailable</option>}
+                {profiles.map(({ id, profile }) => <option value={id} key={id}>{profile.title || id}</option>)}
+              </select>
+            </label>
+            <label className="settings-field">Startup bag
+              <select value={wifeMode.bagId ?? ""} onChange={(event) => updateWifeMode({ bagId: event.target.value || undefined })}>
+                <option value="">Keep current bag</option>
+                {wifeMode.bagId && !bags.some(({ id }) => id === wifeMode.bagId) &&
+                  <option value={wifeMode.bagId}>Saved bag is unavailable</option>}
+                {bags.map((bag) => <option value={bag.id} key={bag.id}>{bagTitle(bag)}</option>)}
+              </select>
+            </label>
+            <label className="settings-field">Startup grinder
+              <select value={wifeMode.grinderId ?? ""} onChange={(event) => updateWifeMode({ grinderId: event.target.value || undefined })}>
+                <option value="">Keep current grinder</option>
+                {wifeMode.grinderId && !grinders.some(({ id, archived }) => id === wifeMode.grinderId && !archived) &&
+                  <option value={wifeMode.grinderId}>Saved grinder is unavailable</option>}
+                {grinders.filter(({ archived }) => !archived).map(({ id, model }) => <option value={id} key={id}>{model}</option>)}
+              </select>
+            </label>
+            <label className="settings-field">Grind setting
+              <input value={wifeMode.grindSetting ?? ""} placeholder="Keep current setting" maxLength={80}
+                onChange={(event) => updateWifeMode({ grindSetting: event.target.value })} />
+            </label>
+            <label className="settings-field">Dose (g)
+              <input type="number" min="0.1" step="any" inputMode="decimal" placeholder="Use profile recipe" value={numberInputValue(wifeMode.dose)}
+                onChange={(event) => updateWifeMode({ dose: numberInputDraft(event.target.value) })} />
+            </label>
+            <label className="settings-field">Yield (g)
+              <input type="number" min="0" step="any" inputMode="decimal" placeholder="Use profile recipe" value={numberInputValue(wifeMode.yield)}
+                onChange={(event) => updateWifeMode({ yield: numberInputDraft(event.target.value) })} />
+            </label>
+            <label className="settings-field">Opening screen
+              <select value={wifeMode.openingScreen ?? "brew"} onChange={(event) => updateWifeMode({ openingScreen: event.target.value === "steam" ? "steam" : "brew" })}>
+                <option value="brew">Brew</option>
+                <option value="steam">Steam</option>
+              </select>
+            </label>
+            <label className="settings-field">Awake brightness (%)
+              <input type="number" min="1" max="100" inputMode="numeric" placeholder="Use default brightness" value={numberInputValue(wifeMode.awakeBrightness)}
+                onChange={(event) => updateWifeMode({ awakeBrightness: numberInputDraft(event.target.value) })} />
+            </label>
+          </div>
+        </div>
+      </section>}
 
       {activeSection === "updates" && <section className="settings-section" role="tabpanel" aria-label="Updates">{updatesPanel}</section>}
 

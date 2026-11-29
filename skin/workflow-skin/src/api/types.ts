@@ -26,6 +26,7 @@ export interface ProfileRecord {
 export interface WorkflowContext {
   targetDoseWeight?: number;
   targetYield?: number;
+  targetWaterVolume?: number | null;
   grinderId?: string;
   grinderModel?: string;
   grinderSetting?: string;

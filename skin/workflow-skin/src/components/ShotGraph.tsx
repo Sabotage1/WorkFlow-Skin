@@ -164,15 +164,15 @@ function pathForSeries(series: ChartSeries, maxTime: number, maxY: number, plot:
   return path;
 }
 
-export function ShotGraph({ measurements }: { measurements: ShotSnapshot[] }) {
-  const width = 640;
-  const height = 270;
-  const plot = { x: 42, y: 18, width: 574, height: 176 };
+export function ShotGraph({ measurements, live = false }: { measurements: ShotSnapshot[]; live?: boolean }) {
+  const width = live ? 560 : 640;
+  const height = live ? 224 : 270;
+  const plot = { x: 42, y: 18, width: width - 66, height: 176 };
   const series = chartSeries(measurements);
   const maxTime = Math.max(1, ...series.flatMap((item) => item.points.map((point) => point.time)));
   const maxY = Math.max(12, Math.ceil(Math.max(0, ...series.flatMap((item) => item.points.map((point) => point.value)))));
 
-  return (
+  const chart = (
     <svg className="shot-graph" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Shot pressure graph">
       <defs>
         <clipPath id="shot-graph-plot-clip">
@@ -220,7 +220,7 @@ export function ShotGraph({ measurements }: { measurements: ShotSnapshot[] }) {
               />
             ))}
           </g>
-          <g className="shot-graph-legend">
+          {!live && <g className="shot-graph-legend">
             {series.map((item, index) => {
               const column = index % 4;
               const row = Math.floor(index / 4);
@@ -235,7 +235,7 @@ export function ShotGraph({ measurements }: { measurements: ShotSnapshot[] }) {
                 </g>
               );
             })}
-          </g>
+          </g>}
         </>
       ) : (
         <>
@@ -246,5 +246,20 @@ export function ShotGraph({ measurements }: { measurements: ShotSnapshot[] }) {
         </>
       )}
     </svg>
+  );
+
+  if (!live) return chart;
+  return (
+    <div className="live-shot-chart">
+      {chart}
+      {series.length > 0 && <ul className="live-shot-legend" aria-label="Graph legend">
+        {series.map((item) => (
+          <li key={item.key}>
+            <span aria-hidden="true" style={{ borderColor: item.color, borderTopStyle: item.dashArray ? "dashed" : "solid" }} />
+            {item.label}
+          </li>
+        ))}
+      </ul>}
+    </div>
   );
 }

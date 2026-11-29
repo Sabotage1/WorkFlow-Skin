@@ -1,11 +1,13 @@
 import type { JsonMap, ProfileRecord, ShotRecord, ShotSnapshot, WeightSnapshot, Workflow } from "../api/types";
+import { BrewGaugeRow } from "../components/BrewGaugeRow";
 import { DrinkWorkflowRunCard } from "../components/DrinkWorkflowRunCard";
 import { MetricTile } from "../components/MetricTile";
 import { machineStateLabel } from "../lib/machineState";
 import { ShotGraph } from "../components/ShotGraph";
 import type { DrinkWorkflowRunState } from "../lib/drinkWorkflows";
+import type { BrewHomeSettings, MachineModel } from "../lib/brewHome";
 import { shotStats } from "../lib/shotStats";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 
 function formatSeconds(value: number | null | undefined): string {
   return typeof value === "number" && Number.isFinite(value) ? String(Math.round(value)) : "—";
@@ -121,7 +123,10 @@ export function LivePage({
   scaleSnapshot,
   drinkWorkflowRun,
   drinkWorkflowProfiles = [],
-  onCancelDrinkWorkflow = () => undefined
+  onCancelDrinkWorkflow = () => undefined,
+  station,
+  brewGauges,
+  gaugeModel
 }: {
   workflow: Workflow;
   activeProfile?: ProfileRecord;
@@ -131,6 +136,9 @@ export function LivePage({
   drinkWorkflowRun?: DrinkWorkflowRunState;
   drinkWorkflowProfiles?: ProfileRecord[];
   onCancelDrinkWorkflow?: () => Promise<void> | void;
+  station?: ReactNode;
+  brewGauges?: BrewHomeSettings;
+  gaugeModel?: MachineModel;
 }) {
   const measurements = liveMeasurements.length ? liveMeasurements : latestShot?.measurements ?? [];
   const stats = latestShot ? shotStats({ ...latestShot, measurements }) : shotStats({ id: "live", timestamp: new Date().toISOString(), workflow, measurements });
@@ -142,39 +150,29 @@ export function LivePage({
   const waitingForData = measurements.length === 0 && !scaleSnapshot;
   const steps = profileSteps(activeProfile, workflow);
   const stepInfo = currentStepInfo(steps, time);
+  const hasStation = Boolean(station);
   const showDrinkWorkflowRun = Boolean(drinkWorkflowRun?.workflow && drinkWorkflowRun.phase !== "idle");
   const stepPanelRef = useRef<HTMLElement | null>(null);
   const focusedStepPanelRef = useRef(false);
 
   useEffect(() => {
-    if (focusedStepPanelRef.current || !stepInfo || !stepPanelRef.current) return;
+    if (hasStation || focusedStepPanelRef.current || !stepInfo || !stepPanelRef.current) return;
     focusedStepPanelRef.current = true;
     if (typeof stepPanelRef.current.scrollIntoView === "function") {
       stepPanelRef.current.scrollIntoView({ block: "start", inline: "nearest" });
     }
-  }, [stepInfo]);
+  }, [hasStation, stepInfo]);
 
-  return (
-    <div className="live-grid">
-      {showDrinkWorkflowRun && drinkWorkflowRun && (
-        <DrinkWorkflowRunCard run={drinkWorkflowRun} profiles={drinkWorkflowProfiles} onCancel={onCancelDrinkWorkflow} />
-      )}
-      {showDrinkWorkflowRun && (
-        <section className="panel wide dark-graph-panel workflow-live-graph">
-          <ShotGraph measurements={measurements} />
-        </section>
-      )}
-      <section className="panel wide live-hero">
-        <div>
-          <span className="eyebrow">{profileName(activeProfile, workflow)}</span>
-          <h2>Live Brew</h2>
-          {waitingForData && <p className="muted live-waiting">Waiting for live espresso data</p>}
-        </div>
-        <div className="live-primary-stats">
-          <MetricTile label="Weight" value={formatLiveNumber(weight)} unit="g" />
-          <MetricTile label="Shot Timer" value={formatSeconds(time)} unit="s" />
-        </div>
-      </section>
+  const graph = (
+    <section className={station ? "panel dark-graph-panel brew-live-chart"
+      : showDrinkWorkflowRun ? "panel wide dark-graph-panel workflow-live-graph" : "panel wide dark-graph-panel"}>
+      {station && <h2>Live graph</h2>}
+      <ShotGraph measurements={measurements} live={hasStation} />
+    </section>
+  );
+
+  const details = (
+    <>
       {stepInfo && (
         <section className="panel wide live-step-panel" ref={stepPanelRef}>
           <div className="live-step-heading">
@@ -196,11 +194,6 @@ export function LivePage({
           </span>
         </section>
       )}
-      {!showDrinkWorkflowRun && (
-        <section className="panel wide dark-graph-panel">
-          <ShotGraph measurements={measurements} />
-        </section>
-      )}
       <section className="panel">
         <h2>Live Details</h2>
         <MetricTile label="Pressure" value={formatLiveNumber(pressure)} unit="bar" />
@@ -215,6 +208,35 @@ export function LivePage({
         <MetricTile label="Group Temp" value={formatLiveNumber(latest?.machine?.groupTemperature)} unit="°C" />
         <MetricTile label="Mix Temp" value={formatLiveNumber(latest?.machine?.mixTemperature)} unit="°C" />
       </section>
+    </>
+  );
+
+  return (
+    <div className={station ? "live-grid brew-home-live" : "live-grid"}>
+      {brewGauges && <BrewGaugeRow home={brewGauges} model={gaugeModel} machine={latestMeasurement(liveMeasurements)?.machine} />}
+      {showDrinkWorkflowRun && drinkWorkflowRun && (
+        <DrinkWorkflowRunCard run={drinkWorkflowRun} profiles={drinkWorkflowProfiles} onCancel={onCancelDrinkWorkflow} />
+      )}
+      {!station && !showDrinkWorkflowRun && (
+        <section className="panel wide live-hero">
+          <div>
+            <span className="eyebrow">{profileName(activeProfile, workflow)}</span>
+            <h2>Live Brew</h2>
+            {waitingForData && <p className="muted live-waiting">Waiting for live espresso data</p>}
+          </div>
+          <div className="live-primary-stats">
+            <MetricTile label="Weight" value={formatLiveNumber(weight)} unit="g" />
+            <MetricTile label="Shot Timer" value={formatSeconds(time)} unit="s" />
+          </div>
+        </section>
+      )}
+      {station ? <div className="brew-live-overview wide">{station}{graph}</div> : graph}
+      {station && !showDrinkWorkflowRun ? (
+        <details className="brew-live-details wide">
+          <summary>Shot details</summary>
+          <div className="live-grid">{details}</div>
+        </details>
+      ) : details}
     </div>
   );
 }

@@ -10,6 +10,8 @@ export interface ShotLifecycle {
   scaleConnected?: boolean;
   scaleLost?: boolean;
   machineHasAutonomousSAW?: boolean;
+  decisionKind?: string;
+  decisionReason?: string;
 }
 
 const SHOT_LIFECYCLE_STATES = new Set<ShotLifecycleState>(["idle", "preheating", "pouring", "stopping", "finished"]);
@@ -32,7 +34,9 @@ export function parseShotLifecycle(value: unknown): ShotLifecycle | null {
     machineSubstate: typeof value.machineSubstate === "string" || value.machineSubstate === null ? value.machineSubstate : undefined,
     scaleConnected: typeof value.scaleConnected === "boolean" ? value.scaleConnected : undefined,
     scaleLost: typeof value.scaleLost === "boolean" ? value.scaleLost : undefined,
-    machineHasAutonomousSAW: typeof value.machineHasAutonomousSAW === "boolean" ? value.machineHasAutonomousSAW : undefined
+    machineHasAutonomousSAW: typeof value.machineHasAutonomousSAW === "boolean" ? value.machineHasAutonomousSAW : undefined,
+    decisionKind: isRecord(value.decision) && typeof value.decision.kind === "string" ? value.decision.kind : undefined,
+    decisionReason: isRecord(value.decision) && typeof value.decision.reason === "string" ? value.decision.reason : undefined
   };
 }
 

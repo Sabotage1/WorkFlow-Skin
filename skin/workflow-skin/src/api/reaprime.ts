@@ -21,7 +21,8 @@ import type {
   ShotRecord,
   SteamRecord,
   UpdateDe1MachineSettings,
-  Workflow
+  Workflow,
+  WorkflowContext
 } from "./types";
 import { readFirmwareProgress, type AppUpdateState, type FirmwareCatalog, type FirmwareProgressEvent } from "./updateTypes";
 
@@ -186,7 +187,7 @@ export class ReaPrimeApi {
   }
 
   getFirmwareMachineInfo() {
-    return this.request<{ model?: string; version?: string }>("/api/v1/machine/info", {}, 5000);
+    return this.request<{ model?: string; version?: string; serialNumber?: string }>("/api/v1/machine/info", {}, 5000);
   }
 
   getAppUpdateState() {
@@ -246,15 +247,21 @@ export class ReaPrimeApi {
     return this.request<Workflow>("/api/v1/workflow", {}, 10000);
   }
 
-  updateWorkflow(patch: Partial<Workflow>) {
+  updateWorkflow(patch: Omit<Partial<Workflow>, "context"> & {
+    context?: Omit<WorkflowContext, "targetDoseWeight"> & { targetDoseWeight?: number | null };
+  }) {
     return this.request<Workflow>("/api/v1/workflow", {
       method: "PUT",
       body: JSON.stringify(patch)
     }, 60000);
   }
 
-  listBeans() {
-    return this.request<Bean[]>("/api/v1/beans?includeArchived=false");
+  listBeans(includeArchived = false) {
+    return this.request<Bean[]>(`/api/v1/beans?includeArchived=${includeArchived}`);
+  }
+
+  listAllBatches(includeArchived = false) {
+    return this.request<BeanBatch[]>(`/api/v1/bean-batches?includeArchived=${includeArchived}`);
   }
 
   createBean(payload: CreateBeanPayload) {

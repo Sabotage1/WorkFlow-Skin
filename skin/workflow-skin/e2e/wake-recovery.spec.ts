@@ -1,15 +1,17 @@
 import { expect, test } from "@playwright/test";
+import type { WorkflowContext } from "../src/api/types";
 
-const scenarios: { name: string; blockedPeripherals: boolean; externalWake: string; externalSleep?: string }[] = [
+const scenarios: { name: string; blockedPeripherals: boolean; externalWake: string; externalSleep?: string; wifeMode?: boolean }[] = [
   { name: "restores the startup profile after a sleeping Decaid 0.8.5 gateway reconnects", blockedPeripherals: false, externalWake: "" },
   { name: "boots and restores the startup preset while display and wake discovery are stalled", blockedPeripherals: true, externalWake: "" },
   { name: "leaves the screensaver when Home Assistant wakes Decaid 0.8.6 through live telemetry", blockedPeripherals: false, externalWake: "telemetry" },
   { name: "detects a Home Assistant wake through REST when sleeping telemetry stops", blockedPeripherals: false, externalWake: "poll" },
   { name: "synchronizes Apple Home sleep and external wake from the settings page", blockedPeripherals: false, externalSleep: "telemetry", externalWake: "telemetry" },
-  { name: "detects Apple Home sleep without telemetry and supports waking by screen tap", blockedPeripherals: false, externalSleep: "poll", externalWake: "" }
+  { name: "detects Apple Home sleep without telemetry and supports waking by screen tap", blockedPeripherals: false, externalSleep: "poll", externalWake: "" },
+  { name: "reapplies Wife Mode after Apple Home sleep and wake", blockedPeripherals: false, externalSleep: "telemetry", externalWake: "telemetry", wifeMode: true }
 ];
 
-for (const { name, blockedPeripherals, externalWake, externalSleep } of scenarios) {
+for (const { name, blockedPeripherals, externalWake, externalSleep, wifeMode } of scenarios) {
   test(name, async ({ page }, testInfo) => {
     let releasePeripherals!: () => void;
     const peripheralGate = new Promise<void>((resolve) => { releasePeripherals = resolve; });
@@ -18,7 +20,8 @@ for (const { name, blockedPeripherals, externalWake, externalSleep } of scenario
       profile: { version: "2", title, notes: "", author: "", beverage_type: "espresso", tank_temperature: 0,
         target_volume_count_start: 0, steps: [{ name: "Pour", temperature: 93, sensor: "coffee", pump: "pressure", pressure: 6, transition: "fast", seconds: 25 }] }
     }));
-    const contextFor = (id: string) => ({ targetDoseWeight: 18, targetYield: 36, extras: { workflowSkin: { selectedProfileId: id } } });
+    const contextFor = (id: string): WorkflowContext & { extras: { workflowSkin: { selectedProfileId: string } } } =>
+      ({ targetDoseWeight: 18, targetYield: 36, extras: { workflowSkin: { selectedProfileId: id } } });
     let workflow = { id: "workflow", name: "Morning", profile: profiles[0].profile, context: contextFor("p1"),
       steamSettings: { targetTemperature: 150, duration: 60, flow: 1, stopAtTemperature: 0 } };
     let mode = "idle";
@@ -28,8 +31,10 @@ for (const { name, blockedPeripherals, externalWake, externalSleep } of scenario
     let skinSleepRequests = 0;
     let brightness = 100;
     let wakeLock = true;
-    const settings = { startupProfileId: "p2", presetSlots: [{ label: "Light", profileId: "p1" }, { label: "Sweet", profileId: "p2" }],
-      shownProfileIds: ["p1", "p2"], defaultReviewEnabled: true, autoSleepMinutes: 0 };
+    let settings = { startupProfileId: wifeMode ? "p1" : "p2", presetSlots: [{ label: "Light", profileId: "p1" }, { label: "Sweet", profileId: "p2" }],
+      shownProfileIds: ["p1", "p2"], defaultReviewEnabled: true, autoSleepMinutes: 0,
+      ...(wifeMode ? { wifeMode: { enabled: true, profileId: "p2", bagId: "batch-1", dose: 19, yield: 42, awakeBrightness: 70 } } : {}) };
+    const batches = [{ id: "batch-1", beanId: "bean-1" }, { id: "batch-2", beanId: "bean-1" }];
 
     await page.routeWebSocket("**/ws/v1/**", (socket) => {
       let timer: ReturnType<typeof setInterval> | undefined;
@@ -76,10 +81,15 @@ for (const { name, blockedPeripherals, externalWake, externalSleep } of scenario
         if (blockedPeripherals && path === "/api/v1/display") await peripheralGate;
         body = { brightness: 100, wakeLockOverride: false };
       }
-      else if (path === "/api/v1/store/workflow-skin/settings") body = settings;
+      else if (path === "/api/v1/store/workflow-skin/settings") {
+        if (method !== "GET") settings = request.postDataJSON();
+        body = settings;
+      }
       else if (path.startsWith("/api/v1/store/")) body = null;
       else if (path === "/api/v1/devices") body = [{ id: "de1", type: "machine", state: "connected", available: true }];
       else if (path === "/api/v1/devices/scan" && waking && blockedPeripherals) { await peripheralGate; body = []; }
+      else if (wifeMode && path === "/api/v1/beans") body = [{ id: "bean-1", roaster: "Pilot", name: "Halo" }];
+      else if (wifeMode && (path === "/api/v1/bean-batches" || path === "/api/v1/beans/bean-1/batches")) body = batches;
       else if (["/api/v1/beans", "/api/v1/grinders", "/api/v1/steams", "/api/v1/sensors", "/api/v1/plugins", "/api/v1/devices/scan"].includes(path)) body = [];
       else if (path === "/api/v1/shots") body = { items: [], total: 0, limit: 100, offset: 0 };
       else if (path === "/api/v1/shots/latest") body = null;
@@ -90,9 +100,20 @@ for (const { name, blockedPeripherals, externalWake, externalSleep } of scenario
       await page.goto("/");
       await expect(page.getByRole("button", { name: "Sweet Sweet", exact: true })).toHaveAttribute("aria-current", "true");
       await expect.poll(() => workflow.context.extras.workflowSkin.selectedProfileId).toBe("p2");
+      if (wifeMode) {
+        await expect(page.getByRole("combobox", { name: "Current bag" })).toHaveValue("batch-1");
+        await expect.poll(() => brightness).toBe(70);
+      }
       await page.getByRole("button", { name: "Light Light", exact: true }).click();
       await expect.poll(() => workflow.context.extras.workflowSkin.selectedProfileId).toBe("p1");
+      if (wifeMode) {
+        await page.getByRole("combobox", { name: "Current bag" }).selectOption("batch-2");
+        await expect.poll(() => workflow.context.beanBatchId).toBe("batch-2");
+        await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+        await expect(page.getByRole("combobox", { name: "Current bag" })).toHaveValue("batch-2");
+      }
       if (externalSleep) {
+        await page.getByRole("button", { name: "More", exact: true }).click();
         await page.getByRole("button", { name: "Settings", exact: true }).click();
         mode = "sleeping";
       } else {
@@ -120,12 +141,27 @@ for (const { name, blockedPeripherals, externalWake, externalSleep } of scenario
       await expect(page.getByRole("button", { name: "Light Light", exact: true })).not.toHaveAttribute("aria-current", "true");
       await expect(page.getByText(/Could not apply startup profile/)).toHaveCount(0);
       await expect(page.getByText("Machine sleep requested.", { exact: true })).toHaveCount(0);
-      await expect.poll(() => brightness).toBe(100);
+      await expect.poll(() => brightness).toBe(wifeMode ? 70 : 100);
       await expect.poll(() => wakeLock).toBe(true);
       expect(skinWakeRequests).toBe(externalWake ? 0 : 1);
-      expect(workflow.context.targetYield).toBe(36);
+      expect(workflow.context.targetYield).toBe(wifeMode ? 42 : 36);
+      if (wifeMode) {
+        expect(workflow.context.targetDoseWeight).toBe(19);
+        await expect(page.getByRole("combobox", { name: "Current bag" })).toHaveValue("batch-1");
+      }
       expect(workflow.steamSettings.targetTemperature).toBe(150);
       await page.screenshot({ path: testInfo.outputPath("wake-recovered.png"), fullPage: true });
+      if (wifeMode) {
+        await page.getByRole("button", { name: "More", exact: true }).click();
+        await page.getByRole("button", { name: "Settings", exact: true }).click();
+        await page.getByRole("tab", { name: "Wife Mode" }).click();
+        await page.getByRole("checkbox", { name: "Enable Wife Mode" }).uncheck();
+        await page.getByRole("button", { name: "Save settings", exact: true }).click();
+        await expect.poll(() => settings.wifeMode?.enabled).toBe(false);
+        await expect.poll(() => workflow.context).toMatchObject({
+          targetDoseWeight: 18, targetYield: 36, extras: { workflowSkin: { selectedProfileId: "p1", wifeModeRecipe: null } }
+        });
+      }
     } finally { releasePeripherals(); }
   });
 }

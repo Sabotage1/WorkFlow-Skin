@@ -37,6 +37,8 @@ export interface RunDrinkWorkflowOptions {
   isCanceled: () => boolean;
   onState: (state: DrinkWorkflowRunState) => void;
   onBrewProfileSelected?: (profileId: string) => void;
+  applyBrewProfile?: (profile: ProfileRecord, workflow: Workflow) => Promise<Workflow>;
+  onBrewTareFailed?: (workflow: Workflow) => Promise<boolean>;
   onWorkflowUpdated?: (workflow: Workflow) => void;
   getScaleSnapshot?: () => WeightSnapshot | null;
 }
@@ -55,6 +57,7 @@ export class DrinkWorkflowCanceledError extends Error {
 interface BrewStartMarker {
   previousShotId: string | null;
   startedAt: number;
+  workflow: Workflow;
 }
 
 function compactMode(value: string | undefined): string {
@@ -199,18 +202,19 @@ async function prepareStep(
   api: DrinkWorkflowRunnerApi,
   step: DrinkWorkflowStep,
   profiles: ProfileRecord[],
-  callbacks: Pick<RunDrinkWorkflowOptions, "onBrewProfileSelected" | "onWorkflowUpdated" | "profileWorkflows">
+  callbacks: Pick<RunDrinkWorkflowOptions, "onBrewProfileSelected" | "onWorkflowUpdated" | "profileWorkflows" | "applyBrewProfile">
 ): Promise<BrewStartMarker | null> {
   if (step.type === "brew") {
     const profile = profiles.find((item) => item.id === step.profileId);
     if (!profile) throw new Error("The selected brew profile is no longer available.");
     const currentWorkflow = await api.getWorkflow();
     callbacks.onBrewProfileSelected?.(profile.id);
-    const updated = await api.updateWorkflow(workflowForSelectedProfile(currentWorkflow, profile, callbacks.profileWorkflows?.[profile.id]));
+    const next = workflowForSelectedProfile(currentWorkflow, profile, callbacks.profileWorkflows?.[profile.id]);
+    const updated = await (callbacks.applyBrewProfile ? callbacks.applyBrewProfile(profile, next) : api.updateWorkflow(next));
     callbacks.onWorkflowUpdated?.(updated);
     const startedAt = Date.now();
     const latest = await api.getLatestShot().catch(() => null);
-    return { previousShotId: latest?.id ?? null, startedAt };
+    return { previousShotId: latest?.id ?? null, startedAt, workflow: updated };
   }
 
   if (step.type === "hotWater") {
@@ -267,7 +271,10 @@ export async function runDrinkWorkflow(options: RunDrinkWorkflowOptions): Promis
         await api.tareScale();
       } catch (error) {
         if (error instanceof DrinkWorkflowCanceledError) throw error;
-        throw new Error(`Could not tare the scale before ${stepName(step)}. Connect the scale and start again.`);
+        if (!brewStartMarker || !options.onBrewTareFailed || !await options.onBrewTareFailed(brewStartMarker.workflow)) {
+          assertNotCanceled(isCanceled);
+          throw new Error(`Could not tare the scale before ${stepName(step)}. Connect the scale and start again.`);
+        }
       }
       await wait(TARE_SETTLE_MS, isCanceled);
     } else if (index > 0) {

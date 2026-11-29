@@ -1,6 +1,13 @@
-import type { Bean, BeanBatch, ShotRecord } from "../api/types";
+import type { Bean, BeanBatch, JsonMap, ShotRecord } from "../api/types";
 
-export interface Bag {
+export const BAG_ICONS = ["bean", "cup", "leaf", "flower", "mountain"] as const;
+export type BagIcon = (typeof BAG_ICONS)[number];
+export type BagAppearance = { icon?: BagIcon; photo?: string };
+export const MAX_BAG_PHOTO_LENGTH = 180_000;
+
+export type GrindEntry = { id: string; timestamp: string; setting: string; grinder?: string; dose?: number };
+
+export interface Bag extends BagAppearance {
   id: string;
   beanId: string;
   name?: string;
@@ -27,11 +34,16 @@ export interface BagFilters {
 const filterKeys = ["name", "roaster", "bean", "country", "region", "process", "roastLevel"] as const;
 
 export function buildBag(bean: Bean, batch: BeanBatch): Bag {
-  const workflowSkin = batch.extras?.workflowSkin as { name?: unknown } | undefined;
+  const workflowSkin = bagMetadata(batch.extras?.workflowSkin);
+  const icon = BAG_ICONS.find((option) => option === workflowSkin.icon);
+  const photo = typeof workflowSkin.photo === "string" && workflowSkin.photo.length <= MAX_BAG_PHOTO_LENGTH &&
+    /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(workflowSkin.photo) ? workflowSkin.photo : undefined;
   return {
     id: batch.id,
     beanId: bean.id,
-    name: typeof workflowSkin?.name === "string" ? workflowSkin.name : undefined,
+    name: typeof workflowSkin.name === "string" ? workflowSkin.name : undefined,
+    ...(icon ? { icon } : {}),
+    ...(photo ? { photo } : {}),
     roaster: bean.roaster,
     bean: bean.name,
     country: bean.country,
@@ -41,6 +53,73 @@ export function buildBag(bean: Bean, batch: BeanBatch): Bag {
     roastLevel: batch.roastLevel,
     notes: batch.notes ?? bean.notes
   };
+}
+
+function bagMetadata(value: unknown): JsonMap {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as JsonMap : {};
+}
+
+export function bagBatchExtras(bag: Bag, current?: JsonMap): JsonMap {
+  const { name: _name, icon: _icon, photo: _photo, ...otherFields } = bagMetadata(current?.workflowSkin);
+  const name = bag.name?.trim();
+  return {
+    ...current,
+    workflowSkin: {
+      ...otherFields,
+      ...(!current ? { createdFromBagForm: true } : {}),
+      ...(name ? { name } : {}),
+      ...(bag.icon ? { icon: bag.icon } : {}),
+      ...(bag.photo ? { photo: bag.photo } : {})
+    }
+  };
+}
+
+export function bagTitle(bag: Bag): string {
+  return bag.name?.trim() || [bag.roaster, bag.bean].filter(Boolean).join(" ") || "Unnamed bag";
+}
+
+export function bagRoastDate(value?: string): string | undefined {
+  if (!value) return;
+  const date = new Date(`${value.slice(0, 10)}T00:00:00`);
+  if (Number.isFinite(date.getTime())) return date.toLocaleDateString(undefined, { dateStyle: "medium" });
+}
+
+function photoName(value?: string): string {
+  return (value ?? "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
+export function bagPhotoMatches(draft: Pick<Bag, "roaster" | "name" | "bean">, bags: Bag[], shots: ShotRecord[]) {
+  const roaster = photoName(draft.roaster);
+  const name = photoName(draft.name);
+  const bean = photoName(draft.bean);
+  const use = new Map<string, { count: number; last: string }>();
+  for (const shot of shots) {
+    const id = shot.workflow?.context?.beanBatchId;
+    if (!id) continue;
+    const history = use.get(id);
+    use.set(id, { count: (history?.count ?? 0) + 1, last: history && history.last > shot.timestamp ? history.last : shot.timestamp });
+  }
+  const comparisons = bags.flatMap((bag) => {
+    if (!bag.photo) return [];
+    const savedRoaster = photoName(bag.roaster);
+    const savedName = photoName(bagTitle(bag));
+    const savedBean = photoName(bag.bean);
+    const exactRoaster = Boolean(roaster && roaster === savedRoaster);
+    const exactBean = Boolean(bean && bean === savedBean);
+    const exact = exactRoaster && exactBean;
+    const score = (exact ? 20 : 0) + (exactBean ? 6 : bean.length >= 2 && savedBean.includes(bean) ? 2 : 0)
+      + (exactRoaster ? 4 : roaster.length >= 2 && savedRoaster.includes(roaster) ? 1 : 0)
+      + (name && name === savedName ? 5 : name.length >= 2 && savedName.includes(name) ? 2 : 0);
+    return [{ bag, photo: bag.photo, score, exact, history: use.get(bag.id) }];
+  }).sort((a, b) => b.score - a.score || (b.history?.count ?? 0) - (a.history?.count ?? 0)
+    || (b.history?.last ?? b.bag.roastDate ?? "").localeCompare(a.history?.last ?? a.bag.roastDate ?? ""));
+
+  const seen = new Set<string>();
+  return comparisons.filter(({ photo }) => {
+    if (seen.has(photo)) return false;
+    seen.add(photo);
+    return true;
+  });
 }
 
 export function isValidBag(bag: Bag): boolean {

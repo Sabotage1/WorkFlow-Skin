@@ -1,7 +1,10 @@
 import { Plus } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { BagForm } from "../components/BagForm";
-import { filterBags, isValidBag, type Bag, type BagFilters } from "../lib/bags";
+import { BagArtwork } from "../components/BagArtwork";
+import { BagHistory, type BagShotPage } from "../components/BagHistory";
+import type { ShotRecord } from "../api/types";
+import { bagTitle, filterBags, isValidBag, type Bag, type BagFilters, type GrindEntry } from "../lib/bags";
 
 const emptyBag: Bag = {
   id: "draft",
@@ -17,48 +20,75 @@ const emptyBag: Bag = {
   notes: ""
 };
 
-function bagTitle(bag: Bag): string {
-  return bag.name?.trim() || [bag.roaster, bag.bean].filter(Boolean).join(" ") || "Unnamed bag";
-}
-
 export function BagsPage({
   bags,
   onSaveBag,
   onUpdateBag,
-  onArchiveBag
+  onArchiveBag,
+  loadBrews,
+  loadGrinds,
+  addGrind,
+  openShot,
+  loadSavedPhotos,
+  shots
 }: {
   bags: Bag[];
   onSaveBag: (bag: Bag) => Promise<void> | void;
   onUpdateBag?: (bag: Bag) => Promise<void> | void;
   onArchiveBag?: (bag: Bag) => Promise<void> | void;
+  loadBrews?: (bagId: string, offset: number) => Promise<BagShotPage>;
+  loadGrinds?: (bagId: string) => Promise<GrindEntry[]>;
+  addGrind?: (bagId: string, entry: GrindEntry) => Promise<GrindEntry[]>;
+  openShot?: (shot: ShotRecord) => void;
+  loadSavedPhotos?: () => Promise<Bag[]>;
+  shots?: ShotRecord[];
 }) {
   const [filters, setFilters] = useState<BagFilters>({});
   const [draft, setDraft] = useState<Bag>(emptyBag);
   const [editingBagId, setEditingBagId] = useState<string | null>(null);
   const [showBagForm, setShowBagForm] = useState(false);
+  const [newBagFormVersion, setNewBagFormVersion] = useState(0);
+  const [historyBagId, setHistoryBagId] = useState<string | null>(null);
+  const [savedPhotos, setSavedPhotos] = useState<Bag[]>([]);
   const [status, setStatus] = useState<{ type: "success" | "error"; message: string } | null>(null);
+  const errorBanner = useRef<HTMLParagraphElement>(null);
   const visibleBags = useMemo(() => filterBags(bags, filters), [bags, filters]);
   const editingBag = editingBagId ? bags.find((bag) => bag.id === editingBagId) : undefined;
   const formOpen = showBagForm || Boolean(editingBag);
+  const photoLibrary = useMemo(() => [...bags, ...savedPhotos.filter((photo) => !bags.some(({ id }) => id === photo.id))], [bags, savedPhotos]);
+
+  useEffect(() => {
+    if (status?.type !== "error") return;
+    errorBanner.current?.scrollIntoView?.({ block: "start" });
+    errorBanner.current?.focus({ preventScroll: true });
+  }, [status]);
+
+  useEffect(() => {
+    if (!formOpen || !loadSavedPhotos) return;
+    let alive = true;
+    void loadSavedPhotos().then((photos) => { if (alive) setSavedPhotos(photos); }).catch(() => undefined);
+    return () => { alive = false; };
+  }, [formOpen, loadSavedPhotos]);
 
   const openCreateForm = () => {
     setDraft(emptyBag);
     setEditingBagId(null);
     setShowBagForm(true);
+    setNewBagFormVersion((version) => version + 1);
     setStatus(null);
   };
 
-  const saveDraft = async () => {
-    if (!isValidBag(draft)) {
+  const saveDraft = async (bag: Bag) => {
+    if (!isValidBag(bag)) {
       setStatus({ type: "error", message: "to consider this a bag for suggestions and future features fill all mandatory fields" });
       return;
     }
 
     try {
       if (editingBag && onUpdateBag) {
-        await onUpdateBag(draft);
+        await onUpdateBag(bag);
       } else {
-        await onSaveBag(draft);
+        await onSaveBag(bag);
       }
       setDraft(emptyBag);
       setEditingBagId(null);
@@ -81,8 +111,13 @@ export function BagsPage({
 
   return (
     <>
+      {status?.type === "error" && (
+        <p ref={errorBanner} className="status-message error" role="alert" tabIndex={-1}>
+          {status.message}
+        </p>
+      )}
       <div className="page-title-row">
-        <h1>Bags</h1>
+        <h1 className="visually-hidden">Bags</h1>
         <button type="button" className="primary-button compact-button" onClick={openCreateForm}>
           <Plus aria-hidden="true" size={16} />
           Add Bag
@@ -92,8 +127,11 @@ export function BagsPage({
         {formOpen && (
           <section className="wide">
             <BagForm
+              key={editingBag?.id ?? `new-${newBagFormVersion}`}
               value={draft}
               onChange={setDraft}
+              savedPhotos={photoLibrary}
+              shots={shots}
               mode={editingBag ? "edit" : "create"}
               onCancel={() => {
                 setDraft(emptyBag);
@@ -105,9 +143,9 @@ export function BagsPage({
             />
           </section>
         )}
-        {status && (
+        {status?.type === "success" && (
           <section className="wide">
-            <p className={status.type === "error" ? "status-message error" : "status-message"} role={status.type === "error" ? "alert" : "status"}>
+            <p className="status-message" role="status">
               {status.message}
             </p>
           </section>
@@ -141,13 +179,21 @@ export function BagsPage({
           </label>
         </div>
       </section>
-      <section className="panel">
-        <h2>History</h2>
+      <section className="panel wide" aria-label="Bag library">
         {visibleBags.map((bag) => (
           <div className="list-row" key={bag.id}>
-            <strong>{bagTitle(bag)}</strong>
-            <span>{[bag.country, bag.process, bag.roastLevel].filter(Boolean).join(" · ")}</span>
+            <div className="bag-artwork-row">
+              <BagArtwork bag={bag} />
+              <div className="bag-identity">
+                <strong>{bagTitle(bag)}</strong>
+                <span className="muted">{[bag.country, bag.process, bag.roastLevel].filter(Boolean).join(" · ")}</span>
+              </div>
+            </div>
             <div className="row-actions">
+              <button type="button" className="ghost-button compact-button" aria-expanded={historyBagId === bag.id}
+                aria-label={`History for ${bagTitle(bag)}`} onClick={() => setHistoryBagId(historyBagId === bag.id ? null : bag.id)}>
+                History
+              </button>
               <button
                 type="button"
                 className="ghost-button compact-button"
@@ -166,6 +212,7 @@ export function BagsPage({
                 </button>
               )}
             </div>
+            {historyBagId === bag.id && <BagHistory key={bag.id} bag={bag} loadBrews={loadBrews} loadGrinds={loadGrinds} addGrind={addGrind} openShot={openShot} />}
           </div>
         ))}
       </section>

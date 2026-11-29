@@ -1,4 +1,6 @@
+import { normalizeBrewHome, type BrewHomeSettings } from "../lib/brewHome";
 import { normalizeDrinkWorkflows, type DrinkWorkflow } from "../lib/drinkWorkflows";
+import { flowMultiplier } from "../lib/flowCalibration";
 
 export interface PresetSlot {
   label: string;
@@ -17,6 +19,7 @@ export interface ProfileWorkflowSettings {
   milkBased: boolean;
   steamTimers: SteamTimers;
   brewRecipe?: BrewRecipe;
+  flowMultiplier?: number;
 }
 
 export type SkinThemeId = "default" | "slate" | "ruby";
@@ -37,12 +40,21 @@ export interface SkinThemePalette {
 
 export const DEFAULT_MAIN_MENU_ITEMS = ["brew", "workflows", "live", "review", "steam", "bags", "profiles", "grinders", "history", "community", "settings"] as const;
 export type MainMenuItemId = (typeof DEFAULT_MAIN_MENU_ITEMS)[number];
+export type NavigationItemId = Exclude<MainMenuItemId, "live" | "history">;
+export type MenuLayout = { main: NavigationItemId[]; more: NavigationItemId[] };
+
+function isNavigationItem(item: string): item is NavigationItemId {
+  return isMainMenuItemId(item) && item !== "live" && item !== "history";
+}
+
+export const NAVIGATION_ITEMS = DEFAULT_MAIN_MENU_ITEMS.filter(isNavigationItem);
+const DEFAULT_PRIMARY_MENU = ["brew", "steam", "review"] as const satisfies readonly NavigationItemId[];
 
 export const MAIN_MENU_ITEM_LABELS: Record<MainMenuItemId, string> = {
   brew: "Brew",
   workflows: "Work Flows",
   live: "Live",
-  review: "Review",
+  review: "Shots",
   steam: "Steam",
   bags: "Bags",
   profiles: "Profiles",
@@ -52,7 +64,20 @@ export const MAIN_MENU_ITEM_LABELS: Record<MainMenuItemId, string> = {
   settings: "Settings"
 };
 
+export interface WifeModeSettings {
+  enabled: boolean;
+  profileId?: string;
+  bagId?: string;
+  grinderId?: string;
+  grindSetting?: string;
+  dose?: number;
+  yield?: number;
+  awakeBrightness?: number;
+  openingScreen?: "brew" | "steam";
+}
+
 export interface SkinSettings {
+  brewHome: BrewHomeSettings;
   presetSlots: PresetSlot[];
   presetSlotCount: number;
   defaultReviewEnabled: boolean;
@@ -61,10 +86,13 @@ export interface SkinSettings {
   menuCollapsed: boolean;
   mainMenuItems: MainMenuItemId[];
   hiddenMainMenuItemIds: MainMenuItemId[];
+  menuLayout: MenuLayout;
   startupProfileId?: string;
+  wifeMode?: WifeModeSettings;
   r2SensorId?: string;
   shownProfileIds: string[];
   profileWorkflows: Record<string, ProfileWorkflowSettings>;
+  flowCalibrationUsed?: boolean;
   drinkWorkflows: DrinkWorkflow[];
   lastBeanBatchId?: string;
   lastGrinderId?: string;
@@ -77,6 +105,7 @@ export interface SkinSettings {
   r2MeasureDelaySeconds: number;
   communityApiBaseUrl: string;
   skinFontScale: number;
+  skinBackgroundColor?: string;
   skinThemeId: SkinThemeId;
   customSkinThemes: Record<EditableSkinThemeId, SkinThemePalette>;
   topStatusIndicatorIds: TopStatusIndicatorId[];
@@ -108,17 +137,19 @@ export const TOP_STATUS_INDICATOR_LABELS: Record<TopStatusIndicatorId, string> =
   flow: "Flow"
 };
 
+export const DEFAULT_SKIN_BACKGROUND_COLOR = "#4b91f0";
+
 export const DEFAULT_SKIN_THEMES: Record<SkinThemeId, SkinThemePalette> = {
   default: {
     name: "WorkFlow Dark",
-    background: "#11171c",
-    surface: "#12191f",
-    panel: "#151c22",
-    border: "#303a43",
-    text: "#f5f7f8",
-    muted: "#9daab4",
-    accent: "#5bd179",
-    accentAlt: "#f0c36a"
+    background: "#181614",
+    surface: "#292521",
+    panel: "#211e1b",
+    border: "#493f37",
+    text: "#fff7ed",
+    muted: "#c5b9ad",
+    accent: "#f0b989",
+    accentAlt: "#a4d3bc"
   },
   slate: {
     name: "Slate Citrus",
@@ -163,6 +194,7 @@ function cloneSteamTimers(timers: SteamTimers): SteamTimers {
 
 export function createDefaultSkinSettings(): SkinSettings {
   return {
+    brewHome: normalizeBrewHome(undefined),
     presetSlots: clonePresetSlots(DEFAULT_PRESET_SLOTS),
     presetSlotCount: DEFAULT_PRESET_SLOTS.length,
     defaultReviewEnabled: true,
@@ -171,6 +203,7 @@ export function createDefaultSkinSettings(): SkinSettings {
     menuCollapsed: false,
     mainMenuItems: [...DEFAULT_MAIN_MENU_ITEMS],
     hiddenMainMenuItemIds: [],
+    menuLayout: defaultMenuLayout([...DEFAULT_MAIN_MENU_ITEMS]),
     keepScreenAwake: true,
     screensaverBrightness: 8,
     autoSleepMinutes: DEFAULT_AUTO_SLEEP_MINUTES,
@@ -263,6 +296,20 @@ export function hiddenMainMenuItemIdsForSettings(settings: Pick<SkinSettings, "h
 export function visibleMainMenuItems(settings: Pick<SkinSettings, "mainMenuItems" | "hiddenMainMenuItemIds">): MainMenuItemId[] {
   const hidden = new Set(hiddenMainMenuItemIdsForSettings(settings));
   return mainMenuItemsForSettings(settings).filter((item) => item === "settings" || !hidden.has(item));
+}
+
+function defaultMenuLayout(visible: MainMenuItemId[]): MenuLayout {
+  const main: NavigationItemId[] = DEFAULT_PRIMARY_MENU.filter((item) => visible.includes(item));
+  const more = visible.filter(isNavigationItem).filter((item) => !main.includes(item));
+  return { main, more };
+}
+
+function normalizeMenuLayout(value: unknown, visible: MainMenuItemId[]): MenuLayout {
+  if (!isPlainRecord(value) || !Array.isArray(value.main) || !Array.isArray(value.more)) return defaultMenuLayout(visible);
+  const main = normalizeStringList(value.main).filter(isNavigationItem);
+  const more = normalizeStringList(value.more).filter(isNavigationItem).filter((item) => !main.includes(item));
+  if (!main.includes("settings") && !more.includes("settings")) more.push("settings");
+  return { main, more };
 }
 
 function normalizePresetSlotCount(value: unknown, fallback: number): number {
@@ -385,12 +432,14 @@ function normalizeProfileWorkflows(value: unknown): Record<string, ProfileWorkfl
   for (const [profileId, workflow] of Object.entries(value)) {
     if (!isPlainRecord(workflow) || typeof workflow.milkBased !== "boolean") continue;
     const recipe = workflow.brewRecipe;
+    const multiplier = flowMultiplier(workflow.flowMultiplier);
     const brewRecipe = isPlainRecord(recipe) && typeof recipe.dose === "number" && Number.isFinite(recipe.dose) && recipe.dose > 0 &&
       typeof recipe.yield === "number" && Number.isFinite(recipe.yield) && recipe.yield > 0
       ? { dose: recipe.dose, yield: recipe.yield } : undefined;
     workflows[profileId] = {
       milkBased: workflow.milkBased,
       steamTimers: normalizeSteamTimers(workflow.steamTimers),
+      ...(multiplier === undefined ? {} : { flowMultiplier: multiplier }),
       ...(brewRecipe ? { brewRecipe } : {})
     };
   }
@@ -401,15 +450,19 @@ function normalizeProfileWorkflows(value: unknown): Record<string, ProfileWorkfl
 export function normalizeSkinSettings(value: unknown): SkinSettings {
   if (!isPlainRecord(value)) return createDefaultSkinSettings();
 
+  const mainMenuItems = mainMenuItemsForSettings({ mainMenuItems: value.mainMenuItems });
+  const hiddenMainMenuItemIds = hiddenMainMenuItemIdsForSettings({ hiddenMainMenuItemIds: value.hiddenMainMenuItemIds });
   const settings: SkinSettings = {
+    brewHome: normalizeBrewHome(value.brewHome),
     presetSlots: normalizePresetSlots(value.presetSlots),
     presetSlotCount: normalizePresetSlotCount(value.presetSlotCount, DEFAULT_PRESET_SLOTS.length),
     defaultReviewEnabled: typeof value.defaultReviewEnabled === "boolean" ? value.defaultReviewEnabled : true,
     reviewEnabledByProfile: normalizeReviewEnabledByProfile(value.reviewEnabledByProfile),
     skinTitle: typeof value.skinTitle === "string" && value.skinTitle.trim() ? value.skinTitle.trim() : "WorkFlow",
     menuCollapsed: typeof value.menuCollapsed === "boolean" ? value.menuCollapsed : false,
-    mainMenuItems: mainMenuItemsForSettings({ mainMenuItems: value.mainMenuItems }),
-    hiddenMainMenuItemIds: hiddenMainMenuItemIdsForSettings({ hiddenMainMenuItemIds: value.hiddenMainMenuItemIds }),
+    mainMenuItems,
+    hiddenMainMenuItemIds,
+    menuLayout: normalizeMenuLayout(value.menuLayout, visibleMainMenuItems({ mainMenuItems, hiddenMainMenuItemIds })),
     keepScreenAwake: typeof value.keepScreenAwake === "boolean" ? value.keepScreenAwake : true,
     screensaverBrightness:
       typeof value.screensaverBrightness === "number" && Number.isFinite(value.screensaverBrightness)
@@ -424,10 +477,28 @@ export function normalizeSkinSettings(value: unknown): SkinSettings {
     topStatusIndicatorIds: topStatusIndicatorIdsForSettings({ topStatusIndicatorIds: value.topStatusIndicatorIds }),
     shownProfileIds: normalizeStringList(value.shownProfileIds),
     profileWorkflows: normalizeProfileWorkflows(value.profileWorkflows),
+    ...(value.flowCalibrationUsed === true ? { flowCalibrationUsed: true } : {}),
     drinkWorkflows: normalizeDrinkWorkflows(value.drinkWorkflows)
   };
 
+  const backgroundColor = normalizeColor(value.skinBackgroundColor, "");
+  if (backgroundColor) settings.skinBackgroundColor = backgroundColor;
   if (typeof value.startupProfileId === "string") settings.startupProfileId = value.startupProfileId;
+  if (isPlainRecord(value.wifeMode)) {
+    const mode = value.wifeMode;
+    const wifeMode: WifeModeSettings = { enabled: mode.enabled === true };
+    for (const key of ["profileId", "bagId", "grinderId", "grindSetting"] as const) {
+      const entry = mode[key];
+      if (typeof entry === "string" && entry.trim()) wifeMode[key] = entry.trim();
+    }
+    if (typeof mode.dose === "number" && Number.isFinite(mode.dose) && mode.dose > 0) wifeMode.dose = mode.dose;
+    if (typeof mode.yield === "number" && Number.isFinite(mode.yield) && mode.yield >= 0) wifeMode.yield = mode.yield;
+    if (typeof mode.awakeBrightness === "number" && Number.isFinite(mode.awakeBrightness)) {
+      wifeMode.awakeBrightness = Math.max(1, Math.min(100, Math.round(mode.awakeBrightness)));
+    }
+    if (mode.openingScreen === "brew" || mode.openingScreen === "steam") wifeMode.openingScreen = mode.openingScreen;
+    settings.wifeMode = wifeMode;
+  }
   if (typeof value.r2SensorId === "string") settings.r2SensorId = value.r2SensorId;
   if (typeof value.lastBeanBatchId === "string") settings.lastBeanBatchId = value.lastBeanBatchId;
   if (typeof value.lastGrinderId === "string") settings.lastGrinderId = value.lastGrinderId;
@@ -457,7 +528,7 @@ export function profileWorkflowFor(settings: SkinSettings, profileId?: string): 
   if (!profileId) return { milkBased: false, steamTimers: cloneSteamTimers(DEFAULT_STEAM_TIMERS) };
   const workflow = settings.profileWorkflows[profileId];
   return workflow
-    ? { milkBased: workflow.milkBased, steamTimers: cloneSteamTimers(workflow.steamTimers), ...(workflow.brewRecipe ? { brewRecipe: { ...workflow.brewRecipe } } : {}) }
+    ? { ...workflow, steamTimers: cloneSteamTimers(workflow.steamTimers), ...(workflow.brewRecipe ? { brewRecipe: { ...workflow.brewRecipe } } : {}) }
     : { milkBased: false, steamTimers: cloneSteamTimers(DEFAULT_STEAM_TIMERS) };
 }
 
@@ -479,4 +550,9 @@ export function skinThemesForSettings(settings: Pick<SkinSettings, "customSkinTh
 
 export function activeSkinTheme(settings: Pick<SkinSettings, "customSkinThemes" | "skinThemeId">): SkinThemePalette {
   return skinThemesForSettings(settings)[settings.skinThemeId] ?? DEFAULT_SKIN_THEMES.default;
+}
+
+export function skinBackgroundColor(settings: Pick<SkinSettings, "customSkinThemes" | "skinThemeId" | "skinBackgroundColor">): string {
+  return settings.skinBackgroundColor ??
+    (settings.skinThemeId === "default" ? DEFAULT_SKIN_BACKGROUND_COLOR : activeSkinTheme(settings).background);
 }

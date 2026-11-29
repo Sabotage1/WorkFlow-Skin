@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
+import { defaultGaugeRange } from "../lib/brewGauges";
+import { normalizeBrewHome } from "../lib/brewHome";
 import {
   DEFAULT_COMMUNITY_API_BASE_URL,
   DEFAULT_MAIN_MENU_ITEMS,
@@ -16,6 +18,23 @@ import {
 } from "../state/skinSettings";
 
 describe("skin settings", () => {
+  it("keeps custom gauge zones inside espresso limits and preserves an empty live bag display", () => {
+    const legacy = { gaugeRanges: {
+      groupTemperature: { min: 75, max: 105, zones: [{ from: 75, to: 89, color: "#72acf2" }, { from: 89, to: 105, color: "#70d5a4" }] },
+      flow: { min: 0, max: 20, zones: [{ from: 8, to: 20, color: "#f3a76f" }] }
+    }, liveBagFields: [] };
+
+    const stored = normalizeBrewHome(legacy);
+    expect(stored.gaugeRanges.groupTemperature).toEqual({
+      min: 80, max: 100, zones: [{ from: 80, to: 89, color: "#72acf2" }, { from: 89, to: 100, color: "#70d5a4" }]
+    });
+    expect(stored.gaugeRanges.flow?.max).toBe(20);
+    expect(normalizeBrewHome(stored, "de1").gaugeRanges.flow).toEqual({ min: 0, max: 8, zones: [] });
+    expect(stored.liveBagFields).toEqual([]);
+    expect(defaultGaugeRange("flow", "bengle").max).toBe(20);
+    expect(normalizeBrewHome(undefined).liveBagFields).toEqual(["artwork", "name"]);
+  });
+
   it("round-trips profile recipes and preserves them when editing other workflow settings", async () => {
     const api = { getKv: vi.fn().mockResolvedValue({
       profileWorkflows: {
@@ -113,6 +132,8 @@ describe("skin settings", () => {
     expect(settings.presetSlotCount).toBe(8);
     expect(settings.menuCollapsed).toBe(true);
     expect(settings.mainMenuItems.slice(0, 2)).toEqual(["profiles", "brew"]);
+    expect(settings.menuLayout.main).toEqual(["brew", "steam", "review"]);
+    expect(settings.menuLayout.more[0]).toBe("profiles");
     expect(settings.mainMenuItems[settings.mainMenuItems.length - 2]).toBe("community");
     expect(settings.mainMenuItems[settings.mainMenuItems.length - 1]).toBe("settings");
     expect(settings.mainMenuItems).toEqual(expect.arrayContaining([...DEFAULT_MAIN_MENU_ITEMS]));

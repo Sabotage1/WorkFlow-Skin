@@ -202,6 +202,7 @@ describe("ReviewPage", () => {
     await userEvent.clear(screen.getByLabelText("Tasting Notes"));
     await userEvent.type(screen.getByLabelText("Tasting Notes"), "Sweet and clean");
     fireEvent.change(screen.getByLabelText("Taste rating"), { target: { value: "9" } });
+    if (!screen.getByText("Sharing", { selector: "summary" }).closest("details")?.open) fireEvent.click(screen.getByText("Sharing", { selector: "summary" }));
     await userEvent.click(screen.getByRole("button", { name: "Share recommendation" }));
 
     expect(onSave).toHaveBeenCalledWith(
@@ -304,14 +305,14 @@ describe("ReviewPage", () => {
 
     expect(screen.getByRole("img", { name: "Shot pressure graph" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Last Shot Details" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Extraction Yield" })).toBeInTheDocument();
+    expect(screen.getByText("Measurements and R2", { selector: "summary" })).toBeInTheDocument();
     expect(screen.getByText("Duration: 28s")).toBeInTheDocument();
     expect(screen.getByText("Yield: 40 g")).toBeInTheDocument();
     expect(screen.getByText("TDS: 9%")).toBeInTheDocument();
     expect(screen.getByText("Current EY: 20%")).toBeInTheDocument();
     expect(screen.getByText("Grind: 7.2")).toBeInTheDocument();
     expect(screen.getByText("Peak pressure: 9.13 bar")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Same Bag Comparison" })).toBeInTheDocument();
+    expect(screen.getByText("Same Bag Comparison", { selector: "summary" })).toBeInTheDocument();
     expect(screen.getByText("Previous same-bag shots: 2")).toBeInTheDocument();
     expect(screen.getByText("Avg yield: 38.5 g")).toBeInTheDocument();
     expect(screen.getByText("Avg TDS: 8.85%")).toBeInTheDocument();
@@ -320,13 +321,12 @@ describe("ReviewPage", () => {
     expect(screen.getByText("Grinds: 7.0, 7.1")).toBeInTheDocument();
     expect(screen.queryByText("50 g")).not.toBeInTheDocument();
 
-    const sections = Array.from(container.querySelectorAll(".workflow-grid > section"));
-    const detailsSection = screen.getByRole("heading", { name: "Last Shot Details" }).closest("section");
-    const extractionSection = screen.getByRole("heading", { name: "Extraction Yield" }).closest("section");
-    const comparisonSection = screen.getByRole("heading", { name: "Same Bag Comparison" }).closest("section");
-
-    expect(sections.indexOf(extractionSection as Element)).toBe(sections.indexOf(detailsSection as Element) + 1);
-    expect(sections.indexOf(extractionSection as Element)).toBeLessThan(sections.indexOf(comparisonSection as Element));
+    const summary = screen.getByRole("heading", { name: "Last Shot Details" });
+    const measurements = screen.getByText("Measurements and R2", { selector: "summary" }).closest("details")!;
+    const comparison = screen.getByText("Same Bag Comparison", { selector: "summary" }).closest("details")!;
+    expect(measurements).not.toHaveAttribute("open");
+    expect(comparison).not.toHaveAttribute("open");
+    expect(summary.compareDocumentPosition(measurements) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("starts on the latest shot and scrubs through previous same-bag shot details", () => {
@@ -730,7 +730,7 @@ describe("ReviewPage", () => {
     appMocks.getShot.mockImplementation((shotId: string) => Promise.resolve(shotId === "s2" ? newerShot : currentShot));
     const { rerender } = render(<App />);
 
-    await userEvent.click(screen.getByRole("button", { name: "Review" }));
+    await userEvent.click(screen.getByRole("button", { name: "Shots" }));
     await waitFor(() => expect(appMocks.getShot).toHaveBeenCalledWith("s1"));
     await userEvent.clear(screen.getByLabelText("TDS"));
     await userEvent.type(screen.getByLabelText("TDS"), "9.5");
@@ -768,7 +768,7 @@ describe("ReviewPage", () => {
 
     render(<App />);
 
-    await userEvent.click(screen.getByRole("button", { name: "Review" }));
+    await userEvent.click(screen.getByRole("button", { name: "Shots" }));
     expect(screen.queryByText("Flow")).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("Shot scrubber"), { target: { value: "1" } });
@@ -783,7 +783,10 @@ describe("ReviewPage", () => {
 
     render(<App />);
 
-    await userEvent.click(screen.getByRole("button", { name: "Review" }));
+    await userEvent.click(screen.getByRole("button", { name: "Shots" }));
+    if (!screen.getByText("Measurements and R2", { selector: "summary" }).closest("details")?.open) {
+      fireEvent.click(screen.getByText("Measurements and R2", { selector: "summary" }));
+    }
     await userEvent.click(screen.getByRole("button", { name: "Read from R2" }));
 
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -798,7 +801,10 @@ describe("ReviewPage", () => {
 
     render(<App />);
 
-    await userEvent.click(screen.getByRole("button", { name: "Review" }));
+    await userEvent.click(screen.getByRole("button", { name: "Shots" }));
+    if (!screen.getByText("Measurements and R2", { selector: "summary" }).closest("details")?.open) {
+      fireEvent.click(screen.getByText("Measurements and R2", { selector: "summary" }));
+    }
     await userEvent.click(screen.getByRole("button", { name: "Read from R2" }));
 
     await waitFor(() => expect(log).toHaveBeenCalledWith(expect.stringContaining('"error":"Measurement command failed"')));
@@ -820,7 +826,10 @@ describe("ReviewPage", () => {
       .mockResolvedValueOnce({ status: "ok", result: { reading: { tds: 9.4 } } });
 
     render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: "Review" }));
+    fireEvent.click(screen.getByRole("button", { name: "Shots" }));
+    if (!screen.getByText("Measurements and R2", { selector: "summary" }).closest("details")?.open) {
+      fireEvent.click(screen.getByText("Measurements and R2", { selector: "summary" }));
+    }
     fireEvent.click(screen.getByRole("button", { name: "Read from R2" }));
     await act(async () => { await Promise.resolve(); });
     expect(screen.getByRole("button", { name: "Reading R2" })).toBeDisabled();
@@ -841,7 +850,10 @@ describe("ReviewPage", () => {
 
     render(<App />);
 
-    await userEvent.click(screen.getByRole("button", { name: "Review" }));
+    await userEvent.click(screen.getByRole("button", { name: "Shots" }));
+    if (!screen.getByText("Measurements and R2", { selector: "summary" }).closest("details")?.open) {
+      fireEvent.click(screen.getByText("Measurements and R2", { selector: "summary" }));
+    }
     await userEvent.click(screen.getByRole("button", { name: "Read from R2" }));
 
     expect(await screen.findByDisplayValue("9.7")).toBeInTheDocument();
@@ -857,7 +869,10 @@ describe("ReviewPage", () => {
 
     render(<App />);
 
-    await userEvent.click(screen.getByRole("button", { name: "Review" }));
+    await userEvent.click(screen.getByRole("button", { name: "Shots" }));
+    if (!screen.getByText("Measurements and R2", { selector: "summary" }).closest("details")?.open) {
+      fireEvent.click(screen.getByText("Measurements and R2", { selector: "summary" }));
+    }
     await userEvent.click(screen.getByRole("button", { name: "Read from R2" }));
 
     expect(screen.getByLabelText("TDS")).toHaveValue("");
@@ -874,7 +889,10 @@ describe("ReviewPage", () => {
 
     render(<App />);
 
-    await userEvent.click(screen.getByRole("button", { name: "Review" }));
+    await userEvent.click(screen.getByRole("button", { name: "Shots" }));
+    if (!screen.getByText("Measurements and R2", { selector: "summary" }).closest("details")?.open) {
+      fireEvent.click(screen.getByText("Measurements and R2", { selector: "summary" }));
+    }
     await userEvent.click(screen.getByRole("button", { name: "Read from R2" }));
 
     expect(await screen.findByDisplayValue("9.5")).toBeInTheDocument();
@@ -894,6 +912,9 @@ describe("ReviewPage", () => {
       />
     );
 
+    if (!screen.getByText("Measurements and R2", { selector: "summary" }).closest("details")?.open) {
+      fireEvent.click(screen.getByText("Measurements and R2", { selector: "summary" }));
+    }
     await userEvent.click(screen.getByRole("button", { name: "Read from R2" }));
 
     await waitFor(() => expect(screen.getByLabelText("TDS")).toHaveValue("9.7"));
@@ -964,6 +985,9 @@ describe("ReviewPage", () => {
     const onReadR2 = vi.fn(() => new Promise<number>((resolve) => { finish = resolve; }));
     render(<ReviewPage shot={shot} previousShots={[]} onSaveAnnotations={vi.fn()} onUploadVisualizer={vi.fn()}
       r2Sensor={r2Sensor} onReadR2={onReadR2} autoReadR2 autoReadR2DelaySeconds={20} />);
+    if (!screen.getByText("Measurements and R2", { selector: "summary" }).closest("details")?.open) {
+      fireEvent.click(screen.getByText("Measurements and R2", { selector: "summary" }));
+    }
     fireEvent.click(screen.getByRole("button", { name: "Read from R2" }));
     await act(async () => vi.advanceTimersByTimeAsync(20_000));
     expect(onReadR2).toHaveBeenCalledTimes(1);
@@ -983,6 +1007,9 @@ describe("ReviewPage", () => {
       />
     );
 
+    if (!screen.getByText("Measurements and R2", { selector: "summary" }).closest("details")?.open) {
+      fireEvent.click(screen.getByText("Measurements and R2", { selector: "summary" }));
+    }
     await userEvent.click(screen.getByRole("button", { name: "Read from R2" }));
 
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -994,7 +1021,10 @@ describe("ReviewPage", () => {
 
     render(<App />);
 
-    await userEvent.click(screen.getByRole("button", { name: "Review" }));
+    await userEvent.click(screen.getByRole("button", { name: "Shots" }));
+    if (!screen.getByText("Measurements and R2", { selector: "summary" }).closest("details")?.open) {
+      fireEvent.click(screen.getByText("Measurements and R2", { selector: "summary" }));
+    }
     await userEvent.click(screen.getByRole("button", { name: "Read from R2" }));
 
     await waitFor(() => expect(screen.getByRole("button", { name: "Read from R2" })).toBeEnabled());
@@ -1009,7 +1039,10 @@ describe("ReviewPage", () => {
     appMocks.data = appData({ sensors: [r2Sensor], shots: [{ ...shot, annotations: { ...shot.annotations, drinkTds: 8.6 } }] });
     appMocks.executeSensor.mockRejectedValue(new Error(diagnostic));
     render(<App />);
-    await userEvent.click(screen.getByRole("button", { name: "Review" }));
+    await userEvent.click(screen.getByRole("button", { name: "Shots" }));
+    if (!screen.getByText("Measurements and R2", { selector: "summary" }).closest("details")?.open) {
+      fireEvent.click(screen.getByText("Measurements and R2", { selector: "summary" }));
+    }
     await userEvent.click(screen.getByRole("button", { name: "Read from R2" }));
     await waitFor(() => expect(log).toHaveBeenCalledWith(expect.stringContaining('"event":"r2_measurement_failed"')));
     expect(log.mock.calls.some(([entry]) => JSON.parse(String(entry).slice("[WorkFlow Skin] ".length)).error === diagnostic)).toBe(true);

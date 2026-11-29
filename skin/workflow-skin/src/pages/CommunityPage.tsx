@@ -693,7 +693,7 @@ export function CommunityPage({
   return (
     <div className="community-page">
       <div className="page-title-row">
-        <h1>Community</h1>
+        <h1 className="visually-hidden">Community</h1>
         <button type="button" className="ghost-button compact-button" onClick={() => void onRefresh()}>
           <RefreshCw aria-hidden="true" size={16} />
           Refresh

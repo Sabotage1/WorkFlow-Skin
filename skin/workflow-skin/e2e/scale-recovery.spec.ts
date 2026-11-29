@@ -205,7 +205,7 @@ test("recovery stops scanning while sleeping or brewing and resumes after wake",
   await expect.poll(() => gateway.scans.length).toBe(1);
   await expect.poll(() => gateway.scanning).toBe(false);
   gateway.mode = "espresso";
-  await expect(page.getByRole("heading", { name: "Live", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Live graph", exact: true })).toBeVisible();
   const before = gateway.scans.length;
   await page.clock.fastForward(65_000);
   expect(gateway.scans).toHaveLength(before);

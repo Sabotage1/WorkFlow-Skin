@@ -1,0 +1,291 @@
+import { expect, test, type Page } from "@playwright/test";
+import type { Bean, BeanBatch, ShotRecord } from "../src/api/types";
+import type { GrindEntry } from "../src/lib/bags";
+
+async function mockBags(page: Page, sourcePhoto?: string) {
+  const beans: Bean[] = [
+    { id: "bean-origin", roaster: "Pilot", name: "Hálô", country: "Ethiopia", region: "Sidama", processing: "Washed" },
+    { id: "bean-archive", roaster: "Other Roaster", name: "Reserve", country: "Kenya", processing: "Washed", archived: true }
+  ];
+  const batches: BeanBatch[] = [
+    { id: "bag-origin", beanId: "bean-origin", roastDate: "2026-11-01", roastLevel: "Light", notes: "White peach",
+      extras: { otherApp: { tag: "keep" }, workflowSkin: { name: "Original Halo", photo: sourcePhoto } } },
+    { id: "bag-archive", beanId: "bean-archive", archived: true, extras: { workflowSkin: { name: "Archived Reserve", photo: "data:image/jpeg;base64,YQ==" } } }
+  ];
+  const grinds: Record<string, GrindEntry[]> = {};
+  const historyOffsets: number[] = [];
+  const shots: ShotRecord[] = [
+    { id: "shot-1", timestamp: "2026-11-18T10:00:00Z", workflow: {
+      profile: { title: "Halo espresso" }, context: { beanBatchId: "bag-origin", grinderSetting: "3.2", grinderModel: "Atom", targetDoseWeight: 18 }
+    }, annotations: { actualYield: 38 } },
+    { id: "shot-other", timestamp: "2026-11-17T10:00:00Z", workflow: {
+      profile: { title: "Unrelated brew" }, context: { beanBatchId: "bag-archive", grinderSetting: "9" }
+    } },
+    { id: "shot-older", timestamp: "2026-11-16T10:00:00Z", workflow: {
+      profile: { title: "Older Halo brew" }, context: { beanBatchId: "bag-origin", grinderSetting: "4.0" }
+    } }
+  ];
+  await page.routeWebSocket("**/ws/v1/**", (socket) => {
+    if (socket.url().endsWith("/machine/snapshot")) socket.send(JSON.stringify({ state: { state: "idle" } }));
+  });
+  await page.route("**/api/v1/**", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname;
+    const method = request.method();
+    let body: unknown = {};
+    if (path === "/api/v1/beans") {
+      if (method === "POST") {
+        body = { id: `bean-${beans.length + 1}`, ...request.postDataJSON() };
+        beans.push(body as Bean);
+      } else {
+        body = beans.filter((bean) => url.searchParams.get("includeArchived") === "true" || !bean.archived);
+      }
+    } else if (/\/beans\/[^/]+\/batches$/.test(path)) {
+      const beanId = path.split("/")[4];
+      if (method === "POST") {
+        body = { id: `bag-${batches.length + 1}`, beanId, ...request.postDataJSON() };
+        batches.push(body as BeanBatch);
+      } else body = batches.filter((batch) => batch.beanId === beanId && !batch.archived);
+    } else if (path === "/api/v1/bean-batches") body = batches;
+    else if (path.startsWith("/api/v1/bean-batches/") && method === "PUT") {
+      const batch = batches.find(({ id }) => id === path.split("/").pop())!;
+      Object.assign(batch, request.postDataJSON());
+      body = batch;
+    } else if (path === "/api/v1/workflow") body = {
+      profile: { title: "Halo espresso" }, context: { beanBatchId: "bag-origin", targetYield: 0 }
+    };
+    else if (path === "/api/v1/store/workflow-skin/settings") body = { brewHome: { widgets: ["coffee-bag"] }, autoSleepMinutes: 0 };
+    else if (path.startsWith("/api/v1/store/workflow-skin/bag-grinds-")) {
+      const key = path.split("/").pop()!;
+      if (method === "POST") grinds[key] = request.postDataJSON();
+      body = grinds[key] ?? null;
+    } else if (path === "/api/v1/shots") {
+      if (url.searchParams.get("beanBatchId") === "bag-origin") {
+        const offset = Number(url.searchParams.get("offset"));
+        historyOffsets.push(offset);
+        body = { items: offset === 0 ? shots.slice(0, 2) : shots.slice(2), total: 3, offset, limit: 2 };
+      } else body = { items: shots, total: 3, limit: 100, offset: 0 };
+    } else if (path === "/api/v1/shots/latest") body = shots[0];
+    else if (path === "/api/v1/machine/state") body = { connected: true, state: { state: "idle" } };
+    else if (path === "/api/v1/info") body = { version: "0.9.3" };
+    else if (path === "/api/v1/settings") body = { gatewayMode: "tracking" };
+    else if (path === "/api/v1/display") body = { brightness: 100 };
+    else if (["profiles", "devices", "grinders", "sensors", "steams", "plugins", "devices/scan"].some((part) => path === `/api/v1/${part}`)) body = [];
+    await route.fulfill({ json: body });
+  });
+  return { beans, batches, grinds, historyOffsets };
+}
+
+test("captures a front-camera bag photo, automatically reuses it by match, and keeps bag histories", async ({ page }, testInfo) => {
+  const api = await mockBags(page);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator.mediaDevices, "getUserMedia", { configurable: true, value: async (constraints: MediaStreamConstraints) => {
+      if (constraints.audio !== false || typeof constraints.video !== "object" || constraints.video.facingMode !== "user") {
+        throw new Error("Expected a front-camera-only request");
+      }
+      const canvas = document.createElement("canvas");
+      canvas.width = 96;
+      canvas.height = 96;
+      const context = canvas.getContext("2d")!;
+      const stream = canvas.captureStream(12);
+      const track = stream.getVideoTracks()[0];
+      const timer = window.setInterval(() => {
+        if (track.readyState === "ended") return window.clearInterval(timer);
+        context.fillStyle = "#347ade";
+        context.fillRect(0, 0, 96, 96);
+      }, 20);
+      Object.defineProperty(window, "bagCameraTestTrack", { value: track, configurable: true });
+      return stream;
+    } });
+  });
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Brew", exact: true })).toHaveCSS("width", "1px");
+  const openBags = async () => {
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("button", { name: "Bags", exact: true }).click();
+  };
+  await openBags();
+  await expect(page.getByRole("region", { name: "Bag library" }).locator(".bag-artwork svg")).toHaveCount(1);
+  await page.getByRole("button", { name: "Edit Original Halo" }).click();
+  let form = page.getByRole("form", { name: "Edit a bag" });
+  await form.getByRole("button", { name: "Take photo" }).click();
+  await expect.poll(() => form.locator("video").evaluate((video: HTMLVideoElement) => video.videoWidth)).toBe(96);
+  await form.getByRole("button", { name: "Capture photo" }).click();
+  await expect(form.locator(".bag-artwork img")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { bagCameraTestTrack: MediaStreamTrack }).bagCameraTestTrack.readyState)).toBe("ended");
+  const photo = await form.locator(".bag-artwork img").getAttribute("src");
+  await form.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Bag updated")).toBeVisible();
+  expect(api.batches[0].extras).toMatchObject({ otherApp: { tag: "keep" }, workflowSkin: { photo } });
+  await page.getByRole("button", { name: "Brew", exact: true }).click();
+  await expect(page.locator(".brew-home-recipe .bag-artwork img")).toHaveAttribute("src", photo!);
+  await expect(page.locator(".brew-widget .bag-artwork img")).toHaveAttribute("src", photo!);
+  await openBags();
+
+  await page.getByRole("button", { name: "History for Original Halo" }).click();
+  const brews = page.getByRole("region", { name: "Brew history" });
+  const grinds = page.getByRole("region", { name: "Grind history" });
+  await expect(brews.getByText("Halo espresso", { exact: true })).toBeVisible();
+  await expect(brews.getByText("Unrelated brew")).toHaveCount(0);
+  await expect(grinds.getByText("3.2", { exact: true })).toBeVisible();
+  await brews.getByRole("button", { name: "Load older brews and grind settings" }).click();
+  await expect(brews.getByText("Older Halo brew")).toBeVisible();
+  await expect(grinds.getByText("4.0", { exact: true })).toBeVisible();
+  expect(api.historyOffsets).toContain(2);
+  await grinds.getByRole("button", { name: "Log grind" }).click();
+  await grinds.getByLabel("Grind setting").fill("5.4");
+  await grinds.getByLabel("Grinder", { exact: true }).fill("Atom");
+  await grinds.getByLabel("Dose (g)").fill("19.5");
+  await grinds.getByRole("button", { name: "Save grind" }).click();
+  await expect(grinds.getByText("5.4", { exact: true })).toBeVisible();
+  expect(api.grinds["bag-grinds-bag-origin"][0]).toMatchObject({ setting: "5.4", grinder: "Atom", dose: 19.5 });
+
+  if (testInfo.project.name === "tablet") await page.setViewportSize({ width: 390, height: 700 });
+  await page.getByRole("button", { name: "Add Bag" }).click();
+  form = page.getByRole("form", { name: "Create a bag" });
+  const preview = form.locator(".bag-photo-editor > .bag-artwork-row img");
+  const matched = form.getByRole("status");
+  const suggested = form.getByRole("group", { name: "Matching photos" });
+  await expect(suggested).toHaveCount(0);
+  const bagName = form.getByLabel("Bag Name", { exact: true });
+  await bagName.fill("Archived Res");
+  const archivedMatch = suggested.getByRole("button", { name: "Use photo and details from Archived Reserve" });
+  await expect(archivedMatch).toBeVisible();
+  await expect(bagName).toBeFocused();
+  expect((await archivedMatch.locator(".bag-photo-option-title").boundingBox())!.width).toBeGreaterThan(100);
+  await expect(preview).toHaveCount(0);
+  await form.getByLabel("Bag Name", { exact: true }).clear();
+  await form.getByLabel("Bean", { exact: true }).fill("Ha");
+  await expect(suggested.getByRole("button", { name: "Use photo and details from Original Halo" })).toBeVisible();
+  await expect(preview).toHaveCount(0);
+  await form.getByLabel("Bean", { exact: true }).clear();
+  await form.getByLabel("Roaster", { exact: true }).fill("PILOT");
+  await expect(suggested.getByRole("button", { name: "Use photo and details from Original Halo" })).toBeVisible();
+  await expect(suggested.getByRole("button", { name: "Use photo and details from Archived Reserve" })).toHaveCount(0);
+  await expect(preview).toHaveCount(0);
+  await form.getByLabel("Bean", { exact: true }).fill("Halo");
+  await expect(preview).toHaveAttribute("src", photo!);
+  await expect(matched).toHaveText("Photo matched from a previous bag");
+  await form.getByLabel("Bean", { exact: true }).fill("Other coffee");
+  await expect(preview).toHaveCount(0);
+  await expect(matched).toBeEmpty();
+  await form.getByLabel("Bean", { exact: true }).fill("Halo");
+  await form.getByLabel("Bag Name", { exact: true }).fill("Later Halo");
+  await form.getByLabel("Country", { exact: true }).fill("Ethiopia");
+  await form.getByLabel("Process", { exact: true }).fill("Washed");
+  await form.getByLabel("Roast Date", { exact: true }).fill("2026-11-20");
+  await expect(suggested.getByRole("button", { name: "Use photo and details from Original Halo" })).toHaveAttribute("aria-pressed", "true");
+  await form.getByRole("button", { name: "Browse all photos" }).click();
+  const saved = form.getByRole("group", { name: "Saved photos" });
+  await expect(saved.getByRole("button", { name: "Use photo from Archived Reserve" })).toBeVisible();
+  await form.getByRole("button", { name: "Show matches" }).click();
+  await expect(suggested.getByRole("button", { name: "Use photo and details from Original Halo" })).toBeVisible();
+  await expect(saved).toHaveCount(0);
+  await form.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Bag saved", { exact: true })).toBeVisible();
+  expect(api.batches[2].extras).toMatchObject({ workflowSkin: { name: "Later Halo", photo } });
+  await page.reload();
+  await openBags();
+  await expect(page.getByRole("region", { name: "Bag library" }).locator(".bag-artwork img")).toHaveCount(2);
+
+  await page.getByRole("button", { name: "Add Bag" }).click();
+  await form.getByLabel("Roaster", { exact: true }).fill("Pilot");
+  await form.getByLabel("Bean", { exact: true }).fill("Halo");
+  await expect(preview).toHaveAttribute("src", photo!);
+  await form.getByRole("button", { name: "Use icon instead" }).click();
+  await form.getByLabel("Bean", { exact: true }).fill("Other coffee");
+  await form.getByLabel("Bean", { exact: true }).fill("Halo");
+  await expect(preview).toHaveCount(0);
+  await expect(matched).toBeEmpty();
+  const match = suggested.getByRole("button", { name: /Use photo and details from (Original|Later) Halo/ });
+  await expect(match).toHaveAttribute("aria-pressed", "false");
+  await match.click();
+  await expect(match).toHaveAttribute("aria-pressed", "true");
+  await expect(preview).toHaveAttribute("src", photo!);
+});
+
+test("copies bag details from a matched photo and keeps the new roast date", async ({ page }) => {
+  const photo = await page.evaluate(() => document.createElement("canvas").toDataURL("image/jpeg"));
+  const api = await mockBags(page, photo);
+  await page.goto("/");
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("button", { name: "Bags", exact: true }).click();
+  await page.getByRole("button", { name: "Add Bag" }).click();
+  const form = page.getByRole("form", { name: "Create a bag" });
+  const field = (name: string) => form.getByLabel(name, { exact: true });
+  await expect(form.getByText("Photos match automatically as you enter the roaster, bag name, or bean.")).toBeVisible();
+  await field("Roaster").fill("Pil");
+  const match = form.getByRole("button", { name: "Use photo and details from Original Halo" });
+  await expect(match).toBeVisible();
+  await form.getByRole("button", { name: "Browse all photos" }).click();
+  await form.getByRole("button", { name: "Use photo from Original Halo", exact: true }).click();
+  await expect(field("Roaster")).toHaveValue("Pil");
+  await expect(field("Country")).toHaveValue("");
+
+  await form.getByRole("button", { name: "Show matches" }).click();
+  await match.click();
+  await expect(field("Roast Date")).toHaveValue("");
+  for (const [name, value] of [
+    ["Bag Name", "Original Halo"], ["Roaster", "Pilot"], ["Bean", "Hálô"], ["Country", "Ethiopia"],
+    ["Region", "Sidama"], ["Process", "Washed"], ["Roast Level", "Light"]
+  ]) await expect(field(name)).toHaveValue(value);
+  await expect(form.getByRole("textbox", { name: "Notes", exact: true })).toHaveValue("White peach");
+  await expect(form.getByRole("status")).toHaveText("Bag details copied");
+  await expect(form.locator(".bag-photo-editor > .bag-artwork-row img")).toHaveAttribute("src", photo);
+  expect(api.batches).toHaveLength(2);
+
+  await field("Roast Date").fill("2026-11-24");
+  await match.click();
+  await expect(field("Roast Date")).toHaveValue("2026-11-24");
+  await form.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Bag saved", { exact: true })).toBeVisible();
+  expect(api.beans[2]).toMatchObject({ id: "bean-3", name: "Hálô", roaster: "Pilot", country: "Ethiopia",
+    region: "Sidama", processing: "Washed", notes: "White peach" });
+  expect(api.batches[2]).toMatchObject({ id: "bag-3", beanId: "bean-3", roastDate: expect.stringMatching(/^2026-11-24/),
+    roastLevel: "Light", notes: "White peach", extras: { workflowSkin: { name: "Original Halo", photo } } });
+  expect(api.batches[0].roastDate).toBe("2026-11-01");
+});
+
+test("opens the current bag's brew and grind history from Brew", async ({ page }) => {
+  const api = await mockBags(page);
+  await page.setViewportSize({ width: 390, height: 640 });
+  await page.goto("/");
+  const card = page.getByRole("region", { name: "Next shot" });
+  await expect(card.getByLabel("Current bag")).toHaveValue("bag-origin");
+  const history = card.getByRole("button", { name: "Bag history", exact: true });
+  await expect(history).toHaveAttribute("aria-expanded", "false");
+  expect(api.historyOffsets).toEqual([]);
+
+  await history.click();
+  await expect(history).toHaveAttribute("aria-expanded", "true");
+  const brews = card.getByRole("region", { name: "Brew history" });
+  const grinds = card.getByRole("region", { name: "Grind history" });
+  await expect(brews.getByText("Halo espresso", { exact: true })).toBeVisible();
+  await expect(brews.getByText("Unrelated brew")).toHaveCount(0);
+  await expect(grinds.getByText("3.2", { exact: true })).toBeVisible();
+  await brews.getByRole("button", { name: "Load older brews and grind settings" }).click();
+  await expect(brews.getByText("Older Halo brew")).toBeVisible();
+  await expect(grinds.getByText("4.0", { exact: true })).toBeVisible();
+
+  await history.click();
+  await expect(history).toHaveAttribute("aria-expanded", "false");
+  await expect(brews).toHaveCount(0);
+  await expect(grinds).toHaveCount(0);
+});
+
+test("shows and focuses the bag validation error above the form", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 450 });
+  await mockBags(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("button", { name: "Bags", exact: true }).click();
+  await page.getByRole("button", { name: "Add Bag" }).click();
+  const form = page.getByRole("form", { name: "Create a bag" });
+  await form.getByRole("button", { name: "Save", exact: true }).click();
+  const error = page.getByRole("alert").filter({ hasText: "fill all mandatory fields" });
+  await expect(error).toBeFocused();
+  await expect(error).toBeInViewport({ ratio: 0.98 });
+  await expect(form).toBeVisible();
+  expect((await error.boundingBox())!.y).toBeLessThan((await form.boundingBox())!.y);
+});

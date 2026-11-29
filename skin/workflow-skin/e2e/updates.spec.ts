@@ -58,6 +58,7 @@ async function updateApi(page: Page, options: { holdFirmware?: boolean; oldDecai
     await route.fulfill({ status: 200, json: body });
   });
   await page.goto("/");
+  await page.getByRole("button", { name: "More", exact: true }).click();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("tab", { name: "Updates", exact: true }).click();
   return { writes, commands };

@@ -1,9 +1,17 @@
-import type { Bag } from "../lib/bags";
+import { useMemo, useState } from "react";
+import { bagPhotoMatches, type Bag } from "../lib/bags";
+import { BagPhotoEditor } from "./BagPhotoEditor";
+import type { ShotRecord } from "../api/types";
 
-const fields: Array<{ key: keyof Bag; label: string; type?: string; mandatory?: boolean }> = [
+type BagField = { key: keyof Bag; label: string; type?: string; mandatory?: boolean };
+
+const identityFields: BagField[] = [
   { key: "roaster", label: "Roaster", mandatory: true },
   { key: "name", label: "Bag Name" },
-  { key: "bean", label: "Bean", mandatory: true },
+  { key: "bean", label: "Bean", mandatory: true }
+];
+
+const detailFields: BagField[] = [
   { key: "country", label: "Country", mandatory: true },
   { key: "region", label: "Region" },
   { key: "process", label: "Process", mandatory: true },
@@ -11,27 +19,68 @@ const fields: Array<{ key: keyof Bag; label: string; type?: string; mandatory?: 
   { key: "roastLevel", label: "Roast Level" }
 ];
 
+const reusableBagFields = ["name", "roaster", "bean", "country", "region", "process", "roastLevel", "notes"] as const;
+const noPhotos: Bag[] = [];
+const noShots: ShotRecord[] = [];
+
 export function BagForm({
   value,
   onChange,
   onCancel,
   onSave,
+  savedPhotos = noPhotos,
+  shots = noShots,
   mode = "create"
 }: {
   value: Bag;
   onChange: (value: Bag) => void;
   onCancel: () => void;
-  onSave: () => void;
+  onSave: (bag: Bag) => void;
+  savedPhotos?: Bag[];
+  shots?: ShotRecord[];
   mode?: "create" | "edit";
 }) {
+  const [appearanceChoice, setAppearanceChoice] = useState<"manual" | "match">();
   const editing = mode === "edit";
+  const { roaster, name, bean } = value;
+  const matches = useMemo(() => bagPhotoMatches({ roaster, name, bean }, savedPhotos, shots),
+    [roaster, name, bean, savedPhotos, shots]);
+  const automaticPhoto = !editing && !appearanceChoice && !value.photo
+    ? matches.find(({ exact }) => exact)?.photo
+    : undefined;
+  const bagWithPhoto = automaticPhoto ? { ...value, photo: automaticPhoto } : value;
+  const photoStatus = automaticPhoto ? "Photo matched from a previous bag" : appearanceChoice === "match" ? "Bag details copied" : "";
+  const useMatchedBag = (source: Bag) => {
+    const next = { ...value, photo: source.photo };
+    for (const field of reusableBagFields) {
+      const text = source[field];
+      if (text?.trim()) next[field] = text;
+    }
+    setAppearanceChoice("match");
+    onChange(next);
+  };
+  const renderField = (field: BagField) => (
+    <label key={field.key} className={field.mandatory ? "mandatory-field" : undefined}>
+      <span>{field.mandatory ? `${field.label} *` : field.label}</span>
+      <input
+        aria-label={field.label}
+        type={field.type ?? "text"}
+        value={(value[field.key] as string | undefined) ?? ""}
+        onChange={(event) => onChange({ ...value, [field.key]: event.target.value })}
+      />
+      {field.key === "bean" && (
+        <small className="bag-photo-match-note muted" role="status">{photoStatus}</small>
+      )}
+    </label>
+  );
+
   return (
     <form
       aria-label={editing ? "Edit a bag" : "Create a bag"}
       className="bag-form"
       onSubmit={(event) => {
         event.preventDefault();
-        onSave();
+        onSave(bagWithPhoto);
       }}
     >
       <div className="form-header">
@@ -50,17 +99,17 @@ export function BagForm({
       </div>
       <p className="mandatory-help">Mandatory for bag suggestions: roaster, bean, country, process, and roast date.</p>
       <div className="form-grid">
-        {fields.map((field) => (
-          <label key={field.key} className={field.mandatory ? "mandatory-field" : undefined}>
-            <span>{field.mandatory ? `${field.label} *` : field.label}</span>
-            <input
-              aria-label={field.label}
-              type={field.type ?? "text"}
-              value={(value[field.key] as string | undefined) ?? ""}
-              onChange={(event) => onChange({ ...value, [field.key]: event.target.value })}
-            />
-          </label>
-        ))}
+        {identityFields.map(renderField)}
+        <BagPhotoEditor
+          value={bagWithPhoto}
+          matches={matches}
+          onUseMatch={useMatchedBag}
+          onChange={(patch) => {
+            setAppearanceChoice("manual");
+            onChange({ ...value, ...patch });
+          }}
+        />
+        {detailFields.map(renderField)}
       </div>
       <label className="notes-field">
         <span>Notes</span>

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Atom65DoseEditor, type Atom65DoseIntegration } from "../components/Atom65DoseEditor";
 import { ProfileEditor } from "../components/ProfileEditor";
+import { ProfileFlowCalibration } from "../components/FlowCalibrationSettings";
 import type { Profile, ProfileRecord } from "../api/types";
 import { DEFAULT_STEAM_TIMERS, isProfileShown, profileWorkflowFor, type ProfileWorkflowSettings, type SkinSettings, type SteamTimers } from "../state/skinSettings";
 
@@ -26,6 +27,7 @@ export function ProfilesPage({
   onSetStartupProfile,
   onSetProfileShown,
   onUpdateProfileWorkflow,
+  onSaveFlowCalibration,
   onSaveProfile,
   onCreateProfile,
   onLoadProfileVersions,
@@ -37,6 +39,7 @@ export function ProfilesPage({
   onSetStartupProfile: (profileId?: string) => void;
   onSetProfileShown: (profileId: string, shown: boolean) => void;
   onUpdateProfileWorkflow: (profileId: string, workflow: ProfileWorkflowSettings) => void;
+  onSaveFlowCalibration?: (profileId: string, value?: number) => Promise<void>;
   onSaveProfile: (profileId: string, profile: Profile) => Promise<void> | void;
   onCreateProfile?: (profile: Profile, parentId?: string) => Promise<void> | void;
   onLoadProfileVersions?: (profileId: string) => Promise<ProfileRecord[]>;
@@ -97,69 +100,74 @@ export function ProfilesPage({
                 Edit
               </button>
             </div>
-            {grinderDose && grinderProfileId === profile.id && <Atom65DoseEditor key={profile.id} profile={profile.profile} integration={grinderDose} />}
-            <div className="profile-workflow-controls">
-              <label className="inline-toggle">
-                <input
-                  type="checkbox"
-                  checked={isProfileShown(settings, profile.id)}
-                  onChange={(event) => onSetProfileShown(profile.id, event.target.checked)}
-                />
-                Show in preset picker
-              </label>
-              <label className="inline-toggle">
-                <input
-                  type="radio"
-                  name="startup-profile"
-                  checked={settings.startupProfileId === profile.id}
-                  onChange={() => onSetStartupProfile(profile.id)}
-                />
-                Use {title} at startup
-              </label>
-              <label className="inline-toggle">
-                <input type="checkbox" checked={enabled} onChange={(event) => onToggleReview(profile.id, event.target.checked)} />
-                Open review after brew
-              </label>
-              <label className="inline-toggle">
-                <input
-                  type="checkbox"
-                  checked={workflow.milkBased}
-                  onChange={(event) => onUpdateProfileWorkflow(profile.id, { ...workflow, milkBased: event.target.checked })}
-                />
-                Milk drink
-              </label>
-            </div>
-            {workflow.milkBased && (
-              <div className="timer-grid">
-                <label>
-                  Small jug seconds
+            <details className="profile-options" open={grinderProfileId === profile.id || undefined}>
+              <summary>Profile options</summary>
+              {grinderDose && grinderProfileId === profile.id && <Atom65DoseEditor key={profile.id} profile={profile.profile} integration={grinderDose} />}
+              <div className="profile-workflow-controls">
+                <label className="inline-toggle">
                   <input
-                    type="number"
-                    min="1"
-                    value={workflow.steamTimers.small ?? DEFAULT_STEAM_TIMERS.small}
-                    onChange={(event) => updateTimer("small", Number(event.target.value))}
+                    type="checkbox"
+                    checked={isProfileShown(settings, profile.id)}
+                    onChange={(event) => onSetProfileShown(profile.id, event.target.checked)}
                   />
+                  Show in preset picker
                 </label>
-                <label>
-                  Medium jug seconds
+                <label className="inline-toggle">
                   <input
-                    type="number"
-                    min="1"
-                    value={workflow.steamTimers.medium ?? DEFAULT_STEAM_TIMERS.medium}
-                    onChange={(event) => updateTimer("medium", Number(event.target.value))}
+                    type="radio"
+                    name="startup-profile"
+                    checked={settings.startupProfileId === profile.id}
+                    onChange={() => onSetStartupProfile(profile.id)}
                   />
+                  Use {title} at startup
                 </label>
-                <label>
-                  Large jug seconds
+                <label className="inline-toggle">
+                  <input type="checkbox" checked={enabled} onChange={(event) => onToggleReview(profile.id, event.target.checked)} />
+                  Open review after brew
+                </label>
+                <label className="inline-toggle">
                   <input
-                    type="number"
-                    min="1"
-                    value={workflow.steamTimers.large ?? DEFAULT_STEAM_TIMERS.large}
-                    onChange={(event) => updateTimer("large", Number(event.target.value))}
+                    type="checkbox"
+                    checked={workflow.milkBased}
+                    onChange={(event) => onUpdateProfileWorkflow(profile.id, { ...workflow, milkBased: event.target.checked })}
                   />
+                  Milk drink
                 </label>
               </div>
-            )}
+              {onSaveFlowCalibration && <ProfileFlowCalibration value={workflow.flowMultiplier}
+                onSave={(value) => onSaveFlowCalibration(profile.id, value)} />}
+              {workflow.milkBased && (
+                <div className="timer-grid">
+                  <label>
+                    Small jug seconds
+                    <input
+                      type="number"
+                      min="1"
+                      value={workflow.steamTimers.small ?? DEFAULT_STEAM_TIMERS.small}
+                      onChange={(event) => updateTimer("small", Number(event.target.value))}
+                    />
+                  </label>
+                  <label>
+                    Medium jug seconds
+                    <input
+                      type="number"
+                      min="1"
+                      value={workflow.steamTimers.medium ?? DEFAULT_STEAM_TIMERS.medium}
+                      onChange={(event) => updateTimer("medium", Number(event.target.value))}
+                    />
+                  </label>
+                  <label>
+                    Large jug seconds
+                    <input
+                      type="number"
+                      min="1"
+                      value={workflow.steamTimers.large ?? DEFAULT_STEAM_TIMERS.large}
+                      onChange={(event) => updateTimer("large", Number(event.target.value))}
+                    />
+                  </label>
+                </div>
+              )}
+            </details>
           </div>
         );
       })}

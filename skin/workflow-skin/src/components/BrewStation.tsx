@@ -1,0 +1,223 @@
+import { useId, useMemo, type CSSProperties, type ReactNode } from "react";
+import type { ShotSnapshot } from "../api/types";
+import { bagRoastDate, bagTitle, type Bag } from "../lib/bags";
+import { estimatedPourVolume, preferredTimestampMs, shotGraphMeasurements } from "../lib/shotWindow";
+import { BENGLE_PANELS, HANDLE_FINISHES, LIVE_BAG_FIELDS, MACHINE_FINISHES, usesWhiteChassis, type BenglePanel, type BrewHomeSettings } from "../lib/brewHome";
+import { BagArtwork } from "./BagArtwork";
+
+export type ShotProgress = {
+  state: "brewing" | "finishing";
+  elapsed: number | null;
+  weight: number | null;
+  target: number | null;
+  pouring: boolean;
+  measurements: ShotSnapshot[];
+};
+
+const TABLET_SERIES = [
+  { key: "pressure", color: "#67d8a0", low: 0, high: 12 },
+  { key: "flow", color: "#83b9fa", low: 0, high: 8 },
+  { key: "groupTemperature", color: "#f4aa72", low: 75, high: 100 }
+] as const;
+const VISUAL_CUP_CAPACITY = 40;
+
+// Screen outlines and graph transforms use pixel coordinates from each cutout.
+const BENGLE_TABLETS = {
+  oak: { screen: "M363 57 901 69 978 334 441 336Z", plot: "matrix(2.13 .033 .46 1.68 363 61)" },
+  silver: { screen: "M382 59 903 70 977 336 453 339Z", plot: "matrix(2.08 .035 .43 1.69 383 63)" },
+  gold: { screen: "M343 60 890 70 968 336 426 340Z", plot: "matrix(2.15 .035 .47 1.69 344 64)" }
+} satisfies Record<BenglePanel, { screen: string; plot: string }>;
+
+function TabletBrewHome({ photo, machineTitle, tintCase, gradientId }: {
+  photo: string;
+  machineTitle: string;
+  tintCase: boolean;
+  gradientId: string;
+}) {
+  return <g className="de1-tablet-home" fontFamily="system-ui, sans-serif">
+    <defs>
+      <linearGradient id={gradientId} x2="65%" y2="100%">
+        <stop stopColor="var(--skin-background-glow)" />
+        <stop offset="1" stopColor="var(--skin-bg)" />
+      </linearGradient>
+    </defs>
+    <rect x="-18" y="-16" width="290" height="195" fill="var(--skin-bg)" />
+    <rect x="-18" y="-16" width="290" height="195" fill={`url(#${gradientId})`} />
+    <rect x="0" y="0" width="245" height="21" rx="5" fill="var(--skin-surface)" />
+    <text x="11" y="14" fill="var(--skin-text)" fontSize="10" fontWeight="700">WorkFlow</text>
+    <path d="M196 11h10m5 0h10" stroke="var(--skin-muted)" strokeWidth="2" strokeLinecap="round" />
+    <circle cx="229" cy="11" r="2.5" fill="#67d8a0" />
+
+    <rect x="4" y="26" width="24" height="132" rx="6" fill="var(--skin-surface)" />
+    <rect x="7" y="32" width="18" height="21" rx="4" fill="var(--skin-accent)" fillOpacity="0.28" />
+    <g fill="none" stroke="var(--skin-muted)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M12 39h7v4a3.5 3.5 0 0 1-7 0Zm7 1h2v2h-2m-8 6h10" stroke="var(--skin-text)" />
+      <path d="M12 64h8m-8 4h8m-8 4h5m-3 16 2-3 2 3h3v3h-3l-2 3-2-3h-3v-3Zm-1 21h6m-6 4h6m-6 4h6" />
+    </g>
+
+    <g fill="var(--skin-text)" fontSize="8" fontWeight="650">
+      <text x="36" y="40">Presets</text>
+      <text x="41" y="112">Current bag</text>
+      <text x="41" y="138">Recipe</text>
+    </g>
+    <g stroke="var(--skin-border)" strokeWidth="1">
+      <rect x="36" y="47" width="35" height="21" rx="4" fill="var(--skin-accent)" fillOpacity="0.28" stroke="var(--skin-accent)" />
+      <rect x="75" y="47" width="35" height="21" rx="4" fill="var(--skin-panel)" />
+      <rect x="36" y="72" width="35" height="21" rx="4" fill="var(--skin-panel)" />
+      <rect x="75" y="72" width="35" height="21" rx="4" fill="var(--skin-panel)" />
+      <rect x="36" y="119" width="74" height="7" rx="3.5" fill="var(--skin-surface)" />
+      <rect x="36" y="144" width="74" height="8" rx="4" fill="var(--skin-surface)" />
+      <path d="M42 56h17m-17 4h13m28-4h16m-16 4h10M42 81h17m-17 4h13m28-4h16m-16 4h10" stroke="var(--skin-muted)" strokeOpacity="0.8" strokeLinecap="round" />
+    </g>
+    <rect x="120" y="27" width="118" height="131" rx="9" fill="var(--skin-surface)" stroke="var(--skin-border)" />
+    <text x="129" y="42" fill="var(--skin-text)" fontSize="8" fontWeight="700">{machineTitle}</text>
+    <svg x="128" y="49" width="103" height="100" viewBox="0 0 100 100" aria-hidden="true">
+      <image href={photo} width="100" height="100" preserveAspectRatio="none" />
+      {tintCase && <rect className="de1-tablet-case" width="100" height="100" />}
+    </svg>
+  </g>;
+}
+
+function MachineTablet({ shot, photo, machineTitle, tintCase, benglePanel, whiteChassis }: {
+  shot?: ShotProgress;
+  photo: string;
+  machineTitle: string;
+  tintCase: boolean;
+  benglePanel?: BenglePanel;
+  whiteChassis: boolean;
+}) {
+  const screenId = useId();
+  const measurements = shot?.measurements;
+  const series = useMemo(() => {
+    const samples = shotGraphMeasurements(measurements ?? []).filter((sample) => sample.machine);
+    const first = samples.length ? preferredTimestampMs(samples[0]) : null;
+    const last = samples.length ? preferredTimestampMs(samples[samples.length - 1]) : null;
+    const span = first !== null && last !== null ? Math.max(0, last - first) : 0;
+    const stride = Math.max(1, Math.ceil(samples.length / 150));
+    return TABLET_SERIES.map(({ key, color, low, high }) => {
+      const points = samples.flatMap((sample, index) => {
+        const value = sample.machine?.[key];
+        if (typeof value !== "number" || !Number.isFinite(value) || (index % stride && index !== samples.length - 1)) return [];
+        const time = preferredTimestampMs(sample);
+        const progress = first !== null && time !== null && span > 0
+          ? Math.min(1, Math.max(0, (time - first) / span))
+          : index / Math.max(1, samples.length - 1);
+        const normalized = Math.min(1, Math.max(0, (value - low) / (high - low)));
+        return [`${(13 + progress * 218).toFixed(1)},${(146 - normalized * 120).toFixed(1)}`];
+      }).join(" ");
+      return { key, color, points };
+    });
+  }, [measurements]);
+
+  const { screen, plot } = benglePanel ? BENGLE_TABLETS[benglePanel] : (whiteChassis
+    ? { screen: "M568 44 898 77 822 332 756 323Q746 251 698 252Q658 250 643 306L496 285Z", plot: "matrix(1.28 .13 -.45 1.43 568 46)" }
+    : { screen: "M579 50 896 83 813 329 505 281Z", plot: "matrix(1.25 .13 -.46 1.43 579 52)" });
+  return <svg className="de1-tablet-graph" data-display={shot ? "graph" : "home"}
+    viewBox={benglePanel ? "0 0 1313 1198" : "0 0 1331 1181"} preserveAspectRatio="none" aria-hidden="true">
+    <clipPath id={screenId}><path d={screen} /></clipPath>
+    <path fill="#172126" d={screen} />
+    <g clipPath={`url(#${screenId})`}>
+      <g transform={plot}>
+        {shot ? <>
+          {[26, 66, 106, 146].map((y) => <path key={y} d={`M13 ${y}H231`} stroke="#3f535b" strokeWidth={0.9} />)}
+          {series.map(({ key, color, points }) => points && <polyline key={key} data-series={key} points={points}
+            fill="none" stroke={color} strokeWidth={2.7} strokeLinecap="round" strokeLinejoin="round" />)}
+        </> : <TabletBrewHome photo={photo} machineTitle={machineTitle} tintCase={tintCase} gradientId={`${screenId}-home`} />}
+      </g>
+    </g>
+  </svg>;
+}
+
+function formatWeight(value: number): string {
+  return new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(value);
+}
+
+export function BrewStation({ appearance, shot, bag, profileTitle, action }: {
+  appearance: BrewHomeSettings;
+  shot?: ShotProgress;
+  bag?: Bag;
+  profileTitle?: string;
+  action?: ReactNode;
+}) {
+  const paint = appearance.finish === "custom" ? appearance.caseColor : MACHINE_FINISHES[appearance.finish].color;
+  const weight = shot?.weight ?? null;
+  const progress = shot?.target && weight !== null ? Math.min(1, Math.max(0, weight / shot.target)) : null;
+  const estimatedVolume = shot && weight === null ? estimatedPourVolume(shot.measurements) : 0;
+  // The glass can show a pour even when there is no measured progress toward a yield target.
+  const cupFill = progress ?? Math.min(1, Math.max(0, (weight ?? estimatedVolume) / VISUAL_CUP_CAPACITY));
+  const surface = `translateY(${(1 - cupFill) * 100}%)`;
+  const style = {
+    "--de1-case": paint,
+    "--de1-portafilter": appearance.portafilter === "custom" ? appearance.portafilterColor : HANDLE_FINISHES[appearance.portafilter].color,
+    "--de1-group-handle": appearance.groupHandle === "custom" ? appearance.groupHandleColor : HANDLE_FINISHES[appearance.groupHandle].color
+  } as CSSProperties;
+  const bengle = appearance.model === "bengle";
+  const benglePanel = bengle ? appearance.benglePanel : undefined;
+  const whiteChassis = bengle || usesWhiteChassis(appearance.finish);
+  const photo = benglePanel ? BENGLE_PANELS[benglePanel].photo : appearance.finish === "clear" ? "/de1xl-clear.webp" : whiteChassis ? "/de1xl-white.webp" : "/de1xl.webp";
+  const tintCase = !bengle && whiteChassis && appearance.finish !== "white";
+  const machineTitle = bengle ? "Decent Bengle" : "Decent DE1";
+  const showBagName = appearance.liveBagFields.includes("name");
+  const bagDetails = bag ? {
+    roaster: bag.roaster,
+    bean: bag.bean,
+    origin: [bag.region, bag.country].filter(Boolean).join(", "),
+    process: bag.process,
+    roastLevel: bag.roastLevel,
+    roastDate: appearance.liveBagFields.includes("roastDate") ? bagRoastDate(bag.roastDate) : undefined
+  } : null;
+  const visibleBagDetails = appearance.liveBagFields.flatMap((field) => {
+    if (!bagDetails || field === "artwork" || field === "name") return [];
+    const value = bagDetails[field]?.trim();
+    return value ? [{ field, value }] : [];
+  });
+  const title = bag ? showBagName ? bagTitle(bag) : "Current bag" : shot ? "No bag selected" : machineTitle;
+  return (
+    <section className="brew-station" aria-label="Shot station" data-model={appearance.model} data-finish={appearance.finish}
+      data-chassis={whiteChassis ? "white" : "black"} data-bengle-panel={benglePanel}>
+      <header className="brew-station-heading">
+        <div className="bag-artwork-row">
+          {bag && appearance.liveBagFields.includes("artwork") && <BagArtwork bag={bag} />}
+          <div className="brew-station-title">
+            <h2 className={bag && !showBagName ? "visually-hidden" : undefined}>{title}</h2>
+            {shot?.state === "finishing" ? <span>Finishing shot</span> :
+              profileTitle ? <span title={profileTitle}>{profileTitle}</span> : null}
+            {visibleBagDetails.length > 0 && <dl className="brew-station-bag-details">
+              {visibleBagDetails.map(({ field, value }) => <div key={field}>
+                <dt>{LIVE_BAG_FIELDS[field]}</dt>
+                <dd>{value}</dd>
+              </div>)}
+            </dl>}
+          </div>
+        </div>
+        {action}
+      </header>
+      <div className="de1-scene" style={style} aria-hidden="true">
+        <div className="de1-machine-body"><img className="de1-photo" src={photo} alt="" /></div>
+        {!bengle && <>
+          {tintCase && <div className="de1-case-overlay" />}
+          <div className="de1-portafilter" data-material={appearance.portafilter} />
+          <div className="de1-group-handle" data-material={appearance.groupHandle} />
+        </>}
+        <MachineTablet shot={shot} photo={photo} machineTitle={machineTitle} tintCase={tintCase}
+          benglePanel={benglePanel} whiteChassis={whiteChassis} />
+        <div className="de1-stream" data-pouring={shot?.pouring || undefined} />
+        <div className="de1-cup"><div className="de1-coffee" style={{ transform: surface }} /></div>
+      </div>
+      {shot && (
+        <div className="brew-shot-reading">
+          <div className="brew-shot-metrics">
+            <div><span>Yield</span><strong>{weight == null ? "—" : formatWeight(weight)}{shot.target !== null && <small> / {formatWeight(shot.target)}</small>} <small>g</small></strong></div>
+            <div><span>Elapsed</span><strong>{shot.elapsed === null ? "—" : Math.max(0, Math.round(shot.elapsed))} <small>s</small></strong></div>
+          </div>
+          {progress !== null && <div className="brew-shot-progress" role="progressbar" aria-label="Shot yield progress"
+            aria-valuenow={Math.round(progress * 100)} aria-valuemin={0} aria-valuemax={100}>
+            <div style={{ transform: `translateX(${(progress - 1) * 100}%)` }} />
+          </div>}
+          {weight == null && <p className="brew-shot-hint">{estimatedVolume > 0 ? "Cup fill estimated from flow" : "Waiting for scale weight"}</p>}
+          {weight != null && shot.target === null && <p className="brew-shot-hint">No target yield set</p>}
+        </div>
+      )}
+    </section>
+  );
+}

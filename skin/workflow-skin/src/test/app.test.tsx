@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import skinManifest from "../../skin-manifest.json";
 import { App } from "../App";
-import type { AppInfo, Bean, BeanBatch, DecentAccountStatus, DeviceInfo, Grinder, MachineState, ProfileRecord, ReaPrimeSettings, SensorListItem, ShotRecord } from "../api/types";
+import type { AppInfo, Bean, BeanBatch, DecentAccountStatus, DeviceInfo, Grinder, MachineState, ProfileRecord, ReaPrimeSettings, SensorListItem, ShotRecord, Workflow } from "../api/types";
 import type { CommunityDownloadPayload, CommunityRecommendation } from "../community/types";
 import { defaultSkinSettings, type SkinSettings } from "../state/skinSettings";
 
@@ -304,7 +304,9 @@ function mockReaFetch(
       if (failure) return responseJson({ error: "Machine unavailable" }, failure);
       const nextWorkflow = JSON.parse(String(init.body));
       const updateWorkflow = () => {
-        if (workflowUpdateCount > (options.workflowUpdateStaleCount ?? 0)) workflow = nextWorkflow;
+        if (workflowUpdateCount > (options.workflowUpdateStaleCount ?? 0)) {
+          workflow = nextWorkflow.profile ? nextWorkflow : { ...(workflow as Workflow), ...nextWorkflow };
+        }
         return responseJson(workflow);
       };
       const delay = options.workflowUpdateDelay?.(workflowUpdateCount, nextWorkflow);
@@ -408,6 +410,7 @@ function mockReaFetch(
       return responseJson(displayState);
     }
     if (method === "GET" && url.pathname === "/api/v1/beans") return responseJson(beans);
+    if (method === "GET" && url.pathname === "/api/v1/bean-batches") return responseJson(Object.values(options.batchesByBeanId ?? {}).flat());
     if (method === "GET" && url.pathname.startsWith("/api/v1/beans/") && url.pathname.endsWith("/batches")) {
       const beanId = decodeURIComponent(url.pathname.split("/")[4] ?? "");
       return responseJson(options.batchesByBeanId?.[beanId] ?? []);
@@ -619,6 +622,22 @@ const detectedScaleSensor: SensorListItem = {
   }
 };
 
+
+function openMore() {
+  const more = screen.getByRole("button", { name: "More" });
+  if (more.getAttribute("aria-expanded") !== "true") fireEvent.click(more);
+}
+
+async function openShotHistory() {
+  await userEvent.click(await screen.findByRole("button", { name: "Shots" }));
+  await userEvent.click(await screen.findByRole("button", { name: "History" }));
+}
+
+async function openBrewEditing(label: "Edit presets" | "Edit recipe") {
+  const toggle = label === "Edit recipe" ? screen.getByLabelText(label) : await screen.findByRole("button", { name: /^(Edit presets|Done editing)$/ });
+  if (toggle.getAttribute("aria-expanded") !== "true") fireEvent.click(toggle);
+}
+
 describe("App shell", () => {
   it("remembers each profile's saved Brew recipe instead of returning to the old 18.6 g dose", async () => {
     const fetchState = mockReaFetch({
@@ -627,11 +646,14 @@ describe("App shell", () => {
     }, { workflow: { profile: profiles[0].profile, context: { targetDoseWeight: 18.6, targetYield: 37.2, extras: { workflowSkin: { selectedProfileId: "p1" } } } } });
     const view = render(<App />);
     await screen.findByRole("button", { name: "Light Blooming" });
+    if (!screen.getByLabelText("Edit recipe").closest("details")?.open) await openBrewEditing("Edit recipe");
     fireEvent.change(screen.getByLabelText("Dose"), { target: { value: "20" } });
     await userEvent.click(screen.getByRole("button", { name: "Save recipe" }));
     await waitFor(() => expect(fetchState.savedSettings.profileWorkflows.p1).toMatchObject({ brewRecipe: { dose: 20, yield: 40 } }));
     await userEvent.click(screen.getByRole("button", { name: "Sweet Classic" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Sweet Classic" })).toHaveAttribute("aria-current", "true"));
     fireEvent.change(screen.getByLabelText("Dose"), { target: { value: "21" } });
+    if (!screen.getByLabelText("Edit recipe").closest("details")?.open) await openBrewEditing("Edit recipe");
     await userEvent.click(screen.getByRole("button", { name: "Save recipe" }));
     await waitFor(() => expect(fetchState.savedSettings.profileWorkflows.p2).toMatchObject({ brewRecipe: { dose: 21, yield: 42 } }));
     await userEvent.click(screen.getByRole("button", { name: "Light Blooming" }));
@@ -664,6 +686,7 @@ describe("App shell", () => {
     });
     render(<App />);
     await screen.findByRole("button", { name: "Light Blooming" });
+    if (!screen.getByLabelText("Edit recipe").closest("details")?.open) await openBrewEditing("Edit recipe");
     fireEvent.change(screen.getByLabelText("Dose"), { target: { value: "20" } });
     await userEvent.click(screen.getByRole("button", { name: "Save recipe" }));
     expect(screen.getByRole("button", { name: "Light Blooming" })).toBeDisabled();
@@ -700,6 +723,7 @@ describe("App shell", () => {
     expect(screen.queryByRole("button", { name: "Light" })).not.toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Light Blooming" })).toBeInTheDocument();
 
+    openMore();
     await userEvent.click(screen.getByRole("button", { name: /Bags/i }));
 
     expect(screen.getByRole("heading", { name: "Bags" })).toBeInTheDocument();
@@ -958,6 +982,7 @@ describe("App shell", () => {
     mockReaFetch(initialSettings);
     render(<App />);
 
+    openMore();
     await userEvent.click(await screen.findByRole("button", { name: "Profiles" }));
 
     expect(screen.getByRole("heading", { name: "Profiles", level: 1 })).toBeInTheDocument();
@@ -968,6 +993,7 @@ describe("App shell", () => {
     mockReaFetch(initialSettings);
     render(<App />);
 
+    openMore();
     expect(await screen.findByRole("button", { name: "Community" })).toBeInTheDocument();
   });
 
@@ -975,6 +1001,7 @@ describe("App shell", () => {
     mockReaFetch(initialSettings, { communityStatus: 500 });
     render(<App />);
 
+    openMore();
     await userEvent.click(await screen.findByRole("button", { name: "Community" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("GET /api/recommendations failed: 500");
@@ -992,6 +1019,7 @@ describe("App shell", () => {
     });
     render(<App />);
 
+    openMore();
     await userEvent.click(await screen.findByRole("button", { name: "Community" }));
     await userEvent.click(await screen.findByRole("button", { name: "Download Blooming" }));
 
@@ -1028,6 +1056,7 @@ describe("App shell", () => {
     });
     render(<App />);
 
+    openMore();
     await userEvent.click(await screen.findByRole("button", { name: "Community" }));
     await userEvent.selectOptions(await screen.findByLabelText("Your rank for Blooming"), "4");
 
@@ -1049,6 +1078,7 @@ describe("App shell", () => {
     });
     render(<App />);
 
+    openMore();
     await userEvent.click(await screen.findByRole("button", { name: "Community" }));
     await userEvent.click(await screen.findByRole("tab", { name: "Recommend Profile" }));
     await userEvent.selectOptions(await screen.findByLabelText("Saved bag"), "batch-1");
@@ -1140,6 +1170,7 @@ describe("App shell", () => {
     });
     render(<App />);
 
+    openMore();
     await userEvent.click(await screen.findByRole("button", { name: "Community" }));
     await userEvent.click(await screen.findByRole("tab", { name: "Recommend Profile" }));
     await userEvent.selectOptions(await screen.findByLabelText("Saved bag"), "batch-1");
@@ -1194,6 +1225,7 @@ describe("App shell", () => {
     ]);
     render(<App />);
 
+    openMore();
     await userEvent.click(await screen.findByRole("button", { name: "Community" }));
     await userEvent.click(await screen.findByRole("tab", { name: "Uploaded Profiles" }));
     await userEvent.click(screen.getByRole("button", { name: "Edit Blooming" }));
@@ -1251,6 +1283,7 @@ describe("App shell", () => {
     ]);
     render(<App />);
 
+    openMore();
     await userEvent.click(await screen.findByRole("button", { name: "Community" }));
     await userEvent.click(await screen.findByRole("tab", { name: "Uploaded Profiles" }));
     await userEvent.click(screen.getByRole("button", { name: "Delete Blooming" }));
@@ -1260,37 +1293,39 @@ describe("App shell", () => {
     expect(fetchState.communityStore.get("/api/v1/store/workflow-skin/community-uploaded-profiles")).toEqual([]);
   });
 
-  it("orders grinders below profiles in the default main menu", async () => {
+  it("orders grinders below profiles in the default More menu", async () => {
     mockReaFetch(initialSettings);
     render(<App />);
 
     const navigation = await screen.findByRole("navigation", { name: "Workflow navigation" });
     const labels = Array.from(navigation.querySelectorAll(".nav-button")).map((button) => button.getAttribute("aria-label"));
 
-    expect(labels.indexOf("Profiles")).toBeGreaterThan(-1);
-    expect(labels.indexOf("Grinders")).toBeGreaterThan(-1);
-    expect(labels.indexOf("Profiles")).toBeLessThan(labels.indexOf("Grinders"));
-    expect(labels.indexOf("Community")).toBe(labels.indexOf("Settings") - 1);
+    expect(labels).toEqual(["Brew", "Steam", "Shots", "More"]);
+    openMore();
+    const destinations = within(screen.getByRole("region", { name: "More destinations" })).getAllByRole("button").map((button) => button.textContent);
+    expect(destinations.indexOf("Profiles")).toBeLessThan(destinations.indexOf("Grinders"));
+    expect(destinations.slice(-2)).toEqual(["Community", "Settings"]);
   });
 
   it("uses saved main menu visibility and order", async () => {
     mockReaFetch({
       ...initialSettings,
-      mainMenuItems: ["brew", "profiles", "grinders", "history", "settings", "live", "review", "steam", "bags"],
-      hiddenMainMenuItemIds: ["history", "steam"]
+      menuLayout: { main: ["profiles", "brew", "review"], more: ["settings", "bags", "workflows", "community"] }
     });
     render(<App />);
 
     const navigation = await screen.findByRole("navigation", { name: "Workflow navigation" });
+    await within(navigation).findByRole("button", { name: "Profiles" });
     const labels = Array.from(navigation.querySelectorAll(".nav-button")).map((button) => button.getAttribute("aria-label"));
 
-    expect(labels).toEqual(["Brew", "Profiles", "Grinders", "Review", "Bags", "Work Flows", "Community", "Settings"]);
-    expect(screen.queryByRole("button", { name: "History" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Steam" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Live" })).not.toBeInTheDocument();
+    expect(labels).toEqual(["Profiles", "Brew", "Shots", "More"]);
+    openMore();
+    await waitFor(() => expect(within(screen.getByRole("region", { name: "More destinations" })).queryByRole("button", { name: "Grinders" })).not.toBeInTheDocument());
+    const destinations = within(screen.getByRole("region", { name: "More destinations" })).getAllByRole("button").map((button) => button.textContent);
+    expect(destinations).toEqual(["Settings", "Bags", "Work Flows", "Community"]);
   });
 
-  it("shows the live navigation item only while coffee is brewing", async () => {
+  it("keeps Brew selected while coffee is brewing", async () => {
     const fetchState = mockReaFetch(initialSettings, {
       machineState: { connected: true, state: { state: "idle" } }
     });
@@ -1306,21 +1341,19 @@ describe("App shell", () => {
     });
     vi.useRealTimers();
 
-    expect(screen.getByRole("heading", { name: "Live Brew" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Live" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Live graph" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Brew" })).toHaveAttribute("aria-current", "page");
   });
 
-  it("uses compact icons and a notepad edit icon in the collapsed menu", async () => {
+  it("uses compact icons for Shots in the collapsed menu", async () => {
     mockReaFetch({ ...initialSettings, menuCollapsed: true });
     render(<App />);
 
-    const reviewButton = await screen.findByRole("button", { name: "Review" });
+    const reviewButton = await screen.findByRole("button", { name: "Shots" });
     const reviewIcon = reviewButton.querySelector("svg");
     const menuTitle = screen.getByRole("button", { name: "WorkFlow menu" });
 
     expect(menuTitle).toHaveTextContent("WF");
-    expect(reviewButton).toHaveClass("review-nav-button");
-    expect(reviewIcon).toHaveClass("review-nav-icon");
     expect(reviewIcon).toHaveAttribute("width", "20");
     expect(reviewIcon).toHaveAttribute("height", "20");
   });
@@ -1339,6 +1372,7 @@ describe("App shell", () => {
     mockReaFetch(initialSettings);
     render(<App />);
 
+    openMore();
     await userEvent.click(await screen.findByRole("button", { name: "Grinders" }));
 
     expect(screen.getByRole("heading", { name: "Grinders", level: 1 })).toBeInTheDocument();
@@ -1365,6 +1399,7 @@ describe("App shell", () => {
     mockReaFetch({ ...initialSettings, shownProfileIds: ["p2"] });
     render(<App />);
 
+    await openBrewEditing("Edit presets");
     await userEvent.click(await screen.findByRole("button", { name: "Edit Light" }));
 
     expect(screen.getByRole("button", { name: "Use Classic" })).toBeInTheDocument();
@@ -1375,6 +1410,7 @@ describe("App shell", () => {
     mockReaFetch(initialSettings);
     render(<App />);
 
+    await openBrewEditing("Edit presets");
     await userEvent.click(await screen.findByRole("button", { name: "Edit Sweet" }));
 
     expect(screen.getByRole("dialog", { name: "Edit Sweet preset" })).toBeInTheDocument();
@@ -1386,6 +1422,7 @@ describe("App shell", () => {
     const fetchState = mockReaFetch(initialSettings, { rejectProfileUpdate: true });
     render(<App />);
 
+    openMore();
     await userEvent.click(await screen.findByRole("button", { name: "Profiles" }));
     await userEvent.click(screen.getByRole("button", { name: "Edit Blooming" }));
     await userEvent.clear(screen.getByLabelText("Profile title"));
@@ -1418,6 +1455,7 @@ describe("App shell", () => {
     );
     render(<App />);
 
+    openMore();
     await userEvent.click(await screen.findByRole("button", { name: "Profiles" }));
     await userEvent.click(screen.getByRole("button", { name: "Edit Blooming" }));
     await userEvent.clear(screen.getByLabelText("Profile title"));
@@ -1437,6 +1475,7 @@ describe("App shell", () => {
     const fetchState = mockReaFetch(initialSettings);
     render(<App />);
 
+    await openBrewEditing("Edit presets");
     await userEvent.click(await screen.findByRole("button", { name: "Edit Light" }));
     expect(screen.getByRole("dialog", { name: "Edit Light preset" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Use Classic" }));
@@ -1451,6 +1490,7 @@ describe("App shell", () => {
     mockReaFetch(initialSettings, { settingsStorageMissing: true });
     render(<App />);
 
+    await openBrewEditing("Edit presets");
     await userEvent.click(await screen.findByRole("button", { name: "Edit Light" }));
     await userEvent.click(screen.getByRole("button", { name: "Use Classic" }));
 
@@ -1459,8 +1499,8 @@ describe("App shell", () => {
     expect(localStorage.getItem("reaprime-skin:workflow-skin:settings")).toContain('"profileId":"p2"');
   });
 
-  it("applies the configured startup profile after loading", async () => {
-    const fetchState = mockReaFetch({ ...initialSettings, startupProfileId: "p2" });
+  it("applies the usual startup profile with Wife Mode disabled", async () => {
+    const fetchState = mockReaFetch({ ...initialSettings, startupProfileId: "p2", wifeMode: { enabled: false, profileId: "p1", dose: 19 } });
     render(<App />);
 
     await waitFor(() => {
@@ -1468,11 +1508,82 @@ describe("App shell", () => {
         expect.objectContaining({
           profile: profiles[1].profile,
           context: expect.objectContaining({
+            targetDoseWeight: 18,
             extras: { workflowSkin: { selectedProfileId: "p2" } }
           })
         })
       );
     });
+  });
+
+  it("applies the Wife Mode profile, coffee recipe, and display defaults on boot", async () => {
+    const fetchState = mockReaFetch({
+      ...initialSettings,
+      wifeMode: { enabled: true, profileId: "p2", bagId: "batch-1", grinderId: "g1", grindSetting: "4.2",
+        dose: 19, yield: 0, awakeBrightness: 68, openingScreen: "steam" }
+    }, {
+      workflow: { profile: profiles[0].profile, context: { baristaName: "Home", targetDoseWeight: 18, targetYield: 36 } },
+      beans: [{ id: "bean-1", roaster: "Pilot", name: "Halo" }],
+      batchesByBeanId: { "bean-1": [{ id: "batch-1", beanId: "bean-1" }] },
+      grinders: [{ id: "g1", model: "Atom" }]
+    });
+    render(<App />);
+
+    await waitFor(() => expect(fetchState.workflow).toMatchObject({
+      profile: { title: "Classic" },
+      context: { beanBatchId: "batch-1", coffeeName: "Halo", coffeeRoaster: "Pilot",
+        grinderId: "g1", grinderModel: "Atom", grinderSetting: "4.2", targetDoseWeight: 19, targetYield: 0, baristaName: "Home" }
+    }));
+    expect(await screen.findByRole("heading", { name: "Steam", level: 1 })).toBeInTheDocument();
+    expect(fetchState.displayState.brightness).toBe(68);
+
+    openMore();
+    await userEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    await userEvent.click(screen.getByRole("tab", { name: "Wife Mode" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Enable Wife Mode" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    await waitFor(() => expect(fetchState.workflow).toMatchObject({
+      profile: { title: "Blooming" }, context: { targetDoseWeight: 18, targetYield: 36 }
+    }));
+    expect(fetchState.savedSettings.wifeMode).toMatchObject({ enabled: false, profileId: "p2", dose: 19, yield: 0 });
+  });
+
+  it("saves Wife Mode from Settings and uses those defaults on the next wake", async () => {
+    const fetchState = mockReaFetch(initialSettings, {
+      workflow: { profile: profiles[0].profile, context: { targetDoseWeight: 18, targetYield: 36 } },
+      beans: [{ id: "bean-1", roaster: "Pilot", name: "Halo" }],
+      batchesByBeanId: { "bean-1": [{ id: "batch-1", beanId: "bean-1" }] }
+    });
+    render(<App />);
+    openMore();
+    await userEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    await userEvent.click(screen.getByRole("tab", { name: "Wife Mode" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Enable Wife Mode" }));
+    await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Startup bag" }), "batch-1");
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Yield (g)" }), { target: { value: "42" } });
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Awake brightness (%)" }), { target: { value: "72" } });
+    await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    await waitFor(() => expect(fetchState.savedSettings.wifeMode).toEqual({ enabled: true, bagId: "batch-1", yield: 42, awakeBrightness: 72 }));
+    expect(fetchState.workflowUpdateCount).toBe(0);
+
+    await userEvent.click(screen.getByRole("button", { name: "Sleep machine" }));
+    await screen.findByText("Machine sleeping");
+    await userEvent.click(screen.getByRole("button", { name: "Tap the screen to wake" }));
+    await waitFor(() => expect(fetchState.workflow).toMatchObject({
+      profile: { title: "Blooming" },
+      context: { beanBatchId: "batch-1", targetDoseWeight: 18, targetYield: 42 }
+    }));
+    expect(await screen.findByRole("combobox", { name: "Current bag" })).toHaveValue("batch-1");
+    expect(fetchState.displayState.brightness).toBe(72);
+
+    openMore();
+    await userEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    await userEvent.click(screen.getByRole("tab", { name: "Wife Mode" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Enable Wife Mode" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    await waitFor(() => expect(fetchState.workflow).toMatchObject({
+      profile: { title: "Blooming" }, context: { targetDoseWeight: 18, targetYield: 36 }
+    }));
   });
 
   it("re-applies the startup profile when the first startup refresh does not confirm it", async () => {
@@ -2026,7 +2137,7 @@ describe("App shell", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Light Blooming" }));
 
     expect(await screen.findByRole("heading", { name: "Brew" })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Live Brew" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Live graph" })).not.toBeInTheDocument();
     expect(fetchState.fetchMock).toHaveBeenCalledWith(
       "http://localhost:8080/api/v1/workflow",
       expect.objectContaining({ method: "PUT" })
@@ -2052,7 +2163,7 @@ describe("App shell", () => {
     });
     render(<App />);
 
-    expect(await screen.findByRole("heading", { name: "Live Brew" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Live graph" })).toBeInTheDocument();
   });
 
   it("opens review as soon as espresso returns idle without sending non-milk shots to steam", async () => {
@@ -2079,7 +2190,7 @@ describe("App shell", () => {
       await Promise.resolve();
       await Promise.resolve();
     });
-    expect(screen.getByRole("heading", { name: "Live Brew" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Live graph" })).toBeInTheDocument();
 
     fetchState.setMachineState({ connected: true, state: { state: "idle" } });
     await act(async () => {
@@ -2089,7 +2200,7 @@ describe("App shell", () => {
       await Promise.resolve();
     });
     expect(screen.getByRole("heading", { name: "Shot Review" })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Live Brew" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Live graph" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Brew" })).not.toBeInTheDocument();
     expect(screen.queryByText("Steam Workflow")).not.toBeInTheDocument();
   });
@@ -2130,7 +2241,7 @@ describe("App shell", () => {
         new MessageEvent("message", { data: JSON.stringify({ state: "pouring", shotId: completedShot.id }) })
       );
     });
-    expect(await screen.findByRole("heading", { name: "Live Brew" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Live graph" })).toBeInTheDocument();
 
     fetchState.setShots([completedShot]);
     act(() => {
@@ -2157,7 +2268,7 @@ describe("App shell", () => {
         );
       });
       expect(screen.getByRole("heading", { name: "Shot Review" })).toBeInTheDocument();
-      expect(screen.queryByRole("heading", { name: "Live Brew" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: "Live graph" })).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: "State" })).toHaveAttribute("title", "State: Idle");
 
       act(() => {
@@ -2183,7 +2294,7 @@ describe("App shell", () => {
         new MessageEvent("message", { data: JSON.stringify({ state: { state: "espresso", substate: "pouring" } }) })
       );
     });
-    expect(await screen.findByRole("heading", { name: "Live Brew" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Live graph" })).toBeInTheDocument();
   });
 
   it("reviews the completed latest shot with the captured live graph after brew returns idle", async () => {
@@ -2241,7 +2352,7 @@ describe("App shell", () => {
       machineState: { connected: true, state: { state: "espresso", substate: "pouring" } }
     });
     render(<App />);
-    await screen.findByRole("heading", { name: "Live Brew" });
+    await screen.findByRole("heading", { name: "Live graph" });
     const originalFetch = fetchState.fetchMock.getMockImplementation()!;
     let releaseHistory!: () => void;
     const historyPending = new Promise<void>((resolve) => { releaseHistory = resolve; });
@@ -2271,7 +2382,7 @@ describe("App shell", () => {
       machineState: { connected: true, state: { state: "espresso", substate: "pouring" } }
     });
     render(<App />);
-    await screen.findByRole("heading", { name: "Live Brew" });
+    await screen.findByRole("heading", { name: "Live graph" });
     const originalFetch = fetchState.fetchMock.getMockImplementation()!;
     let finishSaving!: () => void;
     const saved = new Promise<void>((resolve) => { finishSaving = resolve; });
@@ -2320,7 +2431,7 @@ describe("App shell", () => {
 
     fetchState.setMachineState({ connected: true, state: { state: "espresso", substate: "pouring" } });
     await act(async () => vi.advanceTimersByTimeAsync(30_000));
-    expect(screen.getByRole("heading", { name: "Live Brew" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Live graph" })).toBeInTheDocument();
 
     fetchState.setMachineState({ connected: true, state: { state: "idle" } });
     window.setTimeout(() => fetchState.setShots([completedShot, previousShot]), 1200);
@@ -2352,7 +2463,7 @@ describe("App shell", () => {
     });
     render(<App />);
 
-    await userEvent.click(await screen.findByRole("button", { name: "Review" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Shots" }));
     expect(await screen.findByLabelText("Shot bag")).toHaveValue("batch-1");
     await userEvent.selectOptions(screen.getByLabelText("Shot bag"), "batch-2");
     await userEvent.click(screen.getByRole("button", { name: "Save Review" }));
@@ -2406,7 +2517,7 @@ describe("App shell", () => {
       await Promise.resolve();
       await Promise.resolve();
     });
-    expect(screen.getByRole("heading", { name: "Live Brew" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Live graph" })).toBeInTheDocument();
 
     fetchState.setMachineState({ connected: true, state: { state: "idle" } });
 
@@ -2460,7 +2571,7 @@ describe("App shell", () => {
       await Promise.resolve();
       await Promise.resolve();
     });
-    expect(screen.getByRole("heading", { name: "Live Brew" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Live graph" })).toBeInTheDocument();
 
     fetchState.setShots([completedShot]);
     fetchState.setMachineState({ connected: true, state: { state: "idle" } });
@@ -2553,7 +2664,7 @@ describe("App shell", () => {
       await Promise.resolve();
       await Promise.resolve();
     });
-    expect(screen.getByRole("heading", { name: "Live Brew" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Live graph" })).toBeInTheDocument();
     fetchState.setMachineState({ connected: true, state: { state: "idle" } });
 
     await act(async () => {
@@ -2574,7 +2685,7 @@ describe("App shell", () => {
       shots: [{ id: "r2-sleep-shot", timestamp: "2026-09-07T10:00:00Z", workflow: {}, measurements: [] }]
     });
     render(<App />);
-    await userEvent.click(await screen.findByRole("button", { name: "Review" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Shots" }));
     const originalFetch = fetchState.fetchMock.getMockImplementation()!;
     let failMeasurement!: () => void;
     const delayedFailure = new Promise<void>((resolve) => { failMeasurement = resolve; });
@@ -2582,6 +2693,7 @@ describe("App shell", () => {
       if (String(input).endsWith("/execute")) return delayedFailure.then(() => new Response("Timed out", { status: 500 }));
       return originalFetch(input, init);
     });
+    fireEvent.click(screen.getByText("Measurements and R2", { selector: "summary" }));
     await userEvent.click(screen.getByRole("button", { name: "Read from R2" }));
     await userEvent.click(screen.getByRole("button", { name: "Sleep machine" }));
     expect(await screen.findByText("Machine sleeping")).toBeInTheDocument();
@@ -2618,7 +2730,7 @@ describe("App shell", () => {
     );
     render(<App />);
 
-    await userEvent.click(await screen.findByRole("button", { name: "Review" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Shots" }));
     await userEvent.click(await screen.findByRole("button", { name: "Read from R2" }));
 
     await waitFor(() => expect(screen.getByLabelText("TDS")).toHaveValue("9.7"));
@@ -2694,11 +2806,11 @@ describe("App shell", () => {
     });
     render(<App />);
     await act(async () => {});
-    expect(screen.getByRole("heading", { name: "Live Brew" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Live graph" })).toBeInTheDocument();
 
     fetchState.setMachineState({ connected: true, state: { state: "steam" } });
     await act(async () => vi.advanceTimersByTimeAsync(500));
-    expect(screen.getByRole("heading", { name: "Live Brew" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Live graph" })).toBeInTheDocument();
 
     fetchState.setShots([{
       id: "new-espresso",
@@ -2728,6 +2840,7 @@ describe("App shell", () => {
     });
     render(<App />);
     await act(async () => {});
+    openMore();
     fireEvent.click(screen.getByRole("button", { name: "Work Flows" }));
     const savedRecipe = screen.getByText("Steam milk", { selector: "strong" }).closest("article")!;
     await act(async () => fireEvent.click(within(savedRecipe).getByRole("button", { name: "Start" })));
@@ -2737,6 +2850,7 @@ describe("App shell", () => {
     await act(async () => vi.advanceTimersByTimeAsync(500));
 
     expect(screen.getByText("Steam milk complete.")).toBeInTheDocument();
+    openMore();
     expect(screen.getByRole("button", { name: "Work Flows" })).toHaveAttribute("aria-current", "page");
     expect(screen.queryByRole("heading", { name: "Shot Review" })).not.toBeInTheDocument();
   });
@@ -2848,6 +2962,7 @@ describe("App shell", () => {
       await Promise.resolve();
       await Promise.resolve();
     });
+    openMore();
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     expect(screen.getByRole("heading", { name: "Settings", level: 1 })).toBeInTheDocument();
 
@@ -2875,6 +2990,7 @@ describe("App shell", () => {
   it("enters the screensaver after Apple Home puts the machine to sleep from settings", async () => {
     const fetchState = mockReaFetch({ ...initialSettings, screensaverBrightness: 11 });
     render(<App />);
+    openMore();
     await userEvent.click(await screen.findByRole("button", { name: "Settings" }));
     vi.useFakeTimers();
     fetchState.setMachineState({ connected: true, state: { state: "sleeping" } });
@@ -3190,7 +3306,7 @@ describe("App shell", () => {
     await act(async () => { screen.getByRole("button", { name: "Sleep machine" }).click(); });
     fetchState.setMachineState({ connected: true, state: { state: "espresso", substate: "pouring" } });
     await act(async () => vi.advanceTimersByTimeAsync(5100));
-    expect(screen.getByRole("heading", { name: "Live Brew" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Live graph" })).toBeInTheDocument();
     expect(fetchState.workflow).toMatchObject({ profile: { title: "Blooming" } });
     expect(fetchState.workflowUpdateCount).toBe(1);
     expect(fetchState.fetchMock).not.toHaveBeenCalledWith(
@@ -3362,7 +3478,7 @@ describe("App shell", () => {
     });
     render(<App />);
 
-    await userEvent.click(await screen.findByRole("button", { name: "History" }));
+    await openShotHistory();
     await userEvent.click(await screen.findByRole("button", { name: "Open shot review for History espresso" }));
 
     expect(await screen.findByRole("heading", { name: "Shot Review" })).toBeInTheDocument();
@@ -3402,7 +3518,7 @@ describe("App shell", () => {
     });
     render(<App />);
 
-    await userEvent.click(await screen.findByRole("button", { name: "History" }));
+    await openShotHistory();
     await userEvent.click(await screen.findByRole("button", { name: "Recommend profile from History espresso" }));
 
     expect(await screen.findByRole("heading", { name: "Community" })).toBeInTheDocument();
@@ -3479,7 +3595,7 @@ describe("App shell", () => {
     );
     const { unmount } = render(<App />);
 
-    await userEvent.click(await screen.findByRole("button", { name: "History" }));
+    await openShotHistory();
     await userEvent.click(await screen.findByRole("button", { name: "Recommend profile from History espresso" }));
 
     expect(await screen.findByLabelText("Grinder")).toHaveValue("g2");
@@ -3503,7 +3619,7 @@ describe("App shell", () => {
     );
     render(<App />);
 
-    await userEvent.click(await screen.findByRole("button", { name: "History" }));
+    await openShotHistory();
     await userEvent.click(await screen.findByRole("button", { name: "Recommend profile from History espresso" }));
 
     expect(await screen.findByLabelText("Grinder")).toHaveValue("g1");
@@ -3529,15 +3645,14 @@ describe("App shell", () => {
         heaterPh2Timeout: 10,
         heaterVoltage: 230,
         refillKitSetting: 2
-      },
-      machineCalibration: { flowMultiplier: 1 }
+      }
     });
     render(<App />);
 
+    openMore();
     await userEvent.click(await screen.findByRole("button", { name: "Settings" }));
     fireEvent.change(await screen.findByLabelText("Steam flow"), { target: { value: "1.6" } });
     await userEvent.click(screen.getByRole("checkbox", { name: /I understand these advanced settings/i }));
-    fireEvent.change(screen.getByLabelText("Flow calibration"), { target: { value: "1.08" } });
     await userEvent.click(screen.getByRole("button", { name: "Save machine settings" }));
 
     await waitFor(() => {
@@ -3550,9 +3665,8 @@ describe("App shell", () => {
       "http://localhost:8080/api/v1/machine/settings/advanced",
       expect.objectContaining({ method: "POST", body: expect.stringContaining('"heaterPh1Flow":4') })
     );
-    expect(fetchState.fetchMock).toHaveBeenCalledWith(
-      "http://localhost:8080/api/v1/machine/calibration",
-      expect.objectContaining({ method: "POST", body: expect.stringContaining('"flowMultiplier":1.08') })
+    expect(fetchState.fetchMock).not.toHaveBeenCalledWith(
+      "http://localhost:8080/api/v1/machine/calibration", expect.objectContaining({ method: "POST" })
     );
   });
 
@@ -3560,6 +3674,7 @@ describe("App shell", () => {
     const fetchState = mockReaFetch(initialSettings);
     render(<App />);
 
+    openMore();
     await userEvent.click(await screen.findByRole("button", { name: "Settings" }));
     await userEvent.click(screen.getByRole("checkbox", { name: /I understand these advanced settings/i }));
     await userEvent.selectOptions(screen.getByLabelText("Refill kit"), screen.getByRole("option", { name: "Always on" }));
@@ -3572,6 +3687,7 @@ describe("App shell", () => {
     );
 
     await userEvent.click(screen.getByRole("button", { name: "Brew" }));
+    openMore();
     await userEvent.click(screen.getByRole("button", { name: "Settings" }));
     await userEvent.click(screen.getByRole("checkbox", { name: /I understand these advanced settings/i }));
     expect(screen.getByLabelText("Refill kit")).toHaveValue("1");
@@ -3586,6 +3702,7 @@ describe("App shell", () => {
     });
     render(<App />);
 
+    openMore();
     await userEvent.click(await screen.findByRole("button", { name: "Settings" }));
     await userEvent.click(await screen.findByRole("tab", { name: "Skin settings" }));
     await userEvent.click(await screen.findByRole("button", { name: "Refresh R2" }));
@@ -3609,6 +3726,7 @@ describe("App shell", () => {
     });
     render(<App />);
 
+    openMore();
     await userEvent.click(await screen.findByRole("button", { name: "Settings" }));
     await userEvent.click(await screen.findByRole("tab", { name: "Skin settings" }));
     await userEvent.click(await screen.findByRole("button", { name: "Refresh R2" }));
@@ -4436,6 +4554,7 @@ describe("App shell", () => {
     const fetchState = mockReaFetch(initialSettings);
     render(<App />);
 
+    openMore();
     await userEvent.click(await screen.findByRole("button", { name: "Settings" }));
     await userEvent.click(await screen.findByRole("tab", { name: "Skin settings" }));
 
@@ -4570,6 +4689,7 @@ describe("App shell", () => {
     mockReaFetch(initialSettings, { failSettingsPut: true });
     render(<App />);
 
+    await openBrewEditing("Edit presets");
     await userEvent.click(await screen.findByRole("button", { name: "Edit Light" }));
     const dialog = screen.getByRole("dialog", { name: "Edit Light preset" });
     await userEvent.click(screen.getByRole("button", { name: "Use Classic" }));
@@ -4583,6 +4703,7 @@ describe("App shell", () => {
   it("compensates created beans when batch creation fails and keeps the bag form intact", async () => {
     const fetchState = mockReaFetch(initialSettings, { failBatchCreate: true });
     render(<App />);
+    openMore();
     await userEvent.click(screen.getByRole("button", { name: /Bags/i }));
     await userEvent.click(screen.getByRole("button", { name: "Add Bag" }));
     const form = screen.getByRole("form", { name: /Create a bag/i });

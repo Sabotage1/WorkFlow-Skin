@@ -1,5 +1,11 @@
 import { expect, test } from "@playwright/test";
 
+test.beforeEach(async ({ page }) => {
+  // These layout checks must stay independent of any Decaid instance on this Mac.
+  await page.route("**/api/v1/**", (route) => route.abort("connectionrefused"));
+  await page.routeWebSocket("**/ws/v1/**", (socket) => socket.close());
+});
+
 test("skin shell renders without overflow", async ({ page }) => {
   await page.goto("/");
 
@@ -7,9 +13,12 @@ test("skin shell renders without overflow", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Brew" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Brew", exact: true })).toHaveAttribute("aria-current", "page");
 
+  await page.getByRole("button", { name: "More", exact: true }).click();
+
   await page.getByRole("button", { name: "Bags" }).click();
 
   await expect(page.getByRole("heading", { name: "Bags" })).toBeVisible();
+  await page.getByRole("button", { name: "More", exact: true }).click();
   await expect(page.getByRole("button", { name: "Bags", exact: true })).toHaveAttribute("aria-current", "page");
 
   const bodyBox = await page.locator("body").boundingBox();
@@ -21,6 +30,7 @@ test("skin shell renders without overflow", async ({ page }) => {
 
 test("Work Flows builder supports three touch-safe ordered actions without horizontal overflow", async ({ page }) => {
   await page.goto("/");
+  await page.getByRole("button", { name: "More", exact: true }).click();
   await page.getByRole("button", { name: "Work Flows", exact: true }).click();
 
   await expect(page.getByRole("heading", { name: "Work Flows", exact: true })).toBeVisible();
@@ -47,10 +57,11 @@ test("Work Flows builder supports three touch-safe ordered actions without horiz
 test("community fullscreen graph ignores page scroll on low-resolution screens", async ({ page }) => {
   await page.setViewportSize({ width: 480, height: 240 });
   await page.goto("/");
+  const stylesheet = await page.evaluate(() => document.querySelector<HTMLLinkElement>('link[rel="stylesheet"]')?.href ?? "/src/styles.css");
   await page.setContent(`
     <html>
       <head>
-        <link rel="stylesheet" href="/src/styles.css" />
+        <link rel="stylesheet" href="${stylesheet}" />
       </head>
       <body>
         <main style="height: 1400px; padding-top: 900px;">Scrolled content</main>

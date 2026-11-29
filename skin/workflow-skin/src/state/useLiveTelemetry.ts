@@ -107,6 +107,7 @@ export function useLiveTelemetry(baseUrl = apiWebSocketBaseUrl(), options: LiveT
   const [machineStreamConnected, setMachineStreamConnected] = useState(false);
   const [shotLifecycle, setShotLifecycle] = useState<ShotLifecycle | null>(null);
   const [latestFinishedShotLifecycle, setLatestFinishedShotLifecycle] = useState<ShotLifecycle | null>(null);
+  const [latestScaleBlockedShot, setLatestScaleBlockedShot] = useState<ShotLifecycle | null>(null);
   const [connectionGeneration, setConnectionGeneration] = useState(0);
   const lastMachineRef = useRef<ShotSnapshot["machine"] | null>(null);
   const lastScaleRef = useRef<WeightSnapshot | null>(null);
@@ -305,6 +306,7 @@ export function useLiveTelemetry(baseUrl = apiWebSocketBaseUrl(), options: LiveT
       if (lifecycle.shotId && lifecycle.state !== "idle") activeShotIdRef.current = lifecycle.shotId;
       if (lifecycle.state === "idle") activeShotIdRef.current = null;
       if (lifecycle.scaleConnected === false) setScaleConnected(false);
+      if (lifecycle.decisionKind === "abort" && lifecycle.decisionReason === "noScale") setLatestScaleBlockedShot(lifecycle);
       setShotLifecycle(lifecycle);
       setLatestFinishedShotLifecycle((current) => retainLatestFinishedShotLifecycle(current, lifecycle));
     }, {
@@ -336,6 +338,7 @@ export function useLiveTelemetry(baseUrl = apiWebSocketBaseUrl(), options: LiveT
     machineStreamConnected,
     shotLifecycle,
     latestFinishedShotLifecycle,
+    latestScaleBlockedShot,
     getLatestScaleSnapshot,
     reconnect
   };

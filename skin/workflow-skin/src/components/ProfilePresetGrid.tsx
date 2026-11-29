@@ -15,7 +15,8 @@ export function ProfilePresetGrid({
   selectedDrinkWorkflowId,
   onApply,
   onSelectDrinkWorkflow = () => undefined,
-  onEditSlot
+  onEditSlot,
+  editing = true
 }: {
   slots: PresetSlot[];
   profiles: ProfileRecord[];
@@ -25,6 +26,7 @@ export function ProfilePresetGrid({
   onApply: (profile: ProfileRecord) => void;
   onSelectDrinkWorkflow?: (workflow: DrinkWorkflow) => void;
   onEditSlot: (index: number) => void;
+  editing?: boolean;
 }) {
   return (
     <div className="preset-grid">
@@ -40,21 +42,22 @@ export function ProfilePresetGrid({
           <div className={["preset-button", drinkWorkflow ? "workflow-preset" : "", isSelected ? "selected" : ""].filter(Boolean).join(" ")} key={`${slot.label}-${index}`}>
             <button
               type="button"
-              aria-label={`${slot.label} ${title}`}
+              aria-label={!enabled && !editing ? `Edit ${slot.label}` : `${slot.label} ${title}`}
               aria-current={isSelected ? "true" : undefined}
-              disabled={!enabled}
+              disabled={!enabled && editing}
               onClick={() => {
                 if (drinkWorkflow) onSelectDrinkWorkflow(drinkWorkflow);
                 else if (profile) onApply(profile);
+                else onEditSlot(index);
               }}
             >
               <span>{slot.label}</span>
               <strong>{title}</strong>
               {drinkWorkflow && <small>Work Flow</small>}
             </button>
-            <button type="button" className="icon-button" aria-label={`Edit ${slot.label}`} onClick={() => onEditSlot(index)}>
+            {editing && <button type="button" className="icon-button" aria-label={`Edit ${slot.label}`} onClick={() => onEditSlot(index)}>
               <Pencil size={18} />
-            </button>
+            </button>}
           </div>
         );
       })}

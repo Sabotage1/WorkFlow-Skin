@@ -89,14 +89,20 @@ test(`R2 ${scenario}: keeps diagnostics in logs and imports only completed readi
   });
 
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Live Brew" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Live graph" })).toBeVisible();
   saved = true;
   mode = "idle";
+  const reviewHeading = page.getByRole("heading", { name: "Shot Review" });
+  if (scenario === "connected") {
+    // Machine idle can reach the skin before the sequencer's stopping event.
+    await expect(reviewHeading).toBeVisible();
+  }
   sendLifecycle("stopping");
-  await expect(page.getByRole("heading", { name: "Shot Review" })).toBeVisible();
+  await expect(reviewHeading).toBeVisible();
   if (scenario !== "connected") {
     if (scenario === "offline") {
       await page.clock.runFor(60_000);
+      await page.getByText("Measurements and R2", { exact: true }).click();
       await page.getByRole("button", { name: "Read from R2" }).click();
       await expect.poll(() => logs.some((line) => line.includes('"event":"r2_read_skipped"'))).toBe(true);
       expect(measureCount).toBe(0);
@@ -116,6 +122,7 @@ test(`R2 ${scenario}: keeps diagnostics in logs and imports only completed readi
   expect(pendingCount).toBeGreaterThan(0);
   expect(settings.r2SensorId).toBe(sensorId);
 
+  await page.getByText("Measurements and R2", { exact: true }).click();
   await page.getByRole("button", { name: "Read from R2" }).click();
   await expect(page.getByRole("button", { name: "Reading R2" })).toBeDisabled();
   await expect(page.getByLabel("TDS", { exact: true })).toHaveValue("9.8");

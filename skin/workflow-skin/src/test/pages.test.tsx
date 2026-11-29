@@ -795,6 +795,7 @@ describe("ProfilesPage", () => {
       />
     );
 
+    fireEvent.click(within(screen.getByRole("group", { name: "Blooming profile workflow" })).getByText("Profile options", { selector: "summary" }));
     await userEvent.click(screen.getByRole("radio", { name: /Use Blooming at startup/i }));
 
     expect(onSetStartupProfile).toHaveBeenCalledWith("p1");
@@ -843,6 +844,7 @@ describe("ProfilesPage", () => {
     );
 
     const row = screen.getByRole("group", { name: "Blooming profile workflow" });
+    fireEvent.click(within(row).getByText("Profile options", { selector: "summary" }));
     const toggle = within(row).getByRole("checkbox", { name: "Show in preset picker" });
 
     expect(toggle).not.toBeChecked();
@@ -1055,7 +1057,6 @@ describe("SettingsPage", () => {
             heaterVoltage: 230,
             refillKitSetting: 2
           },
-          machineCalibration: { flowMultiplier: 1 },
           onUpdateSettings: vi.fn(),
           onSaveMachineSettings,
           onResetMachineSettings
@@ -1071,17 +1072,14 @@ describe("SettingsPage", () => {
     await userEvent.click(screen.getByRole("checkbox", { name: /I understand these advanced settings/i }));
     expect(screen.getByLabelText("Heater phase 1 flow")).toHaveValue(4);
     expect(screen.getByLabelText("Mains voltage hint")).toHaveValue("230");
-    expect(screen.getByLabelText("Flow calibration")).toHaveValue(1);
     expect(screen.queryByText("DiFluid R2 status")).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("Steam flow"), { target: { value: "1.6" } });
-    fireEvent.change(screen.getByLabelText("Flow calibration"), { target: { value: "1.08" } });
     await userEvent.click(screen.getByRole("button", { name: "Save machine settings" }));
 
     expect(onSaveMachineSettings).toHaveBeenCalledWith(
       expect.objectContaining({ steamFlow: 1.6 }),
-      expect.objectContaining({ heaterPh1Flow: 4 }),
-      expect.objectContaining({ flowMultiplier: 1.08 })
+      expect.objectContaining({ heaterPh1Flow: 4 })
     );
 
     await userEvent.click(screen.getByRole("button", { name: "Reset machine settings" }));
@@ -1114,8 +1112,7 @@ describe("SettingsPage", () => {
 
     expect(onSaveMachineSettings).toHaveBeenCalledWith(
       expect.any(Object),
-      expect.objectContaining({ refillKitSetting: value }),
-      expect.any(Object)
+      expect.objectContaining({ refillKitSetting: value })
     );
   });
 
@@ -1156,7 +1153,7 @@ describe("SettingsPage", () => {
     );
 
     fireEvent.click(screen.getByRole("tab", { name: "Skin settings" }));
-    expect(screen.getByText("Community")).toBeInTheDocument();
+    expect(screen.getByLabelText("Community API")).toBeVisible();
     expect(screen.getByText("Profile recommendations use the WorkFlow community service.")).toBeInTheDocument();
     expect(screen.queryByText("Skin updates")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Check for skin updates" })).not.toBeInTheDocument();
@@ -1277,13 +1274,12 @@ describe("SettingsPage", () => {
 });
 
 describe("BrewPage workflow controls", () => {
-  it("shows up to eight main page presets in two rows of four", () => {
+  it("shows up to eight main page presets", () => {
     render(
       <BrewPage
         workflow={{ context: { targetDoseWeight: 18 } }}
         profiles={profiles}
         bags={[]}
-        grinders={[]}
         shots={[]}
         settings={{
           ...defaultSkinSettings,
@@ -1296,8 +1292,8 @@ describe("BrewPage workflow controls", () => {
       />
     );
 
-    expect(screen.getAllByRole("button", { name: /^Slot \d /i })).toHaveLength(8);
-    expect(screen.getByRole("button", { name: "Slot 8 Choose profile" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /^(?:Edit )?Slot \d(?: |$)/i })).toHaveLength(8);
+    expect(screen.getByRole("button", { name: "Edit Slot 8" })).toBeInTheDocument();
   });
 
   it("uses a fixed 1: ratio control to calculate recipe yield from dose", async () => {
@@ -1307,7 +1303,6 @@ describe("BrewPage workflow controls", () => {
         workflow={{ context: { targetDoseWeight: 18 } }}
         profiles={profiles}
         bags={[]}
-        grinders={[]}
         shots={[]}
         settings={{ ...defaultSkinSettings, presetSlotCount: 2, shownProfileIds: ["p1", "p2"] }}
         onApplyProfile={vi.fn()}
@@ -1316,7 +1311,8 @@ describe("BrewPage workflow controls", () => {
       />
     );
 
-    expect(screen.getByText("1:")).toBeInTheDocument();
+    expect(screen.getByText("1:2")).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText("Edit recipe"));
     expect(screen.getByLabelText("Ratio")).toHaveValue(2);
     expect(screen.getByLabelText("Dose")).toHaveValue("18");
     expect(screen.getByLabelText("Yield")).toHaveValue("36");
@@ -1338,9 +1334,8 @@ describe("BrewPage workflow controls", () => {
         workflow={{ profile: { title: "Classic" }, context: { targetDoseWeight: 18 } }}
         profiles={profiles}
         bags={[]}
-        grinders={[]}
         shots={[]}
-        settings={{ ...defaultSkinSettings, presetSlotCount: 2, shownProfileIds: ["p1", "p2"] }}
+        settings={{ ...defaultSkinSettings, brewHome: { ...defaultSkinSettings.brewHome, widgets: ["profiles"] }, presetSlotCount: 2, shownProfileIds: ["p1", "p2"] }}
         onApplyProfile={vi.fn()}
         onEditSlot={vi.fn()}
       />
@@ -1361,7 +1356,6 @@ describe("BrewPage workflow controls", () => {
           { id: "bag-1", beanId: "bean-1", roaster: "Pilot", bean: "Halo", process: "Washed", roastDate: "2026-06-01" },
           { id: "bag-2", beanId: "bean-2", roaster: "April", bean: "Nansebo", process: "Natural", roastDate: "2026-06-02" }
         ]}
-        grinders={[]}
         shots={[
           {
             id: "shot-1",
@@ -1376,7 +1370,7 @@ describe("BrewPage workflow controls", () => {
             annotations: { actualDoseWeight: 18, actualYield: 40 }
           }
         ]}
-        settings={{ ...defaultSkinSettings, presetSlotCount: 2, shownProfileIds: ["p1", "p2"] }}
+        settings={{ ...defaultSkinSettings, brewHome: { ...defaultSkinSettings.brewHome, widgets: ["bag-guide"] }, presetSlotCount: 2, shownProfileIds: ["p1", "p2"] }}
         onApplyProfile={vi.fn()}
         onEditSlot={vi.fn()}
         onUpdateRecipe={onUpdateRecipe}
@@ -1384,10 +1378,11 @@ describe("BrewPage workflow controls", () => {
       />
     );
 
+    fireEvent.click(screen.getByLabelText("Edit recipe"));
     await userEvent.selectOptions(screen.getByLabelText("Current bag"), "bag-2");
     expect(onSelectBag).toHaveBeenCalledWith("bag-2");
-    expect(screen.getByText("Suggested grind: 5.2")).toBeInTheDocument();
-    expect(screen.getByText("Suggested recipe: 18.5g in / 41g out")).toBeInTheDocument();
+    expect(screen.getByText("Suggested grind 5.2")).toBeInTheDocument();
+    expect(screen.getByText("18.5 g in → 41 g out")).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("Dose"), { target: { value: "20" } });
     fireEvent.change(screen.getByLabelText("Yield"), { target: { value: "45" } });
