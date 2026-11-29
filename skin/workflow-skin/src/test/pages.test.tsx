@@ -1453,6 +1453,28 @@ describe("ScreensaverPage", () => {
     expect(screensaver.style.getPropertyValue("--screensaver-content-brightness")).toBe("0.640");
   });
 
+  it("opens the app without waking the machine when asked", async () => {
+    const onWake = vi.fn();
+    const onBrowse = vi.fn();
+    render(<ScreensaverPage title="WorkFlow" onWake={onWake} onBrowse={onBrowse} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Open app without waking machine" }));
+
+    expect(onBrowse).toHaveBeenCalledTimes(1);
+    expect(onWake).not.toHaveBeenCalled();
+  });
+
+  it("keeps the wake action separate from browsing while asleep", async () => {
+    const onWake = vi.fn();
+    const onBrowse = vi.fn();
+    render(<ScreensaverPage title="WorkFlow" onWake={onWake} onBrowse={onBrowse} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Tap the screen to wake" }));
+
+    expect(onWake).toHaveBeenCalledTimes(1);
+    expect(onBrowse).not.toHaveBeenCalled();
+  });
+
   it("always shows the WorkFlow brand on the screensaver", () => {
     render(<ScreensaverPage title="Roy Decent" onWake={vi.fn()} />);
 

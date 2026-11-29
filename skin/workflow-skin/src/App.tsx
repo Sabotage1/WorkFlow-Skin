@@ -10,6 +10,7 @@ import {
   Moon,
   PackageOpen,
   Settings,
+  Power,
   SlidersHorizontal,
   Users,
   Workflow as WorkflowIcon
@@ -125,7 +126,10 @@ import { useLiveTelemetry } from "./state/useLiveTelemetry";
 import { useReaData } from "./state/useReaData";
 import { useScaleShotFallback } from "./state/useScaleShotFallback";
 
-type Page = MainMenuItemId | "screensaver";
+type Page = MainMenuItemId;
+
+/** Idle time after which a browse-while-asleep session returns to the sleep overlay. */
+const BROWSE_WHILE_ASLEEP_IDLE_MS = 5 * 60_000;
 function hasWifeModeRecipe(mode: WifeModeSettings | null): boolean {
   return Boolean(mode && (mode.bagId || mode.grinderId || mode.grindSetting || mode.dose !== undefined || mode.yield !== undefined));
 }
@@ -722,6 +726,11 @@ export function App() {
   const wasBrewingForScalePrompt = useRef(false);
   const [sleepPending, setSleepPending] = useState(false);
   const [sleepStatus, setSleepStatus] = useState<"pending" | "confirmed" | "failed" | "unknown">("unknown");
+  // The sleep overlay covers the app while the machine sleeps; the user can open
+  // the app underneath without waking the machine (like Beanie's wake-app zone).
+  const [sleepOverlayOpen, setSleepOverlayOpen] = useState(false);
+  const [browsingWhileAsleep, setBrowsingWhileAsleep] = useState(false);
+  const browsingWhileAsleepRef = useRef(false);
   const sleepGenerationRef = useRef(0);
   const machineSleepRequestedRef = useRef(false);
   const sleepConfirmedRef = useRef(false);
@@ -938,7 +947,7 @@ export function App() {
   const waterLowDetail = waterRefillMessage(machineStateForWater, verifiedWaterLevels);
   const machineSleeping = isSleepingMode(currentMachineMode);
   const startupProfilePausedRef = useRef(false);
-  startupProfilePausedRef.current = machineSleeping || machineSleepRequestedRef.current || wakeMachinePendingRef.current || page === "screensaver" || Boolean(currentMachineMode && !isIdleMode(currentMachineMode));
+  startupProfilePausedRef.current = machineSleeping || machineSleepRequestedRef.current || wakeMachinePendingRef.current || sleepOverlayOpen || Boolean(currentMachineMode && !isIdleMode(currentMachineMode));
   const rawSequencedBrewActive = isActiveShotLifecycle(liveTelemetry.shotLifecycle);
   const finishedShotLifecycle = isFinishedShotLifecycle(liveTelemetry.shotLifecycle)
     ? liveTelemetry.shotLifecycle
@@ -1021,7 +1030,7 @@ export function App() {
   const manualScaleRetareAllowedRef = useRef(false);
   manualScaleRetareAllowedRef.current =
     !brewingCoffee && !steamingMilk && compactMachineMode(currentMachineMode) !== "hotwater" &&
-    !machineSleeping && page !== "screensaver" && !softwareUpdates.firmwareBusy;
+    !machineSleeping && !sleepOverlayOpen && !softwareUpdates.firmwareBusy;
   const statuses = useMemo(
     () =>
       buildConnectivityStatuses({
@@ -1638,7 +1647,7 @@ export function App() {
       startupProfileApplyRef.current = { profileId, attempts: 0, pending: false, complete: false };
     }
 
-    if (machineSleeping || machineSleepRequestedRef.current || wakeMachinePendingRef.current || page === "screensaver" || drinkWorkflowBusyRef.current || document.visibilityState === "hidden") return;
+    if (machineSleeping || machineSleepRequestedRef.current || wakeMachinePendingRef.current || sleepOverlayOpen || drinkWorkflowBusyRef.current || document.visibilityState === "hidden") return;
 
     const attempt = startupProfileApplyRef.current;
     if (attempt.complete || attempt.pending) return;
@@ -1808,7 +1817,7 @@ export function App() {
     if (!data.loaded) return;
 
     const requestRecovery = () => {
-      if (page === "screensaver" || document.visibilityState === "hidden") return;
+      if (sleepOverlayOpen || document.visibilityState === "hidden") return;
       setStartupApplyTick((tick) => tick + 1);
       void recoverDevicesAfterForeground().catch((error) => {
         skinLog("foreground_device_recovery_failed", { error: errorMessage(error) });
@@ -1879,7 +1888,7 @@ export function App() {
   }, [currentMachineSubstate, nativeGatewayMode, scaleShotFallbackActive]);
 
   useEffect(() => {
-    if (!data.loaded || page === "screensaver") return;
+    if (!data.loaded || sleepOverlayOpen) return;
 
     const request = data.settings.keepScreenAwake !== false ? api.requestWakeLock() : api.releaseWakeLock();
     request.catch(() => {
@@ -1911,7 +1920,7 @@ export function App() {
   }, [currentMachineMode, data.loaded, page]);
 
   useEffect(() => {
-    if (!data.loaded || page === "live" || page === "screensaver") return;
+    if (!data.loaded || page === "live" || sleepOverlayOpen) return;
     if (drinkWorkflowBusyRef.current) return;
     if (brewingCoffee) setPage("live");
   }, [brewingCoffee, data.loaded, page]);
@@ -2899,13 +2908,13 @@ export function App() {
   }, [currentMachineMode, data.loaded, machineConnected, machineSleeping]);
 
   useEffect(() => {
-    if (!data.loaded || page === "screensaver" || machineSleeping || !isIdleMode(currentMachineMode)) return;
+    if (!data.loaded || sleepOverlayOpen || machineSleeping || !isIdleMode(currentMachineMode)) return;
     const timer = window.setInterval(() => setScaleRecoveryTick((tick) => tick + 1), 5000);
     return () => window.clearInterval(timer);
   }, [currentMachineMode, data.loaded, machineSleeping, page]);
 
   useEffect(() => {
-    if (!data.loaded || page === "screensaver" || machineSleeping) return;
+    if (!data.loaded || sleepOverlayOpen || machineSleeping) return;
     if (document.visibilityState === "hidden" || machineSleepRequestedRef.current || drinkWorkflowBusyRef.current) return;
     if (!isIdleMode(currentMachineMode)) return;
     const disconnectedScales = disconnectedScaleDevices(nativeDevices);
@@ -3256,7 +3265,9 @@ export function App() {
     wakeMachinePendingRef.current = false;
     setSleepPending(true);
     setSleepStatus("pending");
-    setPage("screensaver");
+    setSleepOverlayOpen(true);
+    setBrowsingWhileAsleep(false);
+    browsingWhileAsleepRef.current = false;
     if (confirmedSleepState) {
       // Apple Home already put the machine to sleep. Mirror that confirmed
       // state in the skin without issuing a second machine command.
@@ -3326,7 +3337,11 @@ export function App() {
     lastUseAtRef.current = now;
     lastUseStateAtRef.current = now;
     setLastUseAt(now);
-    setPage(savedWifeMode?.openingScreen ?? "brew");
+    // Waking from the app underneath keeps the page the user is on.
+    if (!browsingWhileAsleepRef.current) setPage(savedWifeMode?.openingScreen ?? "brew");
+    setSleepOverlayOpen(false);
+    setBrowsingWhileAsleep(false);
+    browsingWhileAsleepRef.current = false;
     setStatus(null);
     // An earlier sleep command must settle before sending wake.
     await pendingSleep?.catch(() => undefined);
@@ -3362,9 +3377,40 @@ export function App() {
   }, [api, data.machineState, data.settings.keepScreenAwake, data.settings.wifeMode?.enabled,
     resetStartupProfileApply, runStartupRecovery, savedWifeMode]);
 
+  const browseWhileAsleep = useCallback(async () => {
+    browsingWhileAsleepRef.current = true;
+    setBrowsingWhileAsleep(true);
+    machineSleepRequestedRef.current = false;
+    setSleepOverlayOpen(false);
+    const now = Date.now();
+    lastUseAtRef.current = now;
+    setLastUseAt(now);
+    // Restore the backlight for browsing only; the machine stays asleep.
+    await api.setDisplayBrightness(savedWifeMode?.awakeBrightness ?? 100).catch(() => undefined);
+    if (data.settings.keepScreenAwake !== false) await api.requestWakeLock().catch(() => undefined);
+  }, [api, data.settings.keepScreenAwake, savedWifeMode]);
+
+  const returnToSleepOverlay = useCallback(() => {
+    browsingWhileAsleepRef.current = false;
+    setBrowsingWhileAsleep(false);
+    machineSleepRequestedRef.current = true;
+    sleepConfirmedRef.current = true;
+    setSleepStatus("confirmed");
+    setSleepOverlayOpen(true);
+    void applyScreensaverDisplay(() => true);
+  }, [applyScreensaverDisplay]);
+
+  useEffect(() => {
+    if (!browsingWhileAsleep) return;
+    const timer = window.setInterval(() => {
+      if (Date.now() - lastUseAtRef.current >= BROWSE_WHILE_ASLEEP_IDLE_MS) returnToSleepOverlay();
+    }, 15_000);
+    return () => window.clearInterval(timer);
+  }, [browsingWhileAsleep, returnToSleepOverlay]);
+
   useEffect(() => {
     if (!data.loaded || sleepPending) return;
-    const screenSleeping = page === "screensaver";
+    const screenSleeping = sleepOverlayOpen;
     const generation = sleepGenerationRef.current;
     let cancelled = false;
     let checking = false;
@@ -3378,19 +3424,21 @@ export function App() {
         const state = await api.getMachineState(3000).catch(() => null);
         if (!isCurrent()) return;
         const sleeping = Boolean(state && state.connected !== false && isSleepingMachine(state));
-        if (!screenSleeping) {
-          if (sleeping && state) void sleepMachine(state).catch((error) => {
-            skinLog("external_sleep_recovery_failed", { error: errorMessage(error) });
-          });
-          return;
-        }
-        if (sleeping) sleepConfirmedRef.current = true;
-        if (sleepConfirmedRef.current && state && state.connected !== false && state.state?.state && !sleeping) {
+        // A failed or disconnected read does not prove the machine woke.
+        if (!sleeping && state && state.connected !== false && state.state?.state &&
+            (browsingWhileAsleepRef.current || (screenSleeping && sleepConfirmedRef.current))) {
           void wakeScreen(state).catch((error) => {
             skinLog("external_wake_recovery_failed", { error: errorMessage(error) });
           });
           return;
         }
+        if (!screenSleeping) {
+          if (sleeping && state && !browsingWhileAsleepRef.current) void sleepMachine(state).catch((error) => {
+            skinLog("external_sleep_recovery_failed", { error: errorMessage(error) });
+          });
+          return;
+        }
+        if (sleeping) sleepConfirmedRef.current = true;
         if (state) setFastMachineState(state);
         setSleepStatus(sleeping ? "confirmed" : "failed");
       } finally {
@@ -3415,10 +3463,10 @@ export function App() {
       window.removeEventListener("online", requestCheck);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, [api, data.loaded, page, sleepPending, liveMachineState?.state, sleepMachine, wakeScreen]);
+  }, [api, data.loaded, sleepOverlayOpen, sleepPending, liveMachineState?.state, sleepMachine, wakeScreen]);
 
   useEffect(() => {
-    if (!data.loaded || page === "screensaver" || !machineConnected || softwareUpdates.firmwareBusy) return;
+    if (!data.loaded || sleepOverlayOpen || !machineConnected || softwareUpdates.firmwareBusy) return;
     if (isBrewingMode(currentMachineMode) || isSleepingMode(currentMachineMode)) return;
 
     const autoSleepMinutes = data.settings.autoSleepMinutes;
@@ -3568,7 +3616,7 @@ export function App() {
   };
 
   useEffect(() => {
-    if (page === "live" || page === "screensaver") setMoreOpen(false);
+    if (page === "live" || sleepOverlayOpen) setMoreOpen(false);
   }, [page]);
 
   useLayoutEffect(() => {
@@ -3599,13 +3647,14 @@ export function App() {
     return () => window.removeEventListener("resize", placePanel);
   }, [moreOpen, moreMenuIds.length]);
 
-  if (page === "screensaver") {
+  if (sleepOverlayOpen) {
     return (
       <ScreensaverPage
         title={data.settings.skinTitle}
         brightness={screensaverBrightnessValue(data.settings.screensaverBrightness)}
         sleepStatus={sleepStatus}
         onRetrySleep={() => void sleepMachine()}
+        onBrowse={() => void browseWhileAsleep()}
         onWake={() => void wakeScreen()}
       />
     );
@@ -3720,17 +3769,30 @@ export function App() {
         machineSummary={topMachineSummary}
         onStatusPress={toggleStatusPopover}
       >
-        <button
-          type="button"
-          className="sleep-button"
-          aria-label="Sleep machine"
-          title={machineConnected ? "Sleep machine" : "Machine is not connected"}
-          disabled={!machineConnected || sleepPending || drinkWorkflowBusyRef.current || softwareUpdates.firmwareBusy}
-          onClick={() => void sleepMachine()}
-        >
-          <Moon size={17} />
-          <span>{sleepPending ? "Sleeping" : "Sleep"}</span>
-        </button>
+        {browsingWhileAsleep ? (
+          <button
+            type="button"
+            className="sleep-button"
+            aria-label="Wake machine"
+            title="Wake machine"
+            onClick={() => void wakeScreen()}
+          >
+            <Power size={17} />
+            <span>Wake</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="sleep-button"
+            aria-label="Sleep machine"
+            title={machineConnected ? "Sleep machine" : "Machine is not connected"}
+            disabled={!machineConnected || sleepPending || drinkWorkflowBusyRef.current || softwareUpdates.firmwareBusy}
+            onClick={() => void sleepMachine()}
+          >
+            <Moon size={17} />
+            <span>{sleepPending ? "Sleeping" : "Sleep"}</span>
+          </button>
+        )}
         <button
           type="button"
           className="sleep-button fullscreen-button"
