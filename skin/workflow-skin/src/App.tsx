@@ -10,6 +10,7 @@ import {
   Moon,
   PackageOpen,
   Settings,
+  Power,
   SlidersHorizontal,
   Users,
   Workflow as WorkflowIcon
@@ -3336,7 +3337,8 @@ export function App() {
     lastUseAtRef.current = now;
     lastUseStateAtRef.current = now;
     setLastUseAt(now);
-    setPage(savedWifeMode?.openingScreen ?? "brew");
+    // Waking from the app underneath keeps the page the user is on.
+    if (!browsingWhileAsleepRef.current) setPage(savedWifeMode?.openingScreen ?? "brew");
     setSleepOverlayOpen(false);
     setBrowsingWhileAsleep(false);
     browsingWhileAsleepRef.current = false;
@@ -3769,17 +3771,30 @@ export function App() {
         machineSummary={topMachineSummary}
         onStatusPress={toggleStatusPopover}
       >
-        <button
-          type="button"
-          className="sleep-button"
-          aria-label="Sleep machine"
-          title={machineConnected ? "Sleep machine" : "Machine is not connected"}
-          disabled={!machineConnected || sleepPending || drinkWorkflowBusyRef.current || softwareUpdates.firmwareBusy}
-          onClick={() => void sleepMachine()}
-        >
-          <Moon size={17} />
-          <span>{sleepPending ? "Sleeping" : "Sleep"}</span>
-        </button>
+        {browsingWhileAsleep ? (
+          <button
+            type="button"
+            className="sleep-button"
+            aria-label="Wake machine"
+            title="Wake machine"
+            onClick={() => void wakeScreen()}
+          >
+            <Power size={17} />
+            <span>Wake</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="sleep-button"
+            aria-label="Sleep machine"
+            title={machineConnected ? "Sleep machine" : "Machine is not connected"}
+            disabled={!machineConnected || sleepPending || drinkWorkflowBusyRef.current || softwareUpdates.firmwareBusy}
+            onClick={() => void sleepMachine()}
+          >
+            <Moon size={17} />
+            <span>{sleepPending ? "Sleeping" : "Sleep"}</span>
+          </button>
+        )}
         <button
           type="button"
           className="sleep-button fullscreen-button"

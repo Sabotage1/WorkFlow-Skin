@@ -46,4 +46,13 @@ test("browses the app underneath the sleep overlay without waking the machine", 
   await expect(page.getByLabel("Screensaver mode")).toHaveCount(0);
   expect(wakeRequests).toBe(0);
   expect(mode).toBe("sleeping");
+
+  // Waking from inside the app keeps the page and does not bring the overlay back.
+  await page.getByRole("button", { name: "Wake machine" }).click();
+  await expect.poll(() => mode).toBe("idle");
+  expect(wakeRequests).toBe(1);
+  await expect(page.getByRole("heading", { name: "Brew", exact: true })).toBeVisible();
+  await page.waitForTimeout(6000);
+  await expect(page.getByLabel("Screensaver mode")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Sleep machine" })).toBeEnabled();
 });
