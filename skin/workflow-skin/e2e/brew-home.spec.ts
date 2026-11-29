@@ -778,22 +778,35 @@ for (const blockOnNoScale of [false, true]) {
   });
 }
 
-for (const panel of [null, "oak", "silver", "gold"] as const) {
-  test(`shows steam only while flowing at the ${panel ? `Bengle ${panel}` : "DE1"} wand`, async ({ page }, testInfo) => {
+const steamAppearances = [
+  { model: "de1", finish: "black", x: 0.472, y: 0.547, angle: 6 },
+  { model: "de1", finish: "clear", x: 0.470, y: 0.549, angle: 6 },
+  { model: "de1", finish: "white", x: 0.475, y: 0.550, angle: 6 },
+  { model: "bengle", finish: "oak", x: 0.857, y: 0.698, angle: -7 },
+  { model: "bengle", finish: "silver", x: 0.857, y: 0.698, angle: -7 },
+  { model: "bengle", finish: "gold", x: 0.848, y: 0.698, angle: -7 }
+] as const;
+
+for (const { model, finish, x, y, angle } of steamAppearances) {
+  test(`shows steam only while flowing at the ${model} ${finish} wand`, async ({ page }, testInfo) => {
     const api = await mockStation(page);
     await page.goto("/");
     const station = page.getByRole("region", { name: "Shot station" });
     await expect(station).toBeVisible();
-    if (panel) {
+    if (finish !== "black") {
       await page.getByRole("button", { name: "Customize home" }).click();
-      await page.getByLabel("Machine model").selectOption("bengle");
-      await page.getByLabel("Bengle panels").selectOption(panel);
+      if (model === "bengle") await page.getByLabel("Machine model").selectOption(model);
+      await page.getByLabel(model === "bengle" ? "Bengle panels" : "Machine finish").selectOption(finish);
       await page.getByRole("button", { name: "Save home" }).click();
-      await expect(station).toHaveAttribute("data-bengle-panel", panel);
     }
+    await expect(station).toHaveAttribute("data-model", model);
+    await expect(station).toHaveAttribute(model === "bengle" ? "data-bengle-panel" : "data-finish", finish);
     const status = page.getByLabel("Machine current status");
-    const vapor = station.locator(panel ? ".bengle-steam" : ".de1-steam");
+    const vapor = station.locator(".steam-spray");
     const jets = vapor.locator("span");
+    const wispAnimations = () => jets.first().evaluate((el) =>
+      ["::before", "::after"].map((pseudo) => getComputedStyle(el, pseudo).animationName)
+    );
     await expect(vapor).toHaveCount(0);
 
     api.setMode("steam", "preparingForShot");
@@ -805,31 +818,21 @@ for (const panel of [null, "oak", "silver", "gold"] as const) {
     await expect(vapor).toBeVisible();
     const scene = (await station.locator(".de1-scene").boundingBox())!;
     const nozzle = (await vapor.boundingBox())!;
-    const originX = nozzle.x + (panel ? nozzle.width / 2 : 0);
-    expect((originX - scene.x) / scene.width).toBeCloseTo(panel === "gold" ? 0.848 : panel ? 0.857 : 0.471, 2);
-    expect((nozzle.y - scene.y) / scene.height).toBeCloseTo(panel ? 0.698 : 0.547, 2);
-    if (panel) {
-      await expect(jets).toHaveCount(3);
-      const angles = await jets.evaluateAll((elements) => elements.map((el) => {
-        const transform = getComputedStyle(el).transform;
-        const matrix = new DOMMatrix(transform === "none" ? undefined : transform);
-        return Math.round(Math.atan2(matrix.b, matrix.a) * 180 / Math.PI);
-      }));
-      expect(angles).toEqual([8, -7, -22]);
-      expect(await jets.first().evaluate((el) => getComputedStyle(el, "::after").animationName)).toBe("bengle-steam-wisp");
-    } else {
-      await expect(jets.first()).toHaveCSS("animation-name", "de1-steam-wisp");
-    }
+    expect((nozzle.x + nozzle.width / 2 - scene.x) / scene.width).toBeCloseTo(x, 3);
+    expect((nozzle.y - scene.y) / scene.height).toBeCloseTo(y, 3);
+    expect(nozzle.width / scene.width).toBeCloseTo(0.04, 3);
+    await expect(jets).toHaveCount(3);
+    const angles = await jets.evaluateAll((elements) => elements.map((el) => {
+      const matrix = new DOMMatrix(getComputedStyle(el).transform);
+      return Math.round(Math.atan2(matrix.b, matrix.a) * 180 / Math.PI);
+    }));
+    expect(angles).toEqual([angle + 15, angle, angle - 15]);
+    expect(await wispAnimations()).toEqual(["steam-wisp", "steam-wisp"]);
     await station.screenshot({ path: testInfo.outputPath("steam-at-wand.png") });
 
     await page.emulateMedia({ reducedMotion: "reduce" });
-    if (panel) {
-      await expect.poll(() => jets.first().evaluate((el) => getComputedStyle(el, "::after").animationName)).toBe("none");
-      await expect(jets).toHaveCount(3);
-    } else {
-      await expect(jets.first()).toHaveCSS("animation-name", "none");
-      await expect(jets.first()).toHaveCSS("opacity", "0.54");
-    }
+    await expect.poll(wispAnimations).toEqual(["none", "none"]);
+    await expect(jets).toHaveCount(3);
 
     api.setMode("steam", "pausedSteam", "pouring");
     await expect(status).toContainText("Paused Steam");
