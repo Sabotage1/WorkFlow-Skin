@@ -64,8 +64,12 @@ export const MAIN_MENU_ITEM_LABELS: Record<MainMenuItemId, string> = {
   settings: "Settings"
 };
 
+export const DEFAULT_WIFE_MODE_LABEL = "Wifey";
+export const MAX_WIFE_MODE_LABEL_LENGTH = 24;
+
 export interface WifeModeSettings {
   enabled: boolean;
+  buttonLabel?: string;
   profileId?: string;
   bagId?: string;
   grinderId?: string;
@@ -502,6 +506,8 @@ export function normalizeSkinSettings(value: unknown): SkinSettings {
   if (isPlainRecord(value.wifeMode)) {
     const mode = value.wifeMode;
     const wifeMode: WifeModeSettings = { enabled: mode.enabled === true };
+    const buttonLabel = typeof mode.buttonLabel === "string" ? mode.buttonLabel.trim().slice(0, MAX_WIFE_MODE_LABEL_LENGTH).trim() : "";
+    if (buttonLabel) wifeMode.buttonLabel = buttonLabel;
     for (const key of ["profileId", "bagId", "grinderId", "grindSetting"] as const) {
       const entry = mode[key];
       if (typeof entry === "string" && entry.trim()) wifeMode[key] = entry.trim();

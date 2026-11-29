@@ -2,14 +2,14 @@ import { ChevronDown, LayoutGrid, Move, Play, Plus, Workflow as WorkflowIcon } f
 import { useEffect, useId, useMemo, useRef, useState, type ComponentProps } from "react";
 import type { ProfileRecord, ShotRecord, Workflow } from "../api/types";
 import { BrewStation } from "../components/BrewStation";
-import { BagArtwork } from "../components/BagArtwork";
+import { BrewBagPicker } from "../components/BrewBagPicker";
 import { BagHistory } from "../components/BagHistory";
 import { BrewWidgetPicker } from "../components/BrewWidgetPicker";
 import { BrewHomeWidget } from "../components/BrewHomeWidget";
 import { BrewGaugeRow } from "../components/BrewGaugeRow";
 import { BrewWidgetGrid } from "../components/BrewWidgetGrid";
 import { ProfilePresetGrid } from "../components/ProfilePresetGrid";
-import { bagTitle, type Bag } from "../lib/bags";
+import type { Bag } from "../lib/bags";
 import { BENGLE_PANELS, HANDLE_FINISHES, HOME_WIDGETS, MACHINE_FINISHES, isWoodHandle, normalizeBrewHome, withMachineFinish,
   type BenglePanel, type BrewHomeSettings, type HandleFinish, type HomeWidget, type MachineFinish, type MachineModel } from "../lib/brewHome";
 import { BREW_GAUGES, gaugeRangeError } from "../lib/brewGauges";
@@ -132,7 +132,7 @@ export function BrewPage({
   onActivateDrinkWorkflow?: (workflow: DrinkWorkflow) => void;
   onEditSlot: (index: number) => void;
   onUpdateRecipe?: (recipe: { dose?: number; yield?: number }) => Promise<void> | void;
-  onSelectBag?: (bagId: string) => void;
+  onSelectBag?: (bagId: string) => Promise<void> | void;
   bagHistory?: Omit<ComponentProps<typeof BagHistory>, "bag" | "openShot">;
   onSaveHome?: (home: BrewHomeSettings) => Promise<void>;
   onHomeEditorError?: (message: string | null) => void;
@@ -148,7 +148,6 @@ export function BrewPage({
   const [savingRecipe, setSavingRecipe] = useState(false);
   const [editingPresets, setEditingPresets] = useState(false);
   const [showBagHistory, setShowBagHistory] = useState(false);
-  const bagSelectId = useId();
   const bagHistoryId = useId();
   const historyOpen = Boolean(selectedBag && showBagHistory);
   const [homeDraft, setHomeDraft] = useState<BrewHomeSettings | null>(null);
@@ -329,14 +328,9 @@ export function BrewPage({
               </button>}
           </div>} />
         <section className="brew-home-bag" aria-label="Current bag">
-          <label className="brew-current-bag-label" htmlFor={bagSelectId}>Current bag</label>
+          <span className="brew-current-bag-label">Current bag</span>
           <div className="brew-current-bag-selection">
-            {selectedBag && <BagArtwork bag={selectedBag} />}
-            <select id={bagSelectId} value={selectedBag?.id ?? ""} title={selectedBag ? bagTitle(selectedBag) : undefined}
-              onChange={(event) => onSelectBag?.(event.target.value)}>
-              <option value="">No bag selected</option>
-              {bags.map((bag) => <option key={bag.id} value={bag.id}>{bagTitle(bag)}</option>)}
-            </select>
+            <BrewBagPicker bags={bags} selectedBag={selectedBag} onSelect={onSelectBag} />
             {bagHistory && <button type="button" className="ghost-button compact-button" aria-label="Bag history"
               disabled={!selectedBag} aria-expanded={historyOpen} aria-controls={historyOpen ? bagHistoryId : undefined}
               onClick={() => setShowBagHistory((open) => !open)}>

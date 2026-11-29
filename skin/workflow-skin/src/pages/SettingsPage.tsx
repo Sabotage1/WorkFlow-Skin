@@ -38,6 +38,8 @@ import {
   type SkinSettings,
   type SkinThemePalette,
   type TopStatusIndicatorId,
+  DEFAULT_WIFE_MODE_LABEL,
+  MAX_WIFE_MODE_LABEL_LENGTH,
   type WifeModeSettings,
   topStatusIndicatorIdsForSettings
 } from "../state/skinSettings";
@@ -870,8 +872,12 @@ export function SettingsPage({
             <input type="checkbox" checked={wifeMode.enabled} onChange={(event) => updateWifeMode({ enabled: event.target.checked })} />
             Enable Wife Mode
           </label>
-          <span>Apply these defaults when WorkFlow opens or the machine wakes. Turn Wife Mode off to return to the usual profile and recipe.</span>
+          <span>Apply these defaults when WorkFlow opens, the machine wakes, or you tap the shortcut on Brew. Turn Wife Mode off to return to the usual profile and recipe.</span>
           <div className="machine-settings-grid">
+            <label className="settings-field">Brew button label
+              <input value={wifeMode.buttonLabel ?? ""} placeholder={DEFAULT_WIFE_MODE_LABEL} maxLength={MAX_WIFE_MODE_LABEL_LENGTH}
+                onChange={(event) => updateWifeMode({ buttonLabel: event.target.value })} />
+            </label>
             <label className="settings-field">Startup profile
               <select value={wifeMode.profileId ?? ""} onChange={(event) => updateWifeMode({ profileId: event.target.value || undefined })}>
                 <option value="">Use usual startup profile</option>

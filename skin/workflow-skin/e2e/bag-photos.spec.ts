@@ -1,8 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { Bean, BeanBatch, ShotRecord } from "../src/api/types";
+import type { Bean, BeanBatch, ShotRecord, Workflow } from "../src/api/types";
 import type { GrindEntry } from "../src/lib/bags";
 
 async function mockBags(page: Page, sourcePhoto?: string) {
+  let workflow: Workflow = { profile: { title: "Halo espresso" }, context: { beanBatchId: "bag-origin", targetYield: 0 } };
   const beans: Bean[] = [
     { id: "bean-origin", roaster: "Pilot", name: "Hálô", country: "Ethiopia", region: "Sidama", processing: "Washed" },
     { id: "bean-archive", roaster: "Other Roaster", name: "Reserve", country: "Kenya", processing: "Washed", archived: true }
@@ -52,9 +53,17 @@ async function mockBags(page: Page, sourcePhoto?: string) {
       const batch = batches.find(({ id }) => id === path.split("/").pop())!;
       Object.assign(batch, request.postDataJSON());
       body = batch;
-    } else if (path === "/api/v1/workflow") body = {
-      profile: { title: "Halo espresso" }, context: { beanBatchId: "bag-origin", targetYield: 0 }
-    };
+    } else if (path === "/api/v1/workflow") {
+      if (method === "PUT") {
+        const patch = request.postDataJSON();
+        const context = { ...workflow.context, ...patch.context };
+        for (const key of ["beanBatchId", "coffeeName", "coffeeRoaster"]) {
+          if (context[key] === null) delete context[key];
+        }
+        workflow = { ...workflow, ...patch, context };
+      }
+      body = workflow;
+    }
     else if (path === "/api/v1/store/workflow-skin/settings") body = { brewHome: { widgets: ["coffee-bag"] }, autoSleepMinutes: 0 };
     else if (path.startsWith("/api/v1/store/workflow-skin/bag-grinds-")) {
       const key = path.split("/").pop()!;
@@ -74,7 +83,7 @@ async function mockBags(page: Page, sourcePhoto?: string) {
     else if (["profiles", "devices", "grinders", "sensors", "steams", "plugins", "devices/scan"].some((part) => path === `/api/v1/${part}`)) body = [];
     await route.fulfill({ json: body });
   });
-  return { beans, batches, grinds, historyOffsets };
+  return { beans, batches, grinds, historyOffsets, get workflow() { return workflow; } };
 }
 
 test("brings the bag editor into view every time Edit is pressed", async ({ page }) => {
@@ -269,12 +278,73 @@ test("copies bag details from a matched photo and keeps the new roast date", asy
   expect(api.batches[0].roastDate).toBe("2026-11-01");
 });
 
+test("scrolls the Brew bag picker by touch and selects a bag with artwork", async ({ page }, testInfo) => {
+  const touch = await page.context().newCDPSession(page);
+  await touch.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  const photo = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 48;
+    const context = canvas.getContext("2d")!;
+    context.fillStyle = "#c58662";
+    context.fillRect(0, 0, 48, 48);
+    context.fillStyle = "#2e2722";
+    context.fillRect(9, 14, 30, 20);
+    return canvas.toDataURL("image/jpeg");
+  });
+  const api = await mockBags(page, photo);
+  api.batches.push(...Array.from({ length: 14 }, (_, index) => ({
+    id: `reserve-${index + 1}`, beanId: "bean-origin",
+    extras: { workflowSkin: { name: `Reserve ${index + 1}`, ...(index % 2 ? { icon: "leaf" } : { photo }) } }
+  })));
+  await page.goto("/");
+  const trigger = page.getByRole("button", { name: "Current bag: Original Halo" });
+  await trigger.click();
+  const picker = page.getByRole("dialog", { name: "Choose a bag" });
+  const list = picker.getByRole("list", { name: "Coffee bags" });
+  const selected = list.getByRole("button", { name: /^Original Halo/ });
+  await expect(selected).toBeFocused();
+  await expect(selected).toHaveAttribute("aria-pressed", "true");
+  await expect(selected.locator("img")).toHaveAttribute("src", photo);
+  await expect(list.getByRole("button", { name: /^Reserve 2\b/ }).locator(".bag-artwork svg.lucide-leaf")).toBeVisible();
+  await picker.screenshot({ path: testInfo.outputPath("brew-bag-picker.png") });
+
+  const last = list.getByRole("button", { name: /^Reserve 14\b/ });
+  await expect(last).not.toBeInViewport();
+  const box = (await list.boundingBox())!;
+  const x = Math.round(box.x + box.width / 2);
+  const y = Math.round(box.y + box.height - 20);
+  for (let swipe = 0; swipe < 4; swipe++) {
+    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    for (let step = 1; step <= 5; step++) {
+      await touch.send("Input.dispatchTouchEvent", {
+        type: "touchMove", touchPoints: [{ x, y: Math.round(y - (box.height - 52) * step / 5) }]
+      });
+    }
+    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  }
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await expect(picker.getByRole("heading", { name: "Choose a bag" })).toBeInViewport();
+  await last.click();
+  await expect(picker).toHaveCount(0);
+  const updated = page.getByRole("button", { name: "Current bag: Reserve 14" });
+  await expect(updated).toBeFocused();
+  expect(api.workflow.context?.beanBatchId).toBe("reserve-14");
+  await updated.click();
+  await page.keyboard.press("Escape");
+  await expect(updated).toBeFocused();
+  await expect(picker).toHaveCount(0);
+  await updated.click();
+  await picker.getByRole("button", { name: "Clear selection" }).click();
+  await expect(page.getByRole("button", { name: "Current bag: No bag selected" })).toBeVisible();
+  expect(api.workflow.context).toEqual({ targetYield: 0 });
+});
+
 test("opens the current bag's brew and grind history from Brew", async ({ page }) => {
   const api = await mockBags(page);
   await page.setViewportSize({ width: 390, height: 640 });
   await page.goto("/");
   const card = page.getByRole("region", { name: "Current bag" });
-  await expect(card.getByLabel("Current bag")).toHaveValue("bag-origin");
+  await expect(card.getByRole("button", { name: "Current bag: Original Halo" })).toBeVisible();
   const history = card.getByRole("button", { name: "Bag history", exact: true });
   await expect(history).toHaveAttribute("aria-expanded", "false");
   expect(api.historyOffsets).toEqual([]);

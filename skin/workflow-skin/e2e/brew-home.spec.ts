@@ -202,7 +202,7 @@ test("keeps the current bag and its guidance beneath the machine on a short tabl
   const station = page.getByRole("region", { name: "Shot station" });
   const bag = page.getByRole("region", { name: "Current bag", exact: true });
   const guidance = bag.getByRole("heading", { name: "Bag guidance", exact: true });
-  await expect(bag.getByLabel("Current bag", { exact: true })).toHaveValue("bag-1");
+  await expect(bag.getByRole("button", { name: "Current bag: Current Halo bag" })).toBeVisible();
   await expect(bag.locator(".bag-artwork svg.lucide-leaf")).toBeInViewport({ ratio: 1 });
   await expect(guidance).toBeInViewport({ ratio: 1 });
   await expect(bag.getByText("Suggested grind 3.4")).toBeInViewport({ ratio: 1 });

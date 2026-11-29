@@ -248,7 +248,12 @@ export class ReaPrimeApi {
   }
 
   updateWorkflow(patch: Omit<Partial<Workflow>, "context"> & {
-    context?: Omit<WorkflowContext, "targetDoseWeight"> & { targetDoseWeight?: number | null };
+    context?: Omit<WorkflowContext, "targetDoseWeight" | "beanBatchId" | "coffeeName" | "coffeeRoaster"> & {
+      targetDoseWeight?: number | null;
+      beanBatchId?: string | null;
+      coffeeName?: string | null;
+      coffeeRoaster?: string | null;
+    };
   }) {
     return this.request<Workflow>("/api/v1/workflow", {
       method: "PUT",

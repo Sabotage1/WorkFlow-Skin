@@ -264,6 +264,15 @@ button {
   gap: 8px;
 }
 
+.top-status-actions .wife-mode-shortcut {
+  display: block;
+  min-height: 44px;
+  max-width: min(180px, 25vw);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .menu-brand {
   min-height: 44px;
   display: grid;
@@ -2858,7 +2867,7 @@ textarea {
   }
 
   .top-status-bar {
-    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-columns: minmax(0, 1fr) minmax(0, auto) auto;
     padding: 8px;
   }
 
@@ -3662,10 +3671,71 @@ textarea {
 .brew-home-bag { display: grid; gap: 8px; }
 .brew-current-bag-label { font-weight: 700; }
 .brew-current-bag-selection { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.brew-current-bag-selection button { min-height: 44px; flex-shrink: 0; }
-.brew-current-bag-selection select { flex: 1; width: 100%; min-width: 0; min-height: 44px; text-overflow: ellipsis; }
-.brew-current-bag-selection .bag-artwork { width: 44px; height: 44px; flex-basis: 44px; }
-.brew-current-bag-selection .bag-artwork img { object-fit: contain; }
+.brew-current-bag-selection > .ghost-button { min-height: 44px; flex-shrink: 0; }
+.brew-bag-trigger, .brew-bag-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid var(--skin-border);
+  border-radius: 12px;
+  background: var(--skin-surface);
+  color: var(--skin-text);
+  text-align: start;
+  cursor: pointer;
+}
+.brew-bag-trigger { flex: 1 1 0; }
+.brew-bag-trigger[aria-disabled="true"] { cursor: default; }
+.brew-bag-trigger > strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brew-bag-trigger > svg, .brew-bag-option > svg { flex: none; color: var(--skin-accent); }
+.brew-bag-trigger .bag-artwork { width: 36px; height: 36px; flex-basis: 36px; border-radius: 8px; }
+.brew-bag-trigger .bag-artwork img, .brew-bag-option .bag-artwork img { object-fit: contain; }
+.brew-bag-trigger:focus-visible, .brew-bag-option:focus-visible { outline: 2px solid var(--skin-accent); outline-offset: -2px; }
+.brew-bag-dialog {
+  width: calc(100% - 24px);
+  max-width: 460px;
+  max-height: calc(100vh - 24px);
+  max-height: min(560px, calc(100dvh - 24px));
+  padding: 0;
+  border: 1px solid var(--skin-border);
+  border-radius: 16px;
+  background: var(--skin-panel);
+  color: var(--skin-text);
+  box-shadow: 0 18px 56px #0007;
+  overflow: hidden;
+}
+.brew-bag-dialog[open] { display: flex; }
+.brew-bag-dialog::backdrop { background: rgba(10, 15, 21, 0.68); }
+.brew-bag-dialog-content { display: flex; flex-direction: column; min-width: 0; width: 100%; }
+.brew-bag-dialog header, .brew-bag-dialog footer { flex: none; padding: 8px 14px; }
+.brew-bag-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.brew-bag-dialog footer { border-top: 1px solid var(--skin-border); }
+.brew-bag-dialog footer button, .brew-bag-close { min-height: 44px; }
+.brew-bag-close { width: 44px; justify-content: center; padding: 0; }
+.brew-bag-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+  list-style: none;
+  margin: 0;
+  padding: 0 14px 10px;
+}
+.brew-bag-list > li { min-width: 0; flex: none; }
+.brew-bag-option { width: 100%; min-height: 60px; touch-action: pan-y; }
+.brew-bag-option[aria-pressed="true"] { border-color: var(--skin-accent); background: color-mix(in srgb, var(--skin-accent) 12%, var(--skin-surface)); }
+.brew-bag-option:active { border-color: var(--skin-accent); }
+.brew-bag-option-text { display: grid; flex: 1; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.brew-bag-option-text small { color: var(--skin-muted); }
+.brew-bag-empty { padding: 8px 0 12px; }
 .brew-recipe-editor summary {
   display: flex;
   align-items: center;

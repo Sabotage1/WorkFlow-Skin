@@ -1519,7 +1519,7 @@ describe("App shell", () => {
   it("applies the Wife Mode profile, coffee recipe, and display defaults on boot", async () => {
     const fetchState = mockReaFetch({
       ...initialSettings,
-      wifeMode: { enabled: true, profileId: "p2", bagId: "batch-1", grinderId: "g1", grindSetting: "4.2",
+      wifeMode: { enabled: true, buttonLabel: "Milk Bar", profileId: "p2", bagId: "batch-1", grinderId: "g1", grindSetting: "4.2",
         dose: 19, yield: 0, awakeBrightness: 68, openingScreen: "steam" }
     }, {
       workflow: { profile: profiles[0].profile, context: { baristaName: "Home", targetDoseWeight: 18, targetYield: 36 } },
@@ -1536,6 +1536,16 @@ describe("App shell", () => {
     }));
     expect(await screen.findByRole("heading", { name: "Steam", level: 1 })).toBeInTheDocument();
     expect(fetchState.displayState.brightness).toBe(68);
+
+    await userEvent.click(screen.getByRole("button", { name: "Brew" }));
+    fetchState.setWorkflow({ profile: profiles[0].profile, context: { baristaName: "Home", targetDoseWeight: 18, targetYield: 36 } });
+    await userEvent.click(within(screen.getByLabelText("Machine status bar")).getByRole("button", { name: "Milk Bar" }));
+    await screen.findByText("Wife Mode applied.");
+    expect(fetchState.workflow).toMatchObject({
+      profile: { title: "Classic" },
+      context: { beanBatchId: "batch-1", grinderId: "g1", grinderSetting: "4.2", targetDoseWeight: 19, targetYield: 0 }
+    });
+    expect(await screen.findByRole("heading", { name: "Steam", level: 1 })).toBeInTheDocument();
 
     openMore();
     await userEvent.click(await screen.findByRole("button", { name: "Settings" }));
@@ -1560,10 +1570,11 @@ describe("App shell", () => {
     await userEvent.click(screen.getByRole("tab", { name: "Wife Mode" }));
     await userEvent.click(screen.getByRole("checkbox", { name: "Enable Wife Mode" }));
     await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Startup bag" }), "batch-1");
+    fireEvent.change(screen.getByRole("textbox", { name: "Brew button label" }), { target: { value: "Morning coffee" } });
     fireEvent.change(screen.getByRole("spinbutton", { name: "Yield (g)" }), { target: { value: "42" } });
     fireEvent.change(screen.getByRole("spinbutton", { name: "Awake brightness (%)" }), { target: { value: "72" } });
     await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
-    await waitFor(() => expect(fetchState.savedSettings.wifeMode).toEqual({ enabled: true, bagId: "batch-1", yield: 42, awakeBrightness: 72 }));
+    await waitFor(() => expect(fetchState.savedSettings.wifeMode).toEqual({ enabled: true, buttonLabel: "Morning coffee", bagId: "batch-1", yield: 42, awakeBrightness: 72 }));
     expect(fetchState.workflowUpdateCount).toBe(0);
 
     await userEvent.click(screen.getByRole("button", { name: "Sleep machine" }));
@@ -1573,7 +1584,8 @@ describe("App shell", () => {
       profile: { title: "Blooming" },
       context: { beanBatchId: "batch-1", targetDoseWeight: 18, targetYield: 42 }
     }));
-    expect(await screen.findByRole("combobox", { name: "Current bag" })).toHaveValue("batch-1");
+    expect(await screen.findByRole("button", { name: "Current bag: Pilot Halo" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Morning coffee" })).toBeInTheDocument();
     expect(fetchState.displayState.brightness).toBe(72);
 
     openMore();

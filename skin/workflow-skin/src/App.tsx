@@ -98,6 +98,7 @@ import { useSoftwareUpdates } from "./state/useSoftwareUpdates";
 import { SteamPage } from "./pages/SteamPage";
 import { WorkflowsPage } from "./pages/WorkflowsPage";
 import {
+  DEFAULT_WIFE_MODE_LABEL,
   MAIN_MENU_ITEM_LABELS,
   SKIN_NAMESPACE,
   activeSkinTheme,
@@ -762,13 +763,14 @@ export function App() {
   const [drinkWorkflowRun, setDrinkWorkflowRun] = useState<DrinkWorkflowRunState>(IDLE_DRINK_WORKFLOW_RUN);
   const [selectedPresetWorkflowId, setSelectedPresetWorkflowId] = useState<string | undefined>();
   const [presetEditorMode, setPresetEditorMode] = useState<"profile" | "workflow">("profile");
-  const startupProfileApplyRef = useRef<{ profileId: string | null; attempts: number; pending: boolean; complete: boolean; retryAt?: number }>({
+  const startupProfileApplyRef = useRef<{ profileId: string | null; attempts: number; pending: boolean; complete: boolean; retryAt?: number; manualWifeMode?: boolean }>({
     profileId: null,
     attempts: 0,
     pending: false,
     complete: false
   });
   const startupWorkflowWriteRef = useRef<Promise<Workflow> | null>(null);
+  const bagWorkflowWriteRef = useRef<Promise<Workflow> | null>(null);
   const manualProfileSelectionRef = useRef<{ version: number; profileId: string | null }>({ version: 0, profileId: null });
   const startupConnectRef = useRef(false);
   const startupMountedRef = useRef(true);
@@ -1367,24 +1369,32 @@ export function App() {
     }
   };
 
-  const resetStartupProfileApply = useCallback((newWakeCycle = false, mode = startupPreferencesRef.current.wifeMode) => {
+  const resetStartupProfileApply = useCallback((restart = false, mode = startupPreferencesRef.current.wifeMode, manualWifeMode = false) => {
     const profileId = mode?.profileId ?? startupPreferencesRef.current.usualProfileId ?? null;
-    if (!profileId && !hasWifeModeRecipe(mode) && !startupPreferencesRef.current.wifeModeDisabled) {
+    if (!manualWifeMode && !profileId && !hasWifeModeRecipe(mode) && !startupPreferencesRef.current.wifeModeDisabled) {
       setStartupProfileHoldId(null);
       return;
     }
-    if (newWakeCycle) {
-      // A choice made before sleep belongs to the previous awake session.
-      // Choices made after this boundary still cancel startup restoration.
+    if (restart) {
+      // A wake or an explicit Wife Mode request supersedes the previous choice.
       manualProfileSelectionRef.current = { version: manualProfileSelectionRef.current.version + 1, profileId: null };
       setSelectedPresetWorkflowId(undefined);
     }
-    // Only a new wake may replace an in-flight attempt or erase its backoff.
-    if (!newWakeCycle && startupProfileApplyRef.current.profileId === profileId && !startupProfileApplyRef.current.complete) return;
-    startupProfileApplyRef.current = { profileId, attempts: 0, pending: false, complete: false };
+    if (!restart && startupProfileApplyRef.current.profileId === profileId && !startupProfileApplyRef.current.complete) return;
+    startupProfileApplyRef.current = { profileId, attempts: 0, pending: false, complete: false, manualWifeMode };
     setStartupProfileHoldId(profileId);
     setStartupApplyTick((tick) => tick + 1);
   }, []);
+
+  const wifeModeApplyBlocked = !machineConnected || startupProfilePausedRef.current || brewingCoffee ||
+    drinkWorkflowBusy || softwareUpdates.firmwareBusy;
+  const applyingWifeMode = Boolean(startupProfileApplyRef.current.manualWifeMode && !startupProfileApplyRef.current.complete);
+  const applySavedWifeMode = () => {
+    if (!savedWifeMode || wifeModeApplyBlocked || (startupProfileApplyRef.current.manualWifeMode && !startupProfileApplyRef.current.complete)) return;
+    setStatus(null);
+    setSessionWifeMode(savedWifeMode);
+    resetStartupProfileApply(true, savedWifeMode, true);
+  };
 
   const settleWifeModeWorkflow = async (): Promise<Workflow | undefined> => {
     if (!wifeMode && !wifeModeDisabled) return;
@@ -1636,7 +1646,7 @@ export function App() {
   }, [api, connectConfiguredStartupDevices, data.devices, data.machineState, data.refreshConnectivity, data.sensors, data.settings.r2SensorId, liveTelemetry.reconnect, liveTelemetry.scaleVerificationActive, nativePreferredScaleId]);
 
   useEffect(() => {
-    if (!data.loaded || (!startupProfileId && !hasWifeModeRecipe(wifeMode) && !wifeModeDisabled)) {
+    if (!data.loaded || (!startupProfileApplyRef.current.manualWifeMode && !startupProfileId && !hasWifeModeRecipe(wifeMode) && !wifeModeDisabled)) {
       startupProfileApplyRef.current = { profileId: null, attempts: 0, pending: false, complete: false };
       setStartupProfileHoldId(null);
       return;
@@ -1658,7 +1668,7 @@ export function App() {
     }
 
     const configuredProfile = data.profiles.find((profile) => profile.id === startupProfileId);
-    if (!configuredProfile && !hasWifeModeRecipe(wifeMode) && !wifeModeDisabled) return;
+    if (!configuredProfile && !hasWifeModeRecipe(wifeMode) && !wifeModeDisabled && !attempt.manualWifeMode) return;
     const selectionVersion = manualProfileSelectionRef.current.version;
     const generation = sleepGenerationRef.current;
     const isCurrent = () => startupMountedRef.current && startupProfileApplyRef.current === attempt &&
@@ -1670,6 +1680,7 @@ export function App() {
 
     void (async () => {
       if (wifeMode || wifeModeDisabled) await startupWorkflowWriteRef.current?.catch(() => undefined);
+      if (attempt.manualWifeMode) await bagWorkflowWriteRef.current?.catch(() => undefined);
       if (!isCurrent()) return;
       // A resumed WebView can retain a selected preset while the gateway and
       // machine are still reconnecting. Confirm both through fresh reads.
@@ -1764,8 +1775,13 @@ export function App() {
         throw new ReaPrimeApiError("Decaid has not confirmed the startup settings yet", 503);
       }
       data.setWorkflow(confirmed);
+      if (attempt.manualWifeMode && wifeMode) {
+        if (wifeMode.awakeBrightness !== undefined) await api.setDisplayBrightness(wifeMode.awakeBrightness);
+        if (!isCurrent()) return;
+        if (wifeMode.openingScreen === "steam") setPage((current) => current === "brew" ? "steam" : current);
+        setStatus({ type: "success", message: "Wife Mode applied." });
+      } else clearStartupError();
       attempt.complete = true;
-      clearStartupError();
       setStartupProfileHoldId((current) => current === startupProfileId ? null : current);
     })().catch((error) => {
       if (!isCurrent()) return;
@@ -3769,6 +3785,11 @@ export function App() {
         machineSummary={topMachineSummary}
         onStatusPress={toggleStatusPopover}
       >
+        {page === "brew" && savedWifeMode && <button type="button" className="ghost-button compact-button wife-mode-shortcut"
+          title={savedWifeMode.buttonLabel ?? DEFAULT_WIFE_MODE_LABEL} disabled={wifeModeApplyBlocked || applyingWifeMode}
+          aria-busy={applyingWifeMode} onClick={applySavedWifeMode}>
+          {savedWifeMode.buttonLabel ?? DEFAULT_WIFE_MODE_LABEL}
+        </button>}
         {browsingWhileAsleep ? (
           <button
             type="button"
@@ -3929,16 +3950,26 @@ export function App() {
             }}
             onSelectBag={async (bagId) => {
               const bag = data.bags.find((item) => item.id === bagId);
-              const workflow = ((wifeMode || wifeModeDisabled) ? await settleWifeModeWorkflow() : undefined) ?? data.workflow;
-              await api.updateWorkflow({
-                context: {
-                  ...workflow.context,
-                  beanBatchId: bagId || undefined,
-                  coffeeName: bag?.bean,
-                  coffeeRoaster: bag?.roaster
-                }
-              });
-              await data.refresh();
+              const pending = (async () => {
+                const workflow = ((wifeMode || wifeModeDisabled) ? await settleWifeModeWorkflow() : undefined) ?? data.workflow;
+                return api.updateWorkflow({
+                  context: {
+                    ...workflow.context,
+                    beanBatchId: bagId || null,
+                    coffeeName: bag?.bean ?? null,
+                    coffeeRoaster: bag?.roaster ?? null
+                  }
+                });
+              })();
+              bagWorkflowWriteRef.current = pending;
+              try {
+                data.setWorkflow(await pending);
+                await data.refresh();
+              } catch (error) {
+                setStatus({ type: "error", message: `Could not change bag: ${errorMessage(error)}` });
+              } finally {
+                if (bagWorkflowWriteRef.current === pending) bagWorkflowWriteRef.current = null;
+              }
             }}
           />
         )}

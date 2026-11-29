@@ -104,6 +104,7 @@ test("runs wake recovery after an external wake while keeping the page being bro
   gateway.setMode("sleeping");
   await page.getByRole("button", { name: "Open app without waking machine" }).click();
   await expect(page.getByRole("button", { name: "Wake machine", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Wifey", exact: true })).toBeDisabled();
   await page.getByRole("button", { name: "Steam", exact: true }).click();
   const steam = page.getByRole("heading", { name: "Steam", level: 1 });
   await expect(steam).toBeVisible();
@@ -112,5 +113,7 @@ test("runs wake recovery after an external wake while keeping the page being bro
   await expect.poll(() => gateway.recipe).toMatchObject({ targetDoseWeight: 19, targetYield: 42 });
   await expect(steam).toBeVisible();
   await expect(page.getByRole("button", { name: "Sleep machine" })).toBeEnabled();
+  await page.getByRole("button", { name: "Brew", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Wifey", exact: true })).toBeEnabled();
   expect(gateway.wakeRequests).toBe(0);
 });
