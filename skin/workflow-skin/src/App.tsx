@@ -3424,9 +3424,13 @@ export function App() {
         const state = await api.getMachineState(3000).catch(() => null);
         if (!isCurrent()) return;
         const sleeping = Boolean(state && state.connected !== false && isSleepingMachine(state));
-        if (!sleeping) {
-          browsingWhileAsleepRef.current = false;
-          setBrowsingWhileAsleep(false);
+        // A failed or disconnected read does not prove the machine woke.
+        if (!sleeping && state && state.connected !== false && state.state?.state &&
+            (browsingWhileAsleepRef.current || (screenSleeping && sleepConfirmedRef.current))) {
+          void wakeScreen(state).catch((error) => {
+            skinLog("external_wake_recovery_failed", { error: errorMessage(error) });
+          });
+          return;
         }
         if (!screenSleeping) {
           if (sleeping && state && !browsingWhileAsleepRef.current) void sleepMachine(state).catch((error) => {
@@ -3435,12 +3439,6 @@ export function App() {
           return;
         }
         if (sleeping) sleepConfirmedRef.current = true;
-        if (sleepConfirmedRef.current && state && state.connected !== false && state.state?.state && !sleeping) {
-          void wakeScreen(state).catch((error) => {
-            skinLog("external_wake_recovery_failed", { error: errorMessage(error) });
-          });
-          return;
-        }
         if (state) setFastMachineState(state);
         setSleepStatus(sleeping ? "confirmed" : "failed");
       } finally {
