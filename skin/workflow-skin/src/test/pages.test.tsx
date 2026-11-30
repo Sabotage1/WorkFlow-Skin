@@ -1590,7 +1590,8 @@ describe("CommunityPage", () => {
   }
 
   async function fillValidUploadDraft() {
-    await userEvent.selectOptions(screen.getByLabelText("Saved bag"), "bag-1");
+    await userEvent.click(screen.getByRole("button", { name: "Saved bag: Select saved bag" }));
+    await userEvent.click(within(screen.getByRole("dialog", { name: "Choose a bag" })).getByRole("button", { name: /^Halo/ }));
     await userEvent.selectOptions(screen.getByLabelText("Profile"), "p1");
     await userEvent.selectOptions(screen.getByLabelText("Grinder"), "g1");
     await userEvent.type(screen.getByLabelText("Grind setting"), "4.2");
@@ -1914,7 +1915,7 @@ describe("CommunityPage", () => {
       await userEvent.click(screen.getByRole("button", { name: "Upload recommendation" }));
       const alert = await screen.findByRole("alert");
       expect(alert).toHaveTextContent("Select a saved bag, profile, grinder, public display name, grind setting, weights, seconds, and notes.");
-      expect(alert.compareDocumentPosition(screen.getByLabelText("Saved bag")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(alert.compareDocumentPosition(screen.getByRole("button", { name: /^Saved bag:/ })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(scrollIntoView).toHaveBeenCalledWith({ block: "center", behavior: "smooth" });
 
       scrollIntoView.mockClear();
@@ -1924,7 +1925,7 @@ describe("CommunityPage", () => {
       await waitFor(() => expect(onUpload).toHaveBeenCalled());
       const status = screen.getByRole("status");
       expect(status).toHaveTextContent("Recommendation uploaded.");
-      expect(status.compareDocumentPosition(screen.getByLabelText("Saved bag")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(status.compareDocumentPosition(screen.getByRole("button", { name: /^Saved bag:/ })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(scrollIntoView).toHaveBeenCalledWith({ block: "center", behavior: "smooth" });
     } finally {
       if (originalScrollIntoView) {
@@ -1988,7 +1989,7 @@ describe("CommunityPage", () => {
       })
     );
     expect(screen.getByRole("status")).toHaveTextContent("Recommendation uploaded.");
-    expect(screen.getByLabelText("Saved bag")).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Saved bag: Select saved bag" })).toBeInTheDocument();
     expect(screen.getByLabelText("Grind setting")).toHaveValue("");
     expect(screen.getByLabelText("Notes")).toHaveValue("");
   });
@@ -2015,7 +2016,7 @@ describe("CommunityPage", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Community upload failed");
     expect(screen.queryByText("Recommendation uploaded.")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Saved bag")).toHaveValue("bag-1");
+    expect(screen.getByRole("button", { name: "Saved bag: Halo" })).toBeInTheDocument();
     expect(screen.getByLabelText("Grind setting")).toHaveValue("4.2");
     expect(screen.getByLabelText("Notes")).toHaveValue("Gentle declining pressure");
   });

@@ -9,7 +9,8 @@ import type {
   SensorListItem,
   UpdateDe1MachineSettings
 } from "../api/types";
-import { BAG_FIELDS, BAG_FIELD_LABELS, BAG_SORT_OPTIONS, DEFAULT_REQUIRED_BAG_FIELDS, bagTitle, normalizeBagSort, type Bag } from "../lib/bags";
+import { BAG_FIELDS, BAG_FIELD_LABELS, BAG_SORT_OPTIONS, DEFAULT_REQUIRED_BAG_FIELDS, normalizeBagSort, type Bag } from "../lib/bags";
+import { BagPicker } from "../components/BagPicker";
 import {
   DEFAULT_COMMUNITY_API_BASE_URL,
   DEFAULT_NOTIFICATION_COLOR,
@@ -834,14 +835,11 @@ export function SettingsPage({
                 {profiles.map(({ id, profile }) => <option value={id} key={id}>{profile.title || id}</option>)}
               </select>
             </label>
-            <label className="settings-field">Startup bag
-              <select value={wifeMode.bagId ?? ""} onChange={(event) => updateWifeMode({ bagId: event.target.value || undefined })}>
-                <option value="">Keep current bag</option>
-                {wifeMode.bagId && !bags.some(({ id }) => id === wifeMode.bagId) &&
-                  <option value={wifeMode.bagId}>Saved bag is unavailable</option>}
-                {bags.map((bag) => <option value={bag.id} key={bag.id}>{bagTitle(bag)}</option>)}
-              </select>
-            </label>
+            <div className="settings-field">
+              <span>Startup bag</span>
+              <BagPicker label="Startup bag" emptyLabel="Keep current bag" bags={bags} value={wifeMode.bagId ?? ""}
+                onSelect={(id) => updateWifeMode({ bagId: id || undefined })} />
+            </div>
             <label className="settings-field">Startup grinder
               <select value={wifeMode.grinderId ?? ""} onChange={(event) => updateWifeMode({ grinderId: event.target.value || undefined })}>
                 <option value="">Keep current grinder</option>

@@ -2,7 +2,7 @@ import { ChevronDown, LayoutGrid, Move, Play, Plus, Workflow as WorkflowIcon } f
 import { useEffect, useId, useMemo, useRef, useState, type ComponentProps } from "react";
 import type { ProfileRecord, ShotRecord, Workflow } from "../api/types";
 import { BrewStation } from "../components/BrewStation";
-import { BrewBagPicker } from "../components/BrewBagPicker";
+import { BagPicker } from "../components/BagPicker";
 import { BagHistory } from "../components/BagHistory";
 import { BrewWidgetPicker } from "../components/BrewWidgetPicker";
 import { BrewHomeWidget } from "../components/BrewHomeWidget";
@@ -114,7 +114,6 @@ export function BrewPage({
   onApplyProfile,
   onSelectDrinkWorkflow = () => undefined,
   onActivateDrinkWorkflow = () => undefined,
-  onOpenCombos,
   onSelectCombo,
   onEditSlot,
   onUpdateRecipe,
@@ -139,7 +138,6 @@ export function BrewPage({
   onApplyProfile: (profile: ProfileRecord) => void;
   onSelectDrinkWorkflow?: (workflow: DrinkWorkflow) => void;
   onActivateDrinkWorkflow?: (workflow: DrinkWorkflow) => void;
-  onOpenCombos?: () => void;
   onSelectCombo?: (combo: Combo) => void;
   onEditSlot: (index: number) => void;
   onUpdateRecipe?: (recipe: { dose?: number; yield?: number }) => Promise<void> | void;
@@ -311,11 +309,8 @@ export function BrewPage({
     <section className="brew-home-presets" aria-label="Presets">
       <div className="brew-home-section-heading">
         <h2>Presets</h2>
-        <div className="brew-home-actions">
-          {onOpenCombos && <button type="button" className="ghost-button compact-button" onClick={onOpenCombos}>Combos</button>}
-          <button type="button" className="ghost-button compact-button" aria-expanded={editingPresets}
-            onClick={() => setEditingPresets((open) => !open)}>{editingPresets ? "Done editing" : "Edit presets"}</button>
-        </div>
+        <button type="button" className="ghost-button compact-button" aria-expanded={editingPresets}
+          onClick={() => setEditingPresets((open) => !open)}>{editingPresets ? "Done editing" : "Edit presets"}</button>
       </div>
       <ProfilePresetGrid slots={slots} profiles={profiles} drinkWorkflows={drinkWorkflows} combos={settings.combos}
         selectedProfileId={selectedProfileId} selectedDrinkWorkflowId={selectedDrinkWorkflowId}
@@ -371,7 +366,7 @@ export function BrewPage({
   const bagCard = <section className="brew-home-bag" aria-label="Current bag">
     <span className="brew-current-bag-label">Current bag</span>
     <div className="brew-current-bag-selection">
-      <BrewBagPicker bags={bags} selectedBag={selectedBag} onSelect={onSelectBag} />
+      <BagPicker bags={bags} value={selectedBag?.id ?? ""} label="Current bag" onSelect={onSelectBag} />
       {bagHistory && <button type="button" className="ghost-button compact-button" aria-label="Bag history"
         disabled={!selectedBag} aria-expanded={historyOpen} aria-controls={historyOpen ? bagHistoryId : undefined}
         onClick={() => setShowBagHistory((open) => !open)}>

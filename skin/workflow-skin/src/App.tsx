@@ -5,6 +5,7 @@ import {
   Flame,
   Gauge,
   History,
+  Layers,
   Maximize2,
   Minimize2,
   Moon,
@@ -47,7 +48,7 @@ import { profilePayloadForCommunityInstall } from "./community/profileInstall";
 import type { CommunityRecommendation, DownloadedCommunityProfile, UploadedCommunityProfile } from "./community/types";
 import { bagBatchExtras, buildBag, type Bag, type GrindEntry } from "./lib/bags";
 import { comboEntryDetails, type Combo, type ComboEntry } from "./lib/combos";
-import { ComboChoiceDialog, ComboLibraryDialog } from "./components/ComboDialog";
+import { ComboChoiceDialog } from "./components/ComboDialog";
 import type { MachineModel } from "./lib/brewHome";
 import { buildConnectivityStatuses } from "./lib/connectivity";
 import type { ConnectivityStatus } from "./lib/connectivity";
@@ -83,6 +84,7 @@ import { resolveDisplayedProfileId, selectedProfileIdFromWorkflow } from "./lib/
 import { wifeModeRecipeSnapshot, withWifeModeRecipeSnapshot, workflowForSelectedProfile, workflowNeedsScale } from "./lib/profileWorkflow";
 import { BagsPage } from "./pages/BagsPage";
 import { BrewPage } from "./pages/BrewPage";
+import { CombosPage } from "./pages/CombosPage";
 import { CommunityPage, type UploadDraft } from "./pages/CommunityPage";
 import { GrindersPage } from "./pages/GrindersPage";
 import { HistoryPage } from "./pages/HistoryPage";
@@ -201,6 +203,7 @@ const navById: Record<MainMenuItemId, { label: string; icon: React.ComponentType
   steam: { label: MAIN_MENU_ITEM_LABELS.steam, icon: Flame },
   bags: { label: MAIN_MENU_ITEM_LABELS.bags, icon: PackageOpen },
   profiles: { label: MAIN_MENU_ITEM_LABELS.profiles, icon: SlidersHorizontal },
+  combos: { label: MAIN_MENU_ITEM_LABELS.combos, icon: Layers },
   grinders: { label: MAIN_MENU_ITEM_LABELS.grinders, icon: Gauge },
   community: { label: MAIN_MENU_ITEM_LABELS.community, icon: Users },
   history: { label: MAIN_MENU_ITEM_LABELS.history, icon: History },
@@ -783,7 +786,6 @@ export function App() {
   const [drinkWorkflowRun, setDrinkWorkflowRun] = useState<DrinkWorkflowRunState>(IDLE_DRINK_WORKFLOW_RUN);
   const [selectedPresetWorkflowId, setSelectedPresetWorkflowId] = useState<string | undefined>();
   const [presetEditorMode, setPresetEditorMode] = useState<"profile" | "workflow" | "combo">("profile");
-  const [comboLibrary, setComboLibrary] = useState<"list" | "new" | null>(null);
   const [choosingComboId, setChoosingComboId] = useState<string>();
   const [selectedComboId, setSelectedComboId] = useState<string>();
   const [comboError, setComboError] = useState("");
@@ -2807,16 +2809,21 @@ export function App() {
       ...data.settings,
       combos: combos.some(({ id }) => id === combo.id) ? combos.map((item) => item.id === combo.id ? combo : item) : [...combos, combo]
     });
-    if (editingSlotIndex !== null) setComboLibrary(null);
   };
 
   const deleteCombo = async (id: string) => {
-    await data.persistSettings({
-      ...data.settings,
-      combos: data.settings.combos.filter((item) => item.id !== id),
-      presetSlots: data.settings.presetSlots.map((slot) => slot.comboId === id ? { label: slot.label } : slot)
-    });
-    setSelectedComboId((current) => current === id ? undefined : current);
+    try {
+      await data.persistSettings({
+        ...data.settings,
+        combos: data.settings.combos.filter((item) => item.id !== id),
+        presetSlots: data.settings.presetSlots.map((slot) => slot.comboId === id ? { label: slot.label } : slot)
+      });
+      setSelectedComboId((current) => current === id ? undefined : current);
+      return true;
+    } catch (error) {
+      setStatus({ type: "error", message: `Could not delete Combo: ${errorMessage(error)}` });
+      return false;
+    }
   };
 
   const assignPresetCombo = async (combo: Combo) => {
@@ -4077,7 +4084,6 @@ export function App() {
             selectedComboId={activeComboId}
             applyingCombo={applyingCombo}
             drinkWorkflowBusy={drinkWorkflowBusy}
-            onOpenCombos={() => setComboLibrary("list")}
             onSelectCombo={chooseCombo}
             onApplyProfile={selectBrewProfile}
             onSelectDrinkWorkflow={(workflow) => {
@@ -4151,6 +4157,8 @@ export function App() {
             onCancel={cancelDrinkWorkflow}
           />
         )}
+        {page === "combos" && data.loaded && <CombosPage combos={data.settings.combos} bags={data.bags}
+          profiles={data.profiles} onSave={saveCombo} onDelete={deleteCombo} />}
         {showLivePage && <LivePage
           workflow={data.workflow}
           activeProfile={activeProfile}
@@ -4306,7 +4314,7 @@ export function App() {
             onUpdateSettings={(next) => void saveAppSettings(next)}
           />
         )}
-        {editingSlot && !comboLibrary && (
+        {editingSlot && (
           <div className="preset-editor" role="dialog" aria-modal="true" aria-labelledby="preset-editor-title">
             {notifications}
             <div className="preset-editor-panel">
@@ -4402,14 +4410,12 @@ export function App() {
                         `${combo.entries.length} ${combo.entries.length === 1 ? "pairing" : "pairings"}`}</span>
                     </button>
                   ))}
-                  <button type="button" className="ghost-button compact-button" onClick={() => setComboLibrary("new")}>New Combo</button>
+                  {!data.settings.combos.length && <p className="muted">Create a Combo from the main menu first.</p>}
                 </div>
               )}
             </div>
           </div>
         )}
-        {comboLibrary && <ComboLibraryDialog combos={data.settings.combos} bags={data.bags} profiles={data.profiles}
-          startNew={comboLibrary === "new"} onSave={saveCombo} onDelete={deleteCombo} onClose={() => setComboLibrary(null)} />}
         {choosingCombo && <ComboChoiceDialog combo={choosingCombo} bags={data.bags} profiles={data.profiles}
           busy={applyingCombo} error={comboError} onChoose={(entry) => void applyCombo(choosingCombo, entry)}
           onClose={() => setChoosingComboId(undefined)} />}

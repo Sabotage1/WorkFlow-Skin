@@ -119,7 +119,7 @@ test("keeps Brew compact and remembers widgets and the DE1 appearance", async ({
   await expect(station).toHaveAttribute("data-finish", "black");
   await expect(station).toHaveAttribute("data-chassis", "black");
   const nav = page.getByRole("navigation", { name: "Workflow navigation" });
-  await expect(nav.getByRole("button")).toHaveCount(5);
+  await expect(nav.locator(".nav-button")).toHaveText(["Brew", "Steam", "Shots", "Combos", "More"]);
   await expect(page.getByRole("heading", { name: "Last shot" })).toHaveCount(0);
   await expect(page.getByLabel("Edit recipe")).toContainText("18 g in → 36 g out");
   await page.screenshot({ path: testInfo.outputPath("brew-home.png") });
@@ -510,17 +510,18 @@ test("edits menu placement and order, then restores the layout on reload", async
   await page.getByLabel("Steam placement").selectOption("hidden");
   await page.getByRole("button", { name: "Move Profiles up" }).click();
   await page.getByRole("button", { name: "Move Profiles up" }).click();
+  await page.getByRole("button", { name: "Move Profiles up" }).click();
   await page.getByRole("button", { name: "Move Settings up" }).click();
   await expect(page.getByLabel("Settings placement").getByRole("option", { name: "Hidden" })).toHaveCount(0);
   await page.getByRole("button", { name: "Save settings", exact: true }).click();
   await expect.poll(() => api.menuLayout).toEqual({
-    main: ["profiles", "brew", "review"],
+    main: ["profiles", "brew", "review", "combos"],
     more: ["workflows", "bags", "grinders", "settings", "community"]
   });
 
   await page.reload();
   await expect(nav.getByRole("button", { name: "Profiles" })).toBeVisible();
-  await expect(nav.locator(".nav-button")).toHaveText(["Profiles", "Brew", "Shots", "More"]);
+  await expect(nav.locator(".nav-button")).toHaveText(["Profiles", "Brew", "Shots", "Combos", "More"]);
   await nav.getByRole("button", { name: "More" }).click();
   const more = page.getByRole("region", { name: "More destinations" });
   await expect(more.getByRole("button")).toHaveText(["Work Flows", "Bags", "Grinders", "Settings", "Community"]);

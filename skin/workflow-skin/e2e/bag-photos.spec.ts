@@ -97,10 +97,11 @@ async function mockBags(page: Page, sourcePhoto?: string) {
   return { beans, batches, profiles, grinds, historyOffsets, get workflow() { return workflow; } };
 }
 
-test("saves a Combo with a reused profile, assigns it to Brew, and applies the chosen pairing", async ({ page }) => {
-  const api = await mockBags(page);
+test("assigns multiple bags to one Combo profile, groups them, and applies a Brew preset", async ({ page }, testInfo) => {
+  const photo = await page.evaluate(() => document.createElement("canvas").toDataURL("image/jpeg"));
+  const api = await mockBags(page, photo);
   api.beans.push({ id: "bean-second", name: "Ecuador", roaster: "April" });
-  api.batches.push({ id: "bag-second", beanId: "bean-second", extras: { workflowSkin: { name: "Second bag" } } });
+  api.batches.push({ id: "bag-second", beanId: "bean-second", extras: { workflowSkin: { name: "Second bag", icon: "leaf" } } });
   api.profiles.push({ id: "p-halo", profile: { title: "Halo espresso" } }, { id: "p-gentle", profile: { title: "Gentle" } });
   const writes: Workflow[] = [];
   const machineCommands: string[] = [];
@@ -111,25 +112,46 @@ test("saves a Combo with a reused profile, assigns it to Brew, and applies the c
     if (path.startsWith("/api/v1/machine/state/")) machineCommands.push(path);
   });
   await page.goto("/");
-  await page.getByRole("button", { name: "Combos", exact: true }).click();
+  const nav = page.getByRole("navigation", { name: "Workflow navigation" });
+  const combos = nav.getByRole("button", { name: "Combos", exact: true });
+  const brew = nav.getByRole("button", { name: "Brew", exact: true });
+  const presets = page.getByRole("region", { name: "Presets", exact: true });
+  await expect(presets.getByRole("button", { name: "Edit presets", exact: true })).toBeVisible();
+  await expect(presets.getByRole("button", { name: "Combos", exact: true })).toHaveCount(0);
+  await combos.click();
   await page.getByRole("button", { name: "New Combo", exact: true }).click();
   const editor = page.getByRole("dialog", { name: "New Combo" });
   await editor.getByRole("textbox", { name: "Combo name" }).fill("Morning choices");
   const add = editor.getByRole("button", { name: "Add pairing" });
-  const fillPair = async (index: number, ids: { bagId?: string; profileId?: string }) => {
+  const fillPair = async (index: number, { bags, profileId }: { bags?: string[]; profileId?: string }) => {
     if (index > 1) await add.click();
     const pair = editor.getByRole("group", { name: `Pairing ${index}` });
-    if (ids.bagId) await pair.getByRole("combobox", { name: "Coffee bag" }).selectOption(ids.bagId);
-    if (ids.profileId) await pair.getByRole("combobox", { name: "Profile" }).selectOption(ids.profileId);
+    if (bags?.length) {
+      await pair.getByRole("button", { name: "Coffee bags: Keep current bag" }).click();
+      const bagPicker = editor.getByRole("dialog", { name: "Choose bags" });
+      for (const bag of bags) await bagPicker.getByText(bag, { exact: true }).click();
+      await bagPicker.getByRole("button", { name: `Use ${bags.length} ${bags.length === 1 ? "bag" : "bags"}`, exact: true }).click();
+      const selection = bags.length === 1 ? bags[0] : `${bags.length} bags selected`;
+      await expect(pair.getByRole("button", { name: `Coffee bags: ${selection}` })).toBeFocused();
+    }
+    if (profileId) await pair.getByRole("combobox", { name: "Profile" }).selectOption(profileId);
   };
-  await fillPair(1, { bagId: "bag-origin", profileId: "p-gentle" });
-  await fillPair(2, { bagId: "bag-second", profileId: "p-gentle" });
-  await fillPair(3, { profileId: "p-halo" });
-  await fillPair(4, { bagId: "bag-origin" });
+  await fillPair(1, { bags: ["Original Halo", "Second bag"], profileId: "p-gentle" });
+  await fillPair(2, { profileId: "p-halo" });
+  await fillPair(3, { bags: ["Original Halo"] });
   await editor.getByRole("button", { name: "Save Combo", exact: true }).click();
-  const library = page.getByRole("dialog", { name: "Combos" });
-  await expect(library.getByText("Morning choices", { exact: true })).toBeVisible();
-  await library.getByRole("button", { name: "Close", exact: true }).click();
+  const savedCombo = page.getByRole("region", { name: "Morning choices", exact: true });
+  await expect(savedCombo.getByRole("heading", { name: "Morning choices" })).toBeVisible();
+  await page.getByRole("button", { name: "By profile", exact: true }).click();
+  const gentle = page.getByRole("region", { name: "Gentle", exact: true });
+  await expect(gentle.locator(".bag-list-text strong")).toHaveText(["Second bag", "Original Halo"]);
+  await expect(gentle.locator(".bag-list-row").filter({ hasText: "Original Halo" }).locator("img")).toHaveAttribute("src", photo);
+  await expect(gentle.locator(".bag-list-row").filter({ hasText: "Second bag" }).locator(".bag-artwork svg.lucide-leaf")).toBeVisible();
+  await expect(gentle.getByText("Morning choices", { exact: true })).toHaveCount(2);
+  await expect(page.getByRole("region", { name: "Current profile" }).getByText("Original Halo")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Halo espresso" }).getByText("Keep current bag")).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("combos-by-profile.png") });
+  await brew.click();
 
   await page.getByRole("button", { name: "Edit Light", exact: true }).click();
   await page.getByRole("tab", { name: "Combo", exact: true }).click();
@@ -159,28 +181,42 @@ test("saves a Combo with a reused profile, assigns it to Brew, and applies the c
   await choose("Original Halo Gentle");
   expect(api.workflow).toMatchObject({ profile: { title: "Gentle" }, context: { beanBatchId: "bag-origin" } });
 
-  await page.getByRole("button", { name: "Combos", exact: true }).click();
-  await library.getByRole("button", { name: "Edit Morning choices" }).click();
+  await combos.click();
+  await savedCombo.getByRole("button", { name: "Edit Morning choices" }).click();
   const edit = page.getByRole("dialog", { name: "Edit Combo" });
-  for (const index of [4, 3, 2]) await edit.getByRole("button", { name: `Remove pairing ${index}` }).click();
+  for (const index of [3, 2]) await edit.getByRole("button", { name: `Remove pairing ${index}` }).click();
+  const bulkSelection = edit.getByRole("button", { name: "Coffee bags: 2 bags selected" });
+  const editBagPicker = edit.getByRole("dialog", { name: "Choose bags" });
+  const secondBag = editBagPicker.getByRole("button", { name: /^Second bag/ });
+  await bulkSelection.click();
+  await expect(secondBag).toHaveAttribute("aria-pressed", "true");
+  await secondBag.click();
+  await page.keyboard.press("Escape");
+  await expect(bulkSelection).toBeFocused();
+  await bulkSelection.click();
+  await expect(secondBag).toHaveAttribute("aria-pressed", "true");
+  await secondBag.click();
+  await editBagPicker.getByRole("button", { name: "Use 1 bag", exact: true }).click();
   await edit.getByRole("button", { name: "Save Combo", exact: true }).click();
-  await library.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(edit).toHaveCount(0);
+  await brew.click();
   await preset.click();
   await expect.poll(() => writes.length).toBe(5);
   await expect(page.getByText("Morning choices applied.", { exact: true })).toBeVisible();
   await expect(picker).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Combos", exact: true }).click();
-  await library.getByRole("button", { name: "Delete Morning choices" }).click();
-  await library.getByRole("button", { name: "Delete Combo", exact: true }).click();
-  await expect(library.getByText("Morning choices", { exact: true })).toHaveCount(0);
-  await library.getByRole("button", { name: "Close", exact: true }).click();
+  await combos.click();
+  await savedCombo.getByRole("button", { name: "Delete Morning choices" }).click();
+  await savedCombo.getByRole("button", { name: "Delete Combo", exact: true }).click();
+  await expect(savedCombo).toHaveCount(0);
+  await brew.click();
   await expect(page.getByRole("button", { name: "Edit Light", exact: true })).toBeVisible();
   expect(machineCommands).toEqual([]);
 });
 
-test("defaults bag menus to roaster order and saves one sort preference across menus", async ({ page }) => {
+test("uses photo and icon rows with the saved sort order across bag menus", async ({ page }) => {
   const api = await mockBags(page);
+  const photo = await page.evaluate(() => document.createElement("canvas").toDataURL("image/jpeg"));
   api.beans.push(
     { id: "bean-z", roaster: "zeta", name: "Cerrado" },
     { id: "bean-a", roaster: "  april ", name: "Kivu" },
@@ -189,9 +225,9 @@ test("defaults bag menus to roaster order and saves one sort preference across m
   api.batches.push(
     { id: "bag-z", beanId: "bean-z", roastDate: "2026-11-24T00:00:00.000Z",
       extras: { workflowSkin: { name: "Alpha", photo: "data:image/jpeg;base64,Yg==" } } },
-    { id: "bag-a10", beanId: "bean-a", extras: { workflowSkin: { name: "Reserve 10" } } },
+    { id: "bag-a10", beanId: "bean-a", extras: { workflowSkin: { name: "Reserve 10", icon: "leaf" } } },
     { id: "bag-a2", beanId: "bean-a", roastDate: "2026-09-23",
-      extras: { workflowSkin: { name: "Reserve 2", photo: "data:image/jpeg;base64,Yw==" } } },
+      extras: { workflowSkin: { name: "Reserve 2", photo } } },
     { id: "bag-unknown", beanId: "bean-unknown", extras: { workflowSkin: { name: "A Bag Without a Roaster" } } }
   );
   await page.route("**/api/recommendations", (route) => route.fulfill({ json: { items: [] } }));
@@ -201,29 +237,38 @@ test("defaults bag menus to roaster order and saves one sort preference across m
     await page.getByRole("button", { name, exact: true }).click();
   };
 
-  const expectBagOrder = async (ordered: string[], orderedPhotos: string[]) => {
-    const trigger = page.getByRole("button", { name: "Current bag: Original Halo" });
-    await trigger.click();
-    const picker = page.getByRole("dialog", { name: "Choose a bag" });
-    await expect(picker.locator(".brew-bag-option-text strong")).toHaveText(ordered);
+  const expectPicker = async (label: string, ordered: string[]) => {
+    await page.getByRole("button", { name: new RegExp(`^${label}:`) }).click();
+    const picker = page.getByRole("dialog", { name: label === "Coffee bags" ? "Choose bags" : "Choose a bag", exact: true });
+    await expect(picker.locator(".bag-list-text strong")).toHaveText(ordered);
+    await expect(picker.getByRole("button", { name: /^Reserve 2\b/ }).locator("img")).toHaveAttribute("src", photo);
+    await expect(picker.getByRole("button", { name: /^Reserve 10\b/ }).locator(".bag-artwork svg.lucide-leaf")).toBeVisible();
     await picker.getByRole("button", { name: "Close bag picker" }).click();
-    await expect(trigger).toHaveText("Original Halo");
+    await expect(picker).toHaveCount(0);
+  };
+
+  const expectBagOrder = async (ordered: string[], orderedPhotos: string[]) => {
+    await expectPicker("Current bag", ordered);
+    await page.getByRole("button", { name: "Combos", exact: true }).click();
+    await page.getByRole("button", { name: "New Combo", exact: true }).click();
+    await expectPicker("Coffee bags", ordered);
+    await page.getByRole("dialog", { name: "New Combo" }).getByRole("button", { name: "Close", exact: true }).click();
 
     await openMore("Bags");
     const library = page.getByRole("region", { name: "Bag library" });
-    await expect(library.locator(".bag-identity strong")).toHaveText(ordered);
+    await expect(library.locator(".bag-list-text strong")).toHaveText(ordered);
     await page.getByRole("button", { name: "Add Bag" }).click();
     await page.getByRole("button", { name: "Browse all photos" }).click();
-    await expect(page.getByRole("group", { name: "Saved photos" }).locator(".bag-photo-option-title")).toHaveText(orderedPhotos);
+    await expect(page.getByRole("group", { name: "Saved photos" }).locator(".bag-list-text strong")).toHaveText(orderedPhotos);
 
     await page.getByRole("button", { name: "Shots", exact: true }).click();
-    await expect(page.getByRole("combobox", { name: "Shot bag" }).locator("option")).toHaveText(["No bag selected", ...ordered]);
+    await expectPicker("Shot bag", ordered);
     await openMore("Settings");
     await page.getByRole("tab", { name: "Wife Mode" }).click();
-    await expect(page.getByRole("combobox", { name: "Startup bag" }).locator("option")).toHaveText(["Keep current bag", ...ordered]);
+    await expectPicker("Startup bag", ordered);
     await openMore("Community");
     await page.getByRole("tab", { name: "Recommend Profile" }).click();
-    await expect(page.getByRole("combobox", { name: "Saved bag" }).locator("option")).toHaveText(["Select saved bag", ...ordered]);
+    await expectPicker("Saved bag", ordered);
   };
 
   await expectBagOrder(["Reserve 2", "Reserve 10", "Original Halo", "Alpha", "A Bag Without a Roaster"],
@@ -394,7 +439,7 @@ test("captures a front-camera bag photo, automatically reuses it by match, and k
   const archivedMatch = suggested.getByRole("button", { name: "Use photo and details from Archived Reserve" });
   await expect(archivedMatch).toBeVisible();
   await expect(bagName).toBeFocused();
-  expect((await archivedMatch.locator(".bag-photo-option-title").boundingBox())!.width).toBeGreaterThan(100);
+  expect((await archivedMatch.locator(".bag-list-text").boundingBox())!.width).toBeGreaterThan(100);
   await expect(preview).toHaveCount(0);
   await form.getByLabel("Bag Name", { exact: true }).clear();
   await form.getByLabel("Bean", { exact: true }).fill("Ha");

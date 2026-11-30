@@ -2,6 +2,7 @@ import { Check } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { BAG_ICONS, MAX_BAG_PHOTO_LENGTH, bagTitle, compareBags, type Bag, type BagAppearance, type BagSort, type bagPhotoMatches } from "../lib/bags";
 import { BagArtwork } from "./BagArtwork";
+import { BagListItem } from "./BagListItem";
 
 function bagPhoto(source: CanvasImageSource, width: number, height: number): string {
   if (width < 1 || height < 1) throw new Error("The photo is not ready yet.");
@@ -32,7 +33,7 @@ export function BagPhotoEditor({ value, bagSort, onChange, onUseMatch, importing
   const [error, setError] = useState("");
   const [showAll, setShowAll] = useState(false);
   const matchingPhotos = matches.filter(({ score }) => score > 0);
-  const visiblePhotos = showAll ? [...matches].sort((a, b) => compareBags(a.bag, b.bag, bagSort)) : matchingPhotos;
+  const visiblePhotos = (showAll ? [...matches] : matchingPhotos).sort((a, b) => compareBags(a.bag, b.bag, bagSort));
   const galleryId = useId();
   const galleryTitle = showAll ? "Saved photos" : "Matching photos";
   const camera = useRef<MediaStream | null>(null);
@@ -132,16 +133,15 @@ export function BagPhotoEditor({ value, bagSort, onChange, onUseMatch, importing
         {visiblePhotos.map(({ bag, photo }) => {
           const selected = photo === value.photo;
           const title = bagTitle(bag);
-          return <button type="button" key={bag.id} className="ghost-button bag-photo-option"
+          return <button type="button" key={bag.id} className="bag-list-row"
             aria-label={showAll ? `Use photo from ${title}` : `Use photo and details from ${title}`} aria-pressed={selected}
             onClick={() => {
               closeCamera();
               if (showAll) onChange({ photo });
               else onUseMatch(bag);
             }}>
-            <BagArtwork bag={bag} />
-            <span className="bag-photo-option-title">{title}</span>
-            {selected && <Check className="bag-photo-selected" size={17} aria-hidden="true" />}
+            <BagListItem bag={bag} />
+            {selected && <Check size={19} aria-hidden="true" />}
           </button>;
         })}
       </div>}

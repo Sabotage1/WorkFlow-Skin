@@ -1,7 +1,7 @@
 import { Plus } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BagForm } from "../components/BagForm";
-import { BagArtwork } from "../components/BagArtwork";
+import { BagListItem } from "../components/BagListItem";
 import { BagHistory, type BagShotPage } from "../components/BagHistory";
 import type { ShotRecord } from "../api/types";
 import { BAG_FIELD_LABELS, DEFAULT_BAG_SORT, DEFAULT_REQUIRED_BAG_FIELDS, bagTitle, filterBags, missingBagFields, type Bag, type BagFilters, type BagSort, type GrindEntry, type RequiredBagField } from "../lib/bags";
@@ -197,39 +197,35 @@ export function BagsPage({
           </label>
         </div>
       </section>
-      <section className="panel wide" aria-label="Bag library">
+      <section className="panel wide bag-library" aria-label="Bag library">
         {visibleBags.map((bag) => (
-          <div className="list-row" key={bag.id}>
-            <div className="bag-artwork-row">
-              <BagArtwork bag={bag} />
-              <div className="bag-identity">
-                <strong>{bagTitle(bag)}</strong>
-                <span className="muted">{[bag.country, bag.process, bag.roastLevel].filter(Boolean).join(" · ")}</span>
-              </div>
-            </div>
-            <div className="row-actions">
-              <button type="button" className="ghost-button compact-button" aria-expanded={historyBagId === bag.id}
-                aria-label={`History for ${bagTitle(bag)}`} onClick={() => setHistoryBagId(historyBagId === bag.id ? null : bag.id)}>
-                History
-              </button>
-              <button
-                type="button"
-                className="ghost-button compact-button"
-                onClick={() => {
-                  setDraft(bag);
-                  setEditingBagId(bag.id);
-                  setShowBagForm(true);
-                  setBagFormOpenVersion((version) => version + 1);
-                  setStatus(null);
-                }}
-              >
-                Edit {bagTitle(bag)}
-              </button>
-              {onArchiveBag && (
-                <button type="button" className="ghost-button compact-button" onClick={() => void archiveBag(bag)}>
-                  Archive
+          <div className="bag-library-entry" key={bag.id}>
+            <div className="bag-list-row bag-library-row">
+              <BagListItem bag={bag} detail={[bag.country, bag.process, bag.roastLevel].filter(Boolean).join(" · ")} />
+              <div className="row-actions">
+                <button type="button" className="ghost-button compact-button" aria-expanded={historyBagId === bag.id}
+                  aria-label={`History for ${bagTitle(bag)}`} onClick={() => setHistoryBagId(historyBagId === bag.id ? null : bag.id)}>
+                  History
                 </button>
-              )}
+                <button
+                  type="button"
+                  className="ghost-button compact-button"
+                  onClick={() => {
+                    setDraft(bag);
+                    setEditingBagId(bag.id);
+                    setShowBagForm(true);
+                    setBagFormOpenVersion((version) => version + 1);
+                    setStatus(null);
+                  }}
+                >
+                  Edit {bagTitle(bag)}
+                </button>
+                {onArchiveBag && (
+                  <button type="button" className="ghost-button compact-button" onClick={() => void archiveBag(bag)}>
+                    Archive
+                  </button>
+                )}
+              </div>
             </div>
             {historyBagId === bag.id && <BagHistory key={bag.id} bag={bag} loadBrews={loadBrews} loadGrinds={loadGrinds} addGrind={addGrind} openShot={openShot} />}
           </div>

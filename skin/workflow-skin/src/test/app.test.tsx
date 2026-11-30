@@ -1081,7 +1081,8 @@ describe("App shell", () => {
     openMore();
     await userEvent.click(await screen.findByRole("button", { name: "Community" }));
     await userEvent.click(await screen.findByRole("tab", { name: "Recommend Profile" }));
-    await userEvent.selectOptions(await screen.findByLabelText("Saved bag"), "batch-1");
+    await userEvent.click(await screen.findByRole("button", { name: "Saved bag: Select saved bag" }));
+    await userEvent.click(within(screen.getByRole("dialog", { name: "Choose a bag" })).getByRole("button", { name: /^Halo/ }));
     await userEvent.selectOptions(screen.getByLabelText("Profile"), "p1");
     await userEvent.selectOptions(screen.getByLabelText("Grinder"), "g1");
     await userEvent.type(screen.getByLabelText("Grind setting"), "4.2");
@@ -1173,7 +1174,8 @@ describe("App shell", () => {
     openMore();
     await userEvent.click(await screen.findByRole("button", { name: "Community" }));
     await userEvent.click(await screen.findByRole("tab", { name: "Recommend Profile" }));
-    await userEvent.selectOptions(await screen.findByLabelText("Saved bag"), "batch-1");
+    await userEvent.click(await screen.findByRole("button", { name: "Saved bag: Select saved bag" }));
+    await userEvent.click(within(screen.getByRole("dialog", { name: "Choose a bag" })).getByRole("button", { name: /^Halo/ }));
     await userEvent.selectOptions(screen.getByLabelText("Profile"), "p1");
     await userEvent.selectOptions(screen.getByLabelText("Grinder"), "g1");
     await userEvent.type(screen.getByLabelText("Grind setting"), "4.2");
@@ -1300,7 +1302,7 @@ describe("App shell", () => {
     const navigation = await screen.findByRole("navigation", { name: "Workflow navigation" });
     const labels = Array.from(navigation.querySelectorAll(".nav-button")).map((button) => button.getAttribute("aria-label"));
 
-    expect(labels).toEqual(["Brew", "Steam", "Shots", "More"]);
+    expect(labels).toEqual(["Brew", "Steam", "Shots", "Combos", "More"]);
     openMore();
     const destinations = within(screen.getByRole("region", { name: "More destinations" })).getAllByRole("button").map((button) => button.textContent);
     expect(destinations.indexOf("Profiles")).toBeLessThan(destinations.indexOf("Grinders"));
@@ -1569,7 +1571,8 @@ describe("App shell", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Settings" }));
     await userEvent.click(screen.getByRole("tab", { name: "Wife Mode" }));
     await userEvent.click(screen.getByRole("checkbox", { name: "Enable Wife Mode" }));
-    await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Startup bag" }), "batch-1");
+    await userEvent.click(await screen.findByRole("button", { name: "Startup bag: Keep current bag" }));
+    await userEvent.click(within(screen.getByRole("dialog", { name: "Choose a bag" })).getByRole("button", { name: "Pilot Halo" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Brew button label" }), { target: { value: "Morning coffee" } });
     fireEvent.change(screen.getByRole("spinbutton", { name: "Yield (g)" }), { target: { value: "42" } });
     fireEvent.change(screen.getByRole("spinbutton", { name: "Awake brightness (%)" }), { target: { value: "72" } });
@@ -2476,8 +2479,8 @@ describe("App shell", () => {
     render(<App />);
 
     await userEvent.click(await screen.findByRole("button", { name: "Shots" }));
-    expect(await screen.findByLabelText("Shot bag")).toHaveValue("batch-1");
-    await userEvent.selectOptions(screen.getByLabelText("Shot bag"), "batch-2");
+    await userEvent.click(await screen.findByRole("button", { name: "Shot bag: Pilot Halo" }));
+    await userEvent.click(within(screen.getByRole("dialog", { name: "Choose a bag" })).getByRole("button", { name: /^Correct bag/ }));
     await userEvent.click(screen.getByRole("button", { name: "Save Review" }));
 
     await waitFor(() =>
@@ -3556,7 +3559,7 @@ describe("App shell", () => {
 
     expect(await screen.findByRole("heading", { name: "Community" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Recommend Profile" })).toHaveAttribute("aria-selected", "true");
-    expect(await screen.findByLabelText("Saved bag")).toHaveValue("batch-1");
+    expect(await screen.findByRole("button", { name: "Saved bag: Halo" })).toBeInTheDocument();
     expect(screen.getByLabelText("Profile")).toHaveValue("p1");
     expect(screen.getByLabelText("Grinder")).toHaveValue("g1");
     expect(screen.getByLabelText("Grind setting")).toHaveValue("4.4");

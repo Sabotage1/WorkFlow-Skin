@@ -64,3 +64,8 @@ export function comboEntryDetails(entry: ComboEntry, bags: Bag[], profiles: Prof
     profileLabel: profile ? profile.profile.title?.trim() || profile.id : entry.profileId ? "Profile unavailable" : "Keep current profile"
   };
 }
+
+export function comboEntriesByBag<T extends { bagId?: string }>(entries: T[], bags: Bag[]) {
+  const order = new Map(bags.map(({ id }, index) => [id, index]));
+  return [...entries].sort((a, b) => (order.get(a.bagId ?? "") ?? bags.length) - (order.get(b.bagId ?? "") ?? bags.length));
+}

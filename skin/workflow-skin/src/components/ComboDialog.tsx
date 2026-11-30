@@ -1,9 +1,10 @@
 import { Plus, Trash2 } from "lucide-react";
 import { useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { ProfileRecord } from "../api/types";
-import { bagTitle, type Bag } from "../lib/bags";
-import { comboEntryDetails, newCombo, newComboEntry, normalizeCombos, type Combo, type ComboEntry } from "../lib/combos";
-import { BagArtwork } from "./BagArtwork";
+import type { Bag } from "../lib/bags";
+import { comboEntriesByBag, comboEntryDetails, newComboEntry, normalizeCombos, type Combo, type ComboEntry } from "../lib/combos";
+import { BagListItem } from "./BagListItem";
+import { BagPicker } from "./BagPicker";
 
 function ComboDialog({ title, children, busy = false, onClose }: {
   title: string;
@@ -29,32 +30,57 @@ function ComboDialog({ title, children, busy = false, onClose }: {
   </dialog>;
 }
 
-export function ComboLibraryDialog({ combos, bags, profiles, startNew, onSave, onDelete, onClose }: {
-  combos: Combo[];
+type DraftPairing = { id: string; bagIds: string[]; profileId?: string };
+
+function draftPairings(entries: ComboEntry[]) {
+  const pairings: DraftPairing[] = [];
+  const byProfile = new Map<string | undefined, DraftPairing>();
+  for (const { id, bagId, profileId } of entries) {
+    const existing = bagId ? byProfile.get(profileId) : undefined;
+    if (existing && bagId) {
+      if (!existing.bagIds.includes(bagId)) existing.bagIds.push(bagId);
+    } else {
+      const pairing = { id, bagIds: bagId ? [bagId] : [], profileId };
+      pairings.push(pairing);
+      if (bagId) byProfile.set(profileId, pairing);
+    }
+  }
+  return pairings;
+}
+
+export function ComboEditorDialog({ combo, bags, profiles, editing, onSave, onClose }: {
+  combo: Combo;
   bags: Bag[];
   profiles: ProfileRecord[];
-  startNew?: boolean;
+  editing: boolean;
   onSave: (combo: Combo) => Promise<void>;
-  onDelete: (id: string) => Promise<void>;
   onClose: () => void;
 }) {
-  const [draft, setDraft] = useState<Combo | null>(() => startNew ? newCombo() : null);
+  const [draft, setDraft] = useState(() => ({ name: combo.name, pairings: draftPairings(combo.entries) }));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [deleteId, setDeleteId] = useState<string>();
   const sortedProfiles = useMemo(() => [...profiles].sort((a, b) => (a.profile.title || a.id).localeCompare(b.profile.title || b.id)), [profiles]);
-  const editing = draft && combos.some(({ id }) => id === draft.id);
-  const openDraft = (next: Combo | null) => { setDraft(next); setError(""); setDeleteId(undefined); };
-  const updateEntry = (id: string, patch: Partial<ComboEntry>) =>
-    setDraft((current) => current && { ...current, entries: current.entries.map((entry) => entry.id === id ? { ...entry, ...patch } : entry) });
+  const updatePairing = (id: string, patch: Partial<DraftPairing>) =>
+    setDraft((current) => ({ ...current, pairings: current.pairings.map((pairing) => pairing.id === id ? { ...pairing, ...patch } : pairing) }));
 
-  async function commit(action: () => Promise<void>) {
+  async function save(event: FormEvent) {
+    event.preventDefault();
     if (busy) return;
+    if (!draft.name.trim()) { setError("Enter a Combo name."); return; }
+    const entries = draft.pairings.flatMap(({ id, bagIds, profileId }): ComboEntry[] =>
+      bagIds.length ? bagIds.map((bagId, index) => ({ id: index ? newComboEntry().id : id, bagId, profileId })) : [{ id, profileId }]);
+    const uniqueEntries = Array.from(new Map(entries.map((entry) => [JSON.stringify([entry.bagId, entry.profileId]), entry])).values());
+    const [normalized] = normalizeCombos([{ id: combo.id, name: draft.name, entries: uniqueEntries }]);
+    if (!normalized) { setError("Choose a bag, a profile, or both."); return; }
+    if (normalized.entries.some((entry) => !comboEntryDetails(entry, bags, profiles).available)) {
+      setError("Replace or remove unavailable bags and profiles before saving.");
+      return;
+    }
     setError("");
     setBusy(true);
     try {
-      await action();
-      openDraft(null);
+      await onSave(normalized);
+      onClose();
     } catch (error) {
       setError(error instanceof Error ? error.message : String(error));
     } finally {
@@ -62,84 +88,47 @@ export function ComboLibraryDialog({ combos, bags, profiles, startNew, onSave, o
     }
   }
 
-  function save(event: FormEvent) {
-    event.preventDefault();
-    if (!draft?.name.trim()) { setError("Enter a Combo name."); return; }
-    const [normalized] = normalizeCombos([draft]);
-    if (!normalized) { setError("Choose a bag, a profile, or both."); return; }
-    if (normalized.entries.some((entry) => !comboEntryDetails(entry, bags, profiles).available)) {
-      setError("Replace or remove unavailable bags and profiles before saving.");
-      return;
-    }
-    void commit(() => onSave(normalized));
-  }
-
-  return <ComboDialog title={draft ? editing ? "Edit Combo" : "New Combo" : "Combos"} busy={busy} onClose={onClose}>
+  return <ComboDialog title={editing ? "Edit Combo" : "New Combo"} busy={busy} onClose={onClose}>
     {error && <p role="alert" className="status-message error">{error}</p>}
-    {draft ? <form aria-label={editing ? "Edit Combo" : "New Combo"} className="combo-form" onSubmit={save}>
+    <form aria-label={editing ? "Edit Combo" : "New Combo"} className="combo-form" onSubmit={(event) => void save(event)}>
       <fieldset disabled={busy} className="combo-form-fields">
         <label className="settings-field">Combo name
           <input value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
         </label>
-        {draft.entries.map((entry, index) => {
-          const details = comboEntryDetails(entry, bags, profiles);
-          return <fieldset className="combo-pair" key={entry.id}>
+        {draft.pairings.map(({ id, bagIds, profileId }, index) => (
+          <fieldset className="combo-pair" key={id}>
             <legend>Pairing {index + 1}</legend>
             <div className="combo-pair-fields">
-              <label className="settings-field">Coffee bag
-                <select value={entry.bagId ?? ""} onChange={(event) => updateEntry(entry.id, { bagId: event.target.value || undefined })}>
-                  <option value="">Keep current bag</option>
-                  {entry.bagId && !details.bag && <option value={entry.bagId}>Bag unavailable</option>}
-                  {bags.map((bag) => <option key={bag.id} value={bag.id}>{bagTitle(bag)}</option>)}
-                </select>
-              </label>
+              <div className="settings-field">
+                <span>Coffee bags</span>
+                <BagPicker multiple label="Coffee bags" emptyLabel="Keep current bag" bags={bags} value={bagIds}
+                  onSelect={(ids) => updatePairing(id, { bagIds: ids })} />
+              </div>
               <label className="settings-field">Profile
-                <select value={entry.profileId ?? ""} onChange={(event) => updateEntry(entry.id, { profileId: event.target.value || undefined })}>
+                <select value={profileId ?? ""} onChange={(event) => updatePairing(id, { profileId: event.target.value || undefined })}>
                   <option value="">Keep current profile</option>
-                  {entry.profileId && !details.profile && <option value={entry.profileId}>Profile unavailable</option>}
+                  {profileId && !profiles.some((profile) => profile.id === profileId) && <option value={profileId}>Profile unavailable</option>}
                   {sortedProfiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.profile.title?.trim() || profile.id}</option>)}
                 </select>
               </label>
-              {draft.entries.length > 1 && <button type="button" className="ghost-button compact-button"
+              {draft.pairings.length > 1 && <button type="button" className="ghost-button compact-button"
                 aria-label={`Remove pairing ${index + 1}`}
-                onClick={() => setDraft({ ...draft, entries: draft.entries.filter(({ id }) => id !== entry.id) })}>
+                onClick={() => setDraft({ ...draft, pairings: draft.pairings.filter((pairing) => pairing.id !== id) })}>
                 <Trash2 size={16} aria-hidden="true" />
               </button>}
             </div>
-          </fieldset>;
-        })}
+          </fieldset>
+        ))}
         <div className="row-actions">
           <button type="button" className="ghost-button compact-button"
-            onClick={() => setDraft({ ...draft, entries: [...draft.entries, newComboEntry()] })}>
+            onClick={() => setDraft({ ...draft, pairings: [...draft.pairings, { id: newComboEntry().id, bagIds: [] }] })}>
             <Plus size={16} aria-hidden="true" /> Add pairing
           </button>
-          <button type="button" className="ghost-button compact-button" onClick={() => startNew ? onClose() : openDraft(null)}>Cancel</button>
+          <button type="button" className="ghost-button compact-button" onClick={onClose}>Cancel</button>
           <button type="submit" className="primary-button compact-button">Save Combo</button>
         </div>
       </fieldset>
-    </form> : <div className="combo-form">
-      <div className="row-actions">
-        <button type="button" className="primary-button compact-button" onClick={() => openDraft(newCombo())}>
-          <Plus size={16} aria-hidden="true" /> New Combo
-        </button>
-      </div>
-      {!combos.length && <p className="muted">Save a Combo to assign it to a Brew preset.</p>}
-      {combos.map((combo) => <section className="list-row combo-list-row" key={combo.id}>
-        <strong>{combo.name}</strong>
-        {combo.entries.map((entry) => {
-          const details = comboEntryDetails(entry, bags, profiles);
-          return <span key={entry.id}>{details.bagLabel} · {details.profileLabel}</span>;
-        })}
-        {deleteId === combo.id ? <div className="row-actions">
-          <span>Delete this Combo and clear its preset assignments?</span>
-          <button type="button" className="ghost-button compact-button" disabled={busy} onClick={() => setDeleteId(undefined)}>Keep Combo</button>
-          <button type="button" className="primary-button compact-button" disabled={busy} onClick={() => void commit(() => onDelete(combo.id))}>Delete Combo</button>
-        </div> : <div className="row-actions">
-          <button type="button" className="ghost-button compact-button" disabled={busy} onClick={() => openDraft(combo)}>Edit {combo.name}</button>
-          <button type="button" className="ghost-button compact-button" disabled={busy} onClick={() => setDeleteId(combo.id)}>Delete {combo.name}</button>
-        </div>}
-      </section>)}
-    </div>}
+    </form>
   </ComboDialog>;
 }
 
@@ -155,12 +144,11 @@ export function ComboChoiceDialog({ combo, bags, profiles, busy, error, onChoose
   return <ComboDialog title={combo.name} busy={busy} onClose={onClose}>
     {error && <p role="alert" className="status-message error">{error}</p>}
     <div className="combo-form">
-      {combo.entries.map((entry) => {
+      {comboEntriesByBag(combo.entries, bags).map((entry) => {
         const details = comboEntryDetails(entry, bags, profiles);
-        return <button type="button" className="ghost-button combo-choice" key={entry.id}
+        return <button type="button" className="bag-list-row" key={entry.id}
           disabled={busy || !details.available} onClick={() => onChoose(entry)}>
-          {details.bag && <BagArtwork bag={details.bag} />}
-          <span><strong>{details.bagLabel}</strong><small>{details.profileLabel}</small></span>
+          <BagListItem bag={details.bag} title={details.bagLabel} detail={details.profileLabel} />
         </button>;
       })}
     </div>

@@ -599,7 +599,10 @@ button {
   color: var(--skin-accent);
 }
 .bag-artwork img { width: 100%; height: 100%; display: block; object-fit: cover; }
-.bag-identity, .bag-photo-editor, .bag-history, .bag-history-entry > div { display: grid; gap: 4px; min-width: 0; }
+.bag-photo-editor, .bag-history, .bag-history-entry > div { display: grid; gap: 4px; min-width: 0; }
+.bag-library, .bag-library-entry { display: grid; gap: 8px; align-content: start; }
+.bag-library-row { flex-wrap: wrap; }
+.bag-library-row > .bag-list-text { flex-basis: 120px; }
 .bag-photo-editor, .bag-history { gap: 12px; }
 .form-grid > .bag-photo-field { display: grid; gap: 6px; min-width: 0; grid-column: 1 / -1; }
 .bag-photo-match-note:not(:empty) { display: block; margin-top: 4px; }
@@ -610,11 +613,7 @@ button {
 .bag-photo-library { display: grid; gap: 8px; }
 .bag-photo-library-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .bag-photo-library-heading button { min-height: 44px; }
-.bag-photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 8px; max-height: 240px; overflow: auto; padding: 3px; }
-.bag-photo-grid > .bag-photo-option { display: flex; justify-content: flex-start; gap: 10px; min-width: 0; min-height: 64px; padding: 8px 10px; text-align: start; }
-.bag-photo-grid > .bag-photo-option[aria-pressed="true"] { border-color: var(--skin-accent); }
-.bag-photo-option-title { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; line-height: 1.25; }
-.bag-photo-selected { flex-shrink: 0; color: var(--skin-accent); }
+.bag-photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 8px; max-height: 240px; overflow: auto; overscroll-behavior: contain; padding: 3px; }
 .bag-history h3 { margin: 0 0 8px; font-size: 1rem; }
 .bag-history-entry { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; }
 .bag-grind-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr)); gap: 8px; align-items: end; }
@@ -2868,10 +2867,12 @@ textarea {
 .combo-pair legend { padding: 0 5px; color: var(--skin-muted); }
 .combo-pair-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) auto; gap: 8px; align-items: end; }
 .combo-dialog input, .combo-dialog select { width: 100%; min-width: 0; }
-.combo-list-row { overflow-wrap: anywhere; }
-.combo-choice { display: flex; gap: 10px; align-items: center; min-height: 56px; text-align: left; }
-.combo-choice > span { min-width: 0; display: grid; gap: 3px; overflow-wrap: anywhere; }
-.combo-choice small { color: var(--skin-muted); }
+.combo-page { display: grid; gap: 12px; }
+.combo-page-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+.combo-page-toolbar > .shots-switch { margin: 0; }
+.combo-page-toolbar button { min-height: 44px; }
+.combo-page-card { display: grid; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.combo-page-card h2 { margin: 0; }
 @media (max-width: 520px) {
   .combo-pair-fields { grid-template-columns: minmax(0, 1fr); }
   .combo-pair-fields > button { justify-self: start; }
@@ -3767,7 +3768,7 @@ textarea {
 .brew-current-bag-label { font-weight: 700; }
 .brew-current-bag-selection { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .brew-current-bag-selection > .ghost-button { min-height: 44px; flex-shrink: 0; }
-.brew-bag-trigger, .brew-bag-option {
+.bag-picker-trigger, .bag-list-row {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -3779,16 +3780,15 @@ textarea {
   background: var(--skin-surface);
   color: var(--skin-text);
   text-align: start;
-  cursor: pointer;
 }
-.brew-bag-trigger { flex: 1 1 0; }
-.brew-bag-trigger[aria-disabled="true"] { cursor: default; }
-.brew-bag-trigger > strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.brew-bag-trigger > svg, .brew-bag-option > svg { flex: none; color: var(--skin-accent); }
-.brew-bag-trigger .bag-artwork { width: 36px; height: 36px; flex-basis: 36px; border-radius: 8px; }
-.brew-bag-trigger .bag-artwork img, .brew-bag-option .bag-artwork img { object-fit: contain; }
-.brew-bag-trigger:focus-visible, .brew-bag-option:focus-visible { outline: 2px solid var(--skin-accent); outline-offset: -2px; }
-.brew-bag-dialog {
+.bag-picker-trigger { flex: 1 1 0; width: 100%; }
+.bag-picker-trigger:not([aria-disabled="true"]), button.bag-list-row:not(:disabled) { cursor: pointer; }
+.bag-picker-trigger > strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bag-picker-trigger > svg, .bag-list-row > svg { flex: none; color: var(--skin-accent); }
+.bag-picker-trigger .bag-artwork { width: 36px; height: 36px; flex-basis: 36px; border-radius: 8px; }
+.bag-picker-trigger .bag-artwork img, .bag-list-row .bag-artwork img { object-fit: contain; }
+.bag-picker-trigger:focus-visible, .bag-list-row:focus-visible { outline: 2px solid var(--skin-accent); outline-offset: -2px; }
+.bag-picker-dialog {
   width: calc(100% - 24px);
   max-width: 460px;
   max-height: calc(100vh - 24px);
@@ -3801,15 +3801,16 @@ textarea {
   box-shadow: 0 18px 56px #0007;
   overflow: hidden;
 }
-.brew-bag-dialog[open] { display: flex; }
-.brew-bag-dialog::backdrop { background: rgba(10, 15, 21, 0.68); }
-.brew-bag-dialog-content { display: flex; flex-direction: column; min-width: 0; width: 100%; }
-.brew-bag-dialog header, .brew-bag-dialog footer { flex: none; padding: 8px 14px; }
-.brew-bag-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.brew-bag-dialog footer { border-top: 1px solid var(--skin-border); }
-.brew-bag-dialog footer button, .brew-bag-close { min-height: 44px; }
-.brew-bag-close { width: 44px; justify-content: center; padding: 0; }
-.brew-bag-list {
+.bag-picker-dialog[open] { display: flex; }
+.bag-picker-dialog::backdrop { background: rgba(10, 15, 21, 0.68); }
+.bag-picker-content { display: flex; flex-direction: column; min-width: 0; width: 100%; }
+.bag-picker-dialog header, .bag-picker-dialog footer { flex: none; padding: 8px 14px; }
+.bag-picker-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.bag-picker-dialog footer { border-top: 1px solid var(--skin-border); }
+.bag-picker-actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+.bag-picker-dialog footer button, .bag-picker-close { min-height: 44px; }
+.bag-picker-close { width: 44px; justify-content: center; padding: 0; }
+.bag-picker-list {
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -3824,13 +3825,13 @@ textarea {
   margin: 0;
   padding: 0 14px 10px;
 }
-.brew-bag-list > li { min-width: 0; flex: none; }
-.brew-bag-option { width: 100%; min-height: 60px; touch-action: pan-y; }
-.brew-bag-option[aria-pressed="true"] { border-color: var(--skin-accent); background: color-mix(in srgb, var(--skin-accent) 12%, var(--skin-surface)); }
-.brew-bag-option:active { border-color: var(--skin-accent); }
-.brew-bag-option-text { display: grid; flex: 1; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
-.brew-bag-option-text small { color: var(--skin-muted); }
-.brew-bag-empty { padding: 8px 0 12px; }
+.bag-picker-list > li { min-width: 0; flex: none; }
+.bag-list-row { width: 100%; min-height: 60px; touch-action: pan-y; }
+.bag-list-row[aria-pressed="true"] { border-color: var(--skin-accent); background: color-mix(in srgb, var(--skin-accent) 12%, var(--skin-surface)); }
+button.bag-list-row:active:not(:disabled) { border-color: var(--skin-accent); }
+.bag-list-text { display: grid; flex: 1; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.bag-list-text small { color: var(--skin-muted); }
+.bag-picker-empty { padding: 8px 0 12px; }
 .brew-recipe-editor summary {
   display: flex;
   align-items: center;
@@ -4283,7 +4284,7 @@ textarea {
 }
 .shots-switch button[aria-pressed="true"] { border-color: var(--skin-accent); color: var(--skin-text); }
 
-.workflow-more-overlay { position: fixed; inset: var(--top-status-height) 0 0; z-index: 24; background: #0b101657; }
+.workflow-more-overlay { position: fixed; inset: var(--top-status-height) 0 0; z-index: 31; background: #0b101657; }
 .workflow-more-panel {
   display: grid;
   gap: 5px;

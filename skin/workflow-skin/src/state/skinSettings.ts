@@ -41,7 +41,7 @@ export interface SkinThemePalette {
   accentAlt: string;
 }
 
-export const DEFAULT_MAIN_MENU_ITEMS = ["brew", "workflows", "live", "review", "steam", "bags", "profiles", "grinders", "history", "community", "settings"] as const;
+export const DEFAULT_MAIN_MENU_ITEMS = ["brew", "workflows", "live", "review", "steam", "bags", "profiles", "combos", "grinders", "history", "community", "settings"] as const;
 export type MainMenuItemId = (typeof DEFAULT_MAIN_MENU_ITEMS)[number];
 export type NavigationItemId = Exclude<MainMenuItemId, "live" | "history">;
 export type MenuLayout = { main: NavigationItemId[]; more: NavigationItemId[] };
@@ -51,7 +51,7 @@ function isNavigationItem(item: string): item is NavigationItemId {
 }
 
 export const NAVIGATION_ITEMS = DEFAULT_MAIN_MENU_ITEMS.filter(isNavigationItem);
-const DEFAULT_PRIMARY_MENU = ["brew", "steam", "review"] as const satisfies readonly NavigationItemId[];
+const DEFAULT_PRIMARY_MENU = ["brew", "steam", "review", "combos"] as const satisfies readonly NavigationItemId[];
 
 export const MAIN_MENU_ITEM_LABELS: Record<MainMenuItemId, string> = {
   brew: "Brew",
@@ -61,6 +61,7 @@ export const MAIN_MENU_ITEM_LABELS: Record<MainMenuItemId, string> = {
   steam: "Steam",
   bags: "Bags",
   profiles: "Profiles",
+  combos: "Combos",
   grinders: "Grinders",
   community: "Community",
   history: "History",
@@ -328,10 +329,11 @@ function defaultMenuLayout(visible: MainMenuItemId[]): MenuLayout {
   return { main, more };
 }
 
-function normalizeMenuLayout(value: unknown, visible: MainMenuItemId[]): MenuLayout {
+function normalizeMenuLayout(value: unknown, visible: MainMenuItemId[], hasComboItem: boolean): MenuLayout {
   if (!isPlainRecord(value) || !Array.isArray(value.main) || !Array.isArray(value.more)) return defaultMenuLayout(visible);
   const main = normalizeStringList(value.main).filter(isNavigationItem);
   const more = normalizeStringList(value.more).filter(isNavigationItem).filter((item) => !main.includes(item));
+  if (!hasComboItem && visible.includes("combos") && !main.includes("combos") && !more.includes("combos")) main.push("combos");
   if (!main.includes("settings") && !more.includes("settings")) more.push("settings");
   return { main, more };
 }
@@ -488,7 +490,8 @@ export function normalizeSkinSettings(value: unknown): SkinSettings {
     menuCollapsed: typeof value.menuCollapsed === "boolean" ? value.menuCollapsed : false,
     mainMenuItems,
     hiddenMainMenuItemIds,
-    menuLayout: normalizeMenuLayout(value.menuLayout, visibleMainMenuItems({ mainMenuItems, hiddenMainMenuItemIds })),
+    menuLayout: normalizeMenuLayout(value.menuLayout, visibleMainMenuItems({ mainMenuItems, hiddenMainMenuItemIds }),
+      Array.isArray(value.mainMenuItems) && value.mainMenuItems.includes("combos")),
     keepScreenAwake: typeof value.keepScreenAwake === "boolean" ? value.keepScreenAwake : true,
     screensaverBrightness:
       typeof value.screensaverBrightness === "number" && Number.isFinite(value.screensaverBrightness)
