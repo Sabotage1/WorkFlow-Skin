@@ -18,6 +18,16 @@ import {
 } from "../state/skinSettings";
 
 describe("skin settings", () => {
+  it("keeps main Brew layouts ordered, unique, and limited to available cards", () => {
+    const layout = normalizeBrewHome({
+      widgets: ["last-shot"],
+      mainLayout: { left: ["last-shot", "recipe", "coffee-bag", "unknown"], right: ["recipe", "machine", null] }
+    }).mainLayout;
+    expect(layout).toEqual({ left: ["last-shot", "recipe"], right: ["machine"] });
+    expect(normalizeBrewHome({ mainLayout: { left: [], right: [] } }).mainLayout).toEqual({ left: [], right: [] });
+    expect(normalizeBrewHome({ mainLayout: { left: [] } }).mainLayout).toBeUndefined();
+  });
+
   it("keeps custom gauge zones inside espresso limits and preserves an empty live bag display", () => {
     const legacy = { gaugeRanges: {
       groupTemperature: { min: 75, max: 105, zones: [{ from: 75, to: 89, color: "#72acf2" }, { from: 89, to: 105, color: "#70d5a4" }] },

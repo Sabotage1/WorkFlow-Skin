@@ -257,7 +257,8 @@ export function useReaData(api: ReaPrimeApi) {
   }, [api]);
 
   const refreshInFlight = useRef<Promise<void> | null>(null);
-  const refresh = useCallback(() => {
+  const refresh = useCallback(async ({ afterWrite = false } = {}) => {
+    if (afterWrite) await refreshInFlight.current;
     if (refreshInFlight.current) return refreshInFlight.current;
     const request = refreshAll().finally(() => {
       if (refreshInFlight.current === request) refreshInFlight.current = null;

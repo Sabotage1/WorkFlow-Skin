@@ -252,12 +252,12 @@
 
 .apple-skin .brew-home {
   max-width: 1300px;
-  grid-template-columns: minmax(260px, 0.83fr) minmax(0, 1.14fr);
   gap: clamp(12px, 2vw, 25px);
   margin: 0 auto;
 }
-.apple-skin .brew-home-controls { gap: 13px; }
-.brew-visual-column { min-width: 0; display: grid; gap: 12px; }
+.apple-skin .brew-main-area { grid-template-columns: minmax(260px, 0.83fr) minmax(0, 1.14fr); gap: clamp(12px, 2vw, 25px); }
+.apple-skin .brew-main-area[data-single-column] { grid-template-columns: minmax(0, 1fr); }
+.apple-skin .brew-main-column[data-side="left"] { gap: 13px; }
 .apple-skin .brew-home-presets,
 .apple-skin .brew-home-recipe { padding: clamp(14px, 1.75vw, 21px); }
 .apple-skin .brew-home-recipe { padding-block: 3px; }
@@ -292,13 +292,18 @@
     radial-gradient(ellipse at 62% 47%, rgba(182, 130, 89, 0.27), transparent 68%),
     linear-gradient(140deg, var(--skin-surface), var(--skin-panel));
 }
-.apple-skin .brew-visual-column .de1-scene { width: 96%; max-width: clamp(160px, calc(100vh - 362px), 420px); margin: 4px auto 0; }
+.apple-skin .brew-main-area .de1-scene { width: 96%; max-width: clamp(160px, calc(100vh - 362px), 420px); margin: 4px auto 0; }
 .apple-skin .brew-home .brew-station-heading { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
 .apple-skin .brew-station-title > span { margin-top: 2px; }
 .apple-skin .brew-customize-trigger { min-height: 44px; flex-shrink: 0; white-space: nowrap; font-size: 0.78rem; }
 .apple-skin .brew-arrange-trigger, .apple-skin .brew-appearance-trigger { min-width: 44px; }
 .apple-skin .brew-customization-editor { margin: 0; }
 .apple-skin .brew-widget-layout-editor { box-shadow: none; }
+.apple-skin .brew-widget-layout-choices button[aria-pressed="true"] {
+  border-color: var(--skin-accent);
+  background: color-mix(in srgb, var(--skin-accent) 14%, var(--skin-panel));
+  color: var(--skin-accent);
+}
 .apple-skin .brew-home-finish {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr));
   align-items: start;
@@ -373,9 +378,9 @@
   .apple-skin .side-nav > .nav-button { gap: 3px; max-height: 52px; padding-inline: 3px; }
   .apple-skin .side-nav > .nav-button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .apple-skin .page-surface { height: auto; padding: 5px 12px 16px; }
-  .apple-skin .brew-home { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .apple-skin .brew-visual-column { grid-row: 1; }
-  .apple-skin .brew-visual-column .de1-scene { max-width: 235px; }
+  .apple-skin .brew-home { gap: 12px; }
+  .apple-skin .brew-main-area { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .apple-skin .brew-main-area .de1-scene { max-width: 235px; }
   .apple-skin .brew-live-overview { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .apple-skin .brew-live-overview .brew-station { padding: 12px; }
   .apple-skin .brew-live-overview .de1-scene { max-width: 137px; }

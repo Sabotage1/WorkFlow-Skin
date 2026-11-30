@@ -125,6 +125,7 @@ import {
 } from "./state/communityStorage";
 import { useLiveTelemetry } from "./state/useLiveTelemetry";
 import { useReaData } from "./state/useReaData";
+import { useSteamTiming } from "./state/useSteamTiming";
 import { useScaleShotFallback } from "./state/useScaleShotFallback";
 
 type Page = MainMenuItemId;
@@ -1028,7 +1029,9 @@ export function App() {
   const showLivePage = page === "live" && (brewingCoffee || holdingCompletedBrewOnLivePage || workflowLiveVisible);
   const steamingMilk = isSteamingMode(currentMachineMode);
   // Follow the live phase for the visual so a short puff between polls is visible.
-  const steamFlowing = isSteamFlowing(liveMachineState?.state ? liveMachineState : resolvedMachineMode);
+  const steamMode = liveMachineState?.state ? liveMachineState : resolvedMachineMode;
+  const steamFlowing = isSteamFlowing(steamMode);
+  const steamTiming = useSteamTiming(isSteamingMode(steamMode.state), steamFlowing);
   const manualScaleRetareAllowedRef = useRef(false);
   manualScaleRetareAllowedRef.current =
     !brewingCoffee && !steamingMilk && compactMachineMode(currentMachineMode) !== "hotwater" &&
@@ -2992,23 +2995,27 @@ export function App() {
   };
 
   const updateBag = async (bag: Bag) => {
+    const existing = data.bags.find(({ id }) => id === bag.id);
+    if (!existing) throw new Error("This bag is no longer available.");
+
+    const beanPatch = {
+      roaster: bag.roaster !== existing.roaster ? bag.roaster?.trim() ?? "" : undefined,
+      name: bag.bean !== existing.bean ? bag.bean?.trim() ?? "" : undefined,
+      country: bag.country !== existing.country ? bag.country?.trim() || undefined : undefined,
+      region: bag.region !== existing.region ? bag.region?.trim() || undefined : undefined,
+      processing: bag.process !== existing.process ? bag.process?.trim() || undefined : undefined,
+      notes: bag.notes !== existing.notes ? bag.notes?.trim() || undefined : undefined
+    };
     await Promise.all([
-      api.updateBean(bag.beanId, {
-        roaster: bag.roaster?.trim() ?? "",
-        name: bag.bean?.trim() ?? "",
-        country: bag.country?.trim() || undefined,
-        region: bag.region?.trim() || undefined,
-        processing: bag.process?.trim() || undefined,
-        notes: bag.notes?.trim() || undefined
-      }),
+      Object.values(beanPatch).some((field) => field !== undefined) ? api.updateBean(bag.beanId, beanPatch) : undefined,
       api.updateBatch(bag.id, {
-        roastDate: dateOnlyToIsoDateTime(bag.roastDate),
-        roastLevel: bag.roastLevel?.trim() || undefined,
-        notes: bag.notes?.trim() || undefined,
+        roastDate: bag.roastDate !== existing.roastDate ? dateOnlyToIsoDateTime(bag.roastDate) : undefined,
+        roastLevel: bag.roastLevel !== existing.roastLevel ? bag.roastLevel?.trim() || undefined : undefined,
+        notes: bag.notes !== existing.notes ? bag.notes?.trim() || undefined : undefined,
         extras: bagBatchExtras(bag, data.batches.find(({ id }) => id === bag.id)?.extras ?? {})
       })
     ]);
-    await data.refresh();
+    await data.refresh({ afterWrite: true });
   };
 
   const archiveBag = async (bag: Bag) => {
@@ -3893,6 +3900,7 @@ export function App() {
             shots={data.shots}
             settings={data.settings}
             steamFlowing={steamFlowing}
+            steamTiming={steamTiming}
             gaugeModel={brewGaugeModel}
             drinkWorkflows={data.settings.drinkWorkflows}
             selectedDrinkWorkflowId={selectedPresetWorkflowId}
@@ -3996,7 +4004,7 @@ export function App() {
           brewGauges={brewingCoffee ? data.settings.brewHome : undefined}
           gaugeModel={brewGaugeModel}
           station={<BrewStation appearance={data.settings.brewHome} shot={liveStationShot} bag={liveBag} steamFlowing={steamFlowing}
-            profileTitle={activeProfile?.profile.title ?? data.workflow.profile?.title} />}
+            steamTiming={steamTiming} profileTitle={activeProfile?.profile.title ?? data.workflow.profile?.title} />}
         />}
         {page === "review" &&
           (reviewShot ? (
@@ -4037,6 +4045,7 @@ export function App() {
               void updateProfileWorkflow(workflowPageProfileId, { ...activeProfileWorkflow, steamTimers });
             }}
             steamActive={steamingMilk}
+            station={<BrewStation appearance={data.settings.brewHome} label="Steam station" steamFlowing={steamFlowing} steamTiming={steamTiming} />}
             steamHistory={data.steams ?? []}
           />
         )}

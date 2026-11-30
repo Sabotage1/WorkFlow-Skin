@@ -18,10 +18,12 @@ function bagPhoto(source: CanvasImageSource, width: number, height: number): str
   return image;
 }
 
-export function BagPhotoEditor({ value, onChange, onUseMatch, matches }: {
+export function BagPhotoEditor({ value, onChange, onUseMatch, importing, onImportingChange, matches }: {
   value: Bag;
   onChange: (patch: BagAppearance) => void;
   onUseMatch: (bag: Bag) => void;
+  importing: boolean;
+  onImportingChange: (importing: boolean) => void;
   matches: ReturnType<typeof bagPhotoMatches>;
 }) {
   const [stream, setStream] = useState<MediaStream | null>(null);
@@ -54,6 +56,7 @@ export function BagPhotoEditor({ value, onChange, onUseMatch, matches }: {
     camera.current = null;
     setStream(null);
     setPending(false);
+    onImportingChange(false);
   };
 
   const startCamera = async () => {
@@ -83,9 +86,11 @@ export function BagPhotoEditor({ value, onChange, onUseMatch, matches }: {
     if (!file) return;
     closeCamera();
     const request = generation.current;
-    const url = URL.createObjectURL(file);
+    onImportingChange(true);
+    let url: string | undefined;
     setError("");
     try {
+      url = URL.createObjectURL(file);
       const image = new Image();
       image.src = url;
       await image.decode();
@@ -94,7 +99,8 @@ export function BagPhotoEditor({ value, onChange, onUseMatch, matches }: {
     } catch {
       if (request === generation.current) setError("Could not read that photo. Choose a valid image.");
     } finally {
-      URL.revokeObjectURL(url);
+      if (url) URL.revokeObjectURL(url);
+      if (request === generation.current) onImportingChange(false);
     }
   };
 
@@ -144,14 +150,17 @@ export function BagPhotoEditor({ value, onChange, onUseMatch, matches }: {
       <label className="settings-field">Bag icon
         <select value={value.icon ?? "bean"} onChange={(event) => {
           const icon = BAG_ICONS.find((option) => option === event.target.value);
-          if (icon) onChange({ icon, photo: undefined });
+          if (icon) {
+            closeCamera();
+            onChange({ icon, photo: undefined });
+          }
         }}>
           {BAG_ICONS.map((icon) => <option value={icon} key={icon}>{icon[0].toUpperCase() + icon.slice(1)}</option>)}
         </select>
       </label>
     </div>
     <div className="row-actions">
-      {!stream && !pending && <button type="button" className="ghost-button compact-button" onClick={() => void startCamera()}>Take photo</button>}
+      {!stream && !pending && <button type="button" className="ghost-button compact-button" disabled={importing} onClick={() => void startCamera()}>Take photo</button>}
       {(stream || pending) && <button type="button" className="ghost-button compact-button" onClick={closeCamera}>Cancel camera</button>}
       <label className="ghost-button compact-button bag-photo-upload">Choose photo
         <input type="file" className="visually-hidden" accept="image/*" onChange={(event) => {
@@ -163,8 +172,12 @@ export function BagPhotoEditor({ value, onChange, onUseMatch, matches }: {
         void importPhoto(event.currentTarget.files?.[0]);
         event.currentTarget.value = "";
       }} />
-      {value.photo && <button type="button" className="ghost-button compact-button" onClick={() => onChange({ photo: undefined })}>Use icon instead</button>}
+      {value.photo && <button type="button" className="ghost-button compact-button" onClick={() => {
+        closeCamera();
+        onChange({ photo: undefined });
+      }}>Use icon instead</button>}
     </div>
+    {importing && <p role="status">Preparing photo…</p>}
     {stream && <div className="bag-camera-preview">
       <video ref={video} autoPlay playsInline muted aria-label="Front camera preview" />
       <button type="button" className="primary-button compact-button" onClick={takePhoto}>Capture photo</button>

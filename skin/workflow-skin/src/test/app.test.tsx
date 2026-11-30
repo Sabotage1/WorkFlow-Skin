@@ -2907,7 +2907,8 @@ describe("App shell", () => {
       await Promise.resolve();
     });
     fireEvent.click(screen.getByRole("button", { name: "Steam" }));
-    expect(screen.getByText("0:02")).toBeInTheDocument();
+    const countdown = screen.getByRole("timer", { name: "Preset countdown" });
+    expect(countdown).toHaveTextContent("0:02");
 
     fetchState.fetchMock.mockClear();
     fetchState.setMachineState({ connected: true, state: { state: "steamRinse", substate: "steaming" } });
@@ -2918,11 +2919,13 @@ describe("App shell", () => {
     });
 
     expect(screen.getByRole("button", { name: "Pause" })).toBeInTheDocument();
+    const elapsed = screen.getByRole("timer", { name: "Steam elapsed time" });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1_000);
       await Promise.resolve();
     });
-    expect(screen.getByText("0:01")).toBeInTheDocument();
+    expect(countdown).toHaveTextContent("0:01");
+    expect(elapsed).toHaveTextContent("0:01");
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1_000);
       await Promise.resolve();

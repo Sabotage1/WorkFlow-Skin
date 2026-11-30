@@ -43,6 +43,7 @@ export function BagForm({
   mode?: "create" | "edit";
 }) {
   const [appearanceChoice, setAppearanceChoice] = useState<"manual" | "match">();
+  const [importingPhoto, setImportingPhoto] = useState(false);
   const editing = mode === "edit";
   const { roaster, name, bean } = value;
   const matches = useMemo(() => bagPhotoMatches({ roaster, name, bean }, savedPhotos, shots),
@@ -67,7 +68,7 @@ export function BagForm({
       <input
         aria-label={field.label}
         type={field.type ?? "text"}
-        value={(value[field.key] as string | undefined) ?? ""}
+        value={field.type === "date" ? value[field.key]?.slice(0, 10) ?? "" : value[field.key] ?? ""}
         onChange={(event) => onChange({ ...value, [field.key]: event.target.value })}
       />
       {field.key === "bean" && (
@@ -84,7 +85,7 @@ export function BagForm({
       className="bag-form"
       onSubmit={(event) => {
         event.preventDefault();
-        onSave(bagWithPhoto);
+        if (!importingPhoto) onSave(bagWithPhoto);
       }}
     >
       <div className="form-header">
@@ -96,7 +97,7 @@ export function BagForm({
           <button type="button" className="ghost-button" onClick={onCancel}>
             Cancel
           </button>
-          <button type="submit" className="primary-button">
+          <button type="submit" className="primary-button" disabled={importingPhoto}>
             Save
           </button>
         </div>
@@ -108,6 +109,8 @@ export function BagForm({
           value={bagWithPhoto}
           matches={matches}
           onUseMatch={useMatchedBag}
+          importing={importingPhoto}
+          onImportingChange={setImportingPhoto}
           onChange={(patch) => {
             setAppearanceChoice("manual");
             onChange({ ...value, ...patch });

@@ -1,5 +1,5 @@
 import { Pause, Play, Plus, RotateCcw, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { SteamRecord } from "../api/types";
 import { DEFAULT_STEAM_TIMERS, MAX_STEAM_TIMERS, type SteamTimers } from "../state/skinSettings";
 
@@ -90,6 +90,7 @@ export function SteamPage({
   onStopSteam,
   onUpdateTimers,
   steamActive = false,
+  station,
   steamHistory = []
 }: {
   profileTitle: string;
@@ -99,6 +100,7 @@ export function SteamPage({
   onStopSteam?: () => Promise<void> | void;
   onUpdateTimers?: (timers: SteamTimers) => Promise<void> | void;
   steamActive?: boolean;
+  station?: ReactNode;
   steamHistory?: SteamRecord[];
 }) {
   const [timerEntries, setTimerEntries] = useState<TimerEntry[]>(() => timerEntriesFromTimers(timers));
@@ -194,14 +196,28 @@ export function SteamPage({
   };
 
   return (
-    <div className="workflow-grid">
-      <section className="panel wide steam-panel">
+    <div className="workflow-grid steam-workspace" data-with-station={Boolean(station) || undefined}>
+      <section className="panel steam-panel">
         <div>
           <span className="eyebrow">Steam Workflow</span>
           <h2>{profileTitle}</h2>
         </div>
-        <div className="steam-timer" aria-live="polite">
-          {timerText}
+        <div>
+          <span className="muted">Preset countdown</span>
+          <div className="steam-timer" role="timer" aria-label="Preset countdown">{timerText}</div>
+        </div>
+        <div className="steam-actions">
+          <button type="button" className="primary-button" onClick={toggleSteam}>
+            {running ? <Pause size={18} /> : <Play size={18} />}
+            {running ? "Pause" : "Start"}
+          </button>
+          <button type="button" className="ghost-button" onClick={() => setRemaining(selectedSeconds)}>
+            <RotateCcw size={18} />
+            Reset
+          </button>
+          <button type="button" className="ghost-button" onClick={onReview}>
+            Shot Review
+          </button>
         </div>
         <div className="jug-grid" aria-label="Steam timer presets">
           {timerEntries.map((timer) => (
@@ -257,20 +273,8 @@ export function SteamPage({
             Add timer
           </button>
         </div>
-        <div className="steam-actions">
-          <button type="button" className="primary-button" onClick={toggleSteam}>
-            {running ? <Pause size={18} /> : <Play size={18} />}
-            {running ? "Pause" : "Start"}
-          </button>
-          <button type="button" className="ghost-button" onClick={() => setRemaining(selectedSeconds)}>
-            <RotateCcw size={18} />
-            Reset
-          </button>
-          <button type="button" className="ghost-button" onClick={onReview}>
-            Shot Review
-          </button>
-        </div>
       </section>
+      {station}
       <section className="panel wide">
         <h2>Steam History</h2>
         {steamHistory.length === 0 ? (

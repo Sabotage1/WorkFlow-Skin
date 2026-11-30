@@ -122,8 +122,10 @@ export function bagPhotoMatches(draft: Pick<Bag, "roaster" | "name" | "bean">, b
   });
 }
 
-export function isValidBag(bag: Bag): boolean {
-  return Boolean(bag.roaster?.trim() && bag.bean?.trim() && bag.country?.trim() && bag.roastDate?.trim() && bag.process?.trim());
+const requiredBagFields = ["roaster", "bean", "country", "roastDate", "process"] as const;
+
+export function isValidBag(bag: Bag, existing?: Bag): boolean {
+  return requiredBagFields.every((field) => Boolean(bag[field]?.trim()) || (existing && !existing[field]?.trim()));
 }
 
 function normalizeFilter(filter: string | undefined): string | undefined {

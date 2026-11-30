@@ -213,6 +213,72 @@ test("keeps the current bag and its guidance beneath the machine on a short tabl
   expect(bagBounds.y).toBeGreaterThanOrEqual(stationBounds.y + stationBounds.height);
 });
 
+test("arranges main Brew cards by touch and saves added or removed cards", async ({ page, context }, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const api = await mockStation(page, { bag: { icon: "leaf" } });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Widgets", exact: true }).click();
+  await page.getByRole("checkbox", { name: "Bag guidance", exact: true }).check();
+  await page.getByRole("button", { name: "Save home" }).click();
+  const arrange = page.getByRole("button", { name: "Arrange widgets" });
+  await arrange.click();
+  const editor = page.getByRole("group", { name: "Arrange widgets" });
+  await expect(editor.getByRole("button", { name: "Main area" })).toHaveAttribute("aria-pressed", "true");
+  const board = editor.locator(".brew-main-area");
+  const recipe = board.locator('[data-main-card="recipe"]');
+  const right = board.locator('[data-side="right"]');
+  const rightBag = right.locator('[data-main-card="current-bag"]');
+  await expect(rightBag.getByText("Bag guidance", { exact: true })).toBeVisible();
+  await editor.getByRole("button", { name: "Remove Bag guidance" }).click();
+  await expect(rightBag.getByText("Bag guidance", { exact: true })).toHaveCount(0);
+  const touch = await context.newCDPSession(page);
+  await touch.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  const moveRecipe = editor.getByRole("button", { name: "Move Recipe", exact: true });
+  await moveRecipe.scrollIntoViewIfNeeded();
+  const source = (await moveRecipe.boundingBox())!;
+  const destination = (await rightBag.boundingBox())!;
+  await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: source.x + 20, y: source.y + 20 }] });
+  await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: destination.x + 70, y: destination.y + 8 }] });
+  await expect(recipe).toHaveAttribute("data-dragging", "true");
+  await expect(board.locator(".brew-main-drop")).toBeVisible();
+  await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await expect(right.locator('[data-main-card="recipe"]')).toBeAttached();
+
+  const add = editor.getByRole("combobox", { name: "Add to main area" });
+  await add.selectOption("last-shot");
+  await add.selectOption("bag-guide");
+  await expect(board.locator('[data-main-card="last-shot"]')).toBeVisible();
+  await expect(board.locator('[data-main-card="bag-guide"]')).toHaveCount(1);
+  await expect(rightBag.getByText("Bag guidance", { exact: true })).toHaveCount(0);
+  await page.setViewportSize({ width: 1280, height: 1130 });
+  await page.screenshot({ path: testInfo.outputPath("arrange-main-brew.png") });
+  await editor.getByRole("button", { name: "Remove Machine", exact: true }).click();
+  await editor.getByRole("button", { name: "Save home" }).click();
+  await expect.poll(() => api.home?.mainLayout).toEqual({
+    left: ["presets", "last-shot", "bag-guide"], right: ["recipe", "current-bag"]
+  });
+  await expect(page.getByRole("region", { name: "Shot station" })).toHaveCount(0);
+  await expect(arrange).toBeFocused();
+
+  await page.reload();
+  const main = page.locator(".brew-main-area");
+  await expect(main.locator('[data-side="right"] h2')).toHaveCount(0);
+  await expect(main.locator('[data-side="right"]').getByLabel("Edit recipe")).toBeVisible();
+  await expect(main.getByRole("heading", { name: "Last shot" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Home widgets", exact: true })).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 680 });
+  await expect(main.getByRole("region", { name: "Current bag" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
+  await arrange.click();
+  await add.selectOption("machine");
+  await editor.getByRole("button", { name: "Remove Last shot", exact: true }).click();
+  await editor.getByRole("button", { name: "Save home" }).click();
+  await expect(page.getByRole("region", { name: "Shot station" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Last shot" })).toHaveCount(0);
+  await expect.poll(() => api.home?.widgets).toEqual(["bag-guide"]);
+});
+
 test("moves and resizes widgets by touch, enforces size limits, and restores the layout", async ({ page, context }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   const api = await mockStation(page);
@@ -225,6 +291,7 @@ test("moves and resizes widgets by touch, enforces size limits, and restores the
   await page.getByRole("button", { name: "Arrange widgets" }).click();
 
   const editor = page.getByRole("group", { name: "Arrange widgets" });
+  await editor.getByRole("button", { name: "Home widgets", exact: true }).click();
   const lastShot = editor.locator('[data-widget="last-shot"]');
   const moveHandle = editor.getByRole("button", { name: "Move Last shot", exact: true });
   const resizeHandle = editor.getByRole("button", { name: "Resize Last shot", exact: true });
@@ -786,6 +853,54 @@ const steamAppearances = [
   { model: "bengle", finish: "silver", x: 0.857, y: 0.698, angle: -7 },
   { model: "bengle", finish: "gold", x: 0.848, y: 0.698, angle: -7 }
 ] as const;
+
+test("keeps the elapsed steam timer with the machine across Brew and Steam", async ({ page }, testInfo) => {
+  const api = await mockStation(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Customize home" }).click();
+  await page.getByLabel("Machine model").selectOption("bengle");
+  await page.getByLabel("Bengle panels").selectOption("silver");
+  await page.getByRole("button", { name: "Save home" }).click();
+
+  const brewStation = page.getByRole("region", { name: "Shot station" });
+  const brewClock = brewStation.getByRole("timer", { name: "Steam elapsed time" });
+  await expect(brewClock).toHaveCount(0);
+  api.setMode("steam", "preparingForShot");
+  await expect(brewClock).toHaveText("0:00");
+  await expect(brewStation.locator(".steam-spray")).toHaveCount(0);
+  api.setMode("steam", "pouring");
+  await expect(brewStation.locator(".steam-spray")).toBeVisible();
+  await expect(brewClock).not.toHaveText("0:00");
+
+  api.setMode("steam", "pausedSteam");
+  await expect(brewStation.locator(".steam-spray")).toHaveCount(0);
+  const pausedAt = await brewClock.textContent();
+  await page.getByRole("button", { name: "Steam", exact: true }).click();
+  const steamStation = page.getByRole("region", { name: "Steam station" });
+  const steamClock = steamStation.getByRole("timer", { name: "Steam elapsed time" });
+  await expect(steamStation).toHaveAttribute("data-bengle-panel", "silver");
+  await expect(steamClock).toHaveText(pausedAt!);
+  await expect(page.getByRole("timer", { name: "Preset countdown" })).toBeVisible();
+  await page.waitForTimeout(1100);
+  await expect(steamClock).toHaveText(pausedAt!);
+
+  api.setMode("steam", "pouring");
+  await expect(steamStation.locator(".steam-spray")).toBeVisible();
+  await expect(steamClock).not.toHaveText(pausedAt!);
+  await expect(steamClock).toBeInViewport();
+  await expect(steamStation.locator(".steam-spray")).toBeInViewport();
+  await page.locator(".steam-workspace").screenshot({ path: testInfo.outputPath("steam-workspace.png"), animations: "disabled" });
+  api.setMode("idle", "idle");
+  await expect(steamClock).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await expect.poll(() => api.stateCommands).toEqual(["steam"]);
+  await expect(steamClock).toHaveText("0:00");
+  await expect(steamStation.locator(".steam-spray")).toBeVisible();
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await expect.poll(() => api.stateCommands).toEqual(["steam", "idle"]);
+  await expect(steamClock).toHaveCount(0);
+});
 
 for (const { model, finish, x, y, angle } of steamAppearances) {
   test(`shows steam only while flowing at the ${model} ${finish} wand`, async ({ page }, testInfo) => {

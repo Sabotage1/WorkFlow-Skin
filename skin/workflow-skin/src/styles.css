@@ -2591,6 +2591,29 @@ textarea {
   .recipe-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
+.workflow-grid.steam-workspace {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+
+.steam-workspace .brew-station {
+  grid-row: 1;
+}
+
+@media (min-width: 760px) {
+  .workflow-grid.steam-workspace[data-with-station] {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  }
+
+  .steam-workspace .brew-station {
+    grid-column: 2;
+  }
+}
+
+@media (max-width: 759px) {
+  .steam-workspace .de1-scene { max-width: 260px; }
+}
+
 .steam-panel {
   display: grid;
   gap: 18px;
@@ -3602,14 +3625,42 @@ textarea {
 /* Brew home */
 .brew-home {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(275px, 0.93fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   align-items: start;
 }
 
-.brew-home-controls {
+.brew-main-area {
+  position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(275px, 0.93fr);
+  align-items: start;
   gap: 16px;
+  min-width: 0;
+}
+.brew-main-area[data-single-column] { grid-template-columns: minmax(0, 1fr); }
+.brew-main-column { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.brew-main-card, .brew-main-card-content { min-width: 0; }
+.brew-main-area[data-editing] .brew-main-card {
+  position: relative;
+  padding: 3px;
+  border: 1px solid var(--skin-border);
+  border-radius: 16px;
+  background: var(--skin-panel);
+}
+.brew-main-area[data-editing] .brew-main-card-content { pointer-events: none; }
+.brew-main-card[data-dragging] { z-index: 3; box-shadow: 0 8px 24px #0007; }
+.brew-main-card-actions { display: flex; align-items: center; gap: 6px; padding-bottom: 2px; }
+.brew-main-card-actions strong { flex: 1; min-width: 0; font-size: 0.875rem; }
+.brew-main-card-actions .brew-main-remove { display: grid; place-items: center; width: 44px; min-height: 44px; padding: 0; }
+.brew-main-empty { min-height: 72px; display: grid; place-items: center; border: 1px dashed var(--skin-border); border-radius: 16px; }
+.brew-main-drop { position: absolute; height: 3px; border-radius: 3px; background: var(--skin-accent); pointer-events: none; z-index: 4; }
+.brew-main-tools { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px 16px; }
+.brew-main-tools p { margin: 0; }
+.brew-main-tools-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.brew-main-tools-actions select, .brew-main-tools-actions button { min-height: 44px; }
+
+.brew-home-controls {
   min-width: 0;
   margin: 0;
   padding: 0;
@@ -3971,6 +4022,23 @@ textarea {
 .brew-station-bag-details dt { color: var(--skin-muted); }
 .brew-station-bag-details dd { margin: 0; }
 
+.brew-steam-elapsed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin-top: 6px;
+  color: var(--skin-muted);
+  font-size: 0.86rem;
+}
+
+.brew-steam-elapsed strong {
+  color: var(--skin-text);
+  font-size: clamp(1.45rem, 3vw, 2.25rem);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
 .de1-scene { position: relative; width: 100%; max-width: 350px; margin: 10px auto; isolation: isolate; }
 .de1-scene::before { content: ""; display: block; padding-bottom: 88.73%; }
 .de1-scene > div, .de1-photo, .de1-tablet-graph { position: absolute; }
@@ -4161,9 +4229,10 @@ textarea {
   .brew-live-overview .brew-shot-metrics { display: grid; gap: 6px; padding: 0; border: 0; }
   .brew-live-overview .brew-shot-metrics div:last-child { text-align: start; }
   .brew-live-chart { padding: 10px; }
-  .brew-home { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .brew-home { gap: 12px; }
+  .brew-main-area { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .brew-main-column[data-side="right"] { grid-row: 1; }
   .brew-home-surface { padding: 13px; }
-  .brew-home .brew-station { grid-row: 1; }
   .brew-home .de1-scene { width: 78%; max-width: 320px; }
   .workflow-more-panel, .menu-collapsed .workflow-more-panel { top: auto; bottom: 74px; left: auto; right: 12px; max-height: calc(100% - 90px); }
   .side-nav > .nav-button { flex-direction: column; justify-content: center; gap: 2px; }

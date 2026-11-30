@@ -1,9 +1,10 @@
-import { useId, useMemo, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import type { ShotSnapshot } from "../api/types";
 import { bagRoastDate, bagTitle, type Bag } from "../lib/bags";
 import { estimatedPourVolume, preferredTimestampMs, shotGraphMeasurements } from "../lib/shotWindow";
 import { BENGLE_PANELS, HANDLE_FINISHES, LIVE_BAG_FIELDS, MACHINE_FINISHES, usesWhiteChassis, type BenglePanel, type BrewHomeSettings } from "../lib/brewHome";
 import { BagArtwork } from "./BagArtwork";
+import type { SteamTiming } from "../state/useSteamTiming";
 
 export type ShotProgress = {
   state: "brewing" | "finishing";
@@ -162,13 +163,37 @@ function formatWeight(value: number): string {
   return new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(value);
 }
 
-export function BrewStation({ appearance, shot, bag, profileTitle, action, steamFlowing }: {
+function SteamElapsed({ elapsedMs, flowingSince }: SteamTiming) {
+  const [now, setNow] = useState(() => performance.now());
+  useEffect(() => {
+    if (flowingSince === null) return;
+    let timer: number;
+    const tick = () => {
+      const current = performance.now();
+      setNow(current);
+      timer = window.setTimeout(tick, 1000 - (elapsedMs + current - flowingSince) % 1000);
+    };
+    tick();
+    return () => window.clearTimeout(timer);
+  }, [elapsedMs, flowingSince]);
+  const seconds = Math.floor((elapsedMs + (flowingSince === null ? 0 : Math.max(0, now - flowingSince))) / 1000);
+  const time = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+
+  return <div className="brew-steam-elapsed">
+    <span>Steam elapsed</span>
+    <strong role="timer" aria-label="Steam elapsed time">{time}</strong>
+  </div>;
+}
+
+export function BrewStation({ appearance, shot, bag, profileTitle, action, steamFlowing, steamTiming, label = "Shot station" }: {
   appearance: BrewHomeSettings;
   shot?: ShotProgress;
   bag?: Bag;
   profileTitle?: string;
   action?: ReactNode;
   steamFlowing?: boolean;
+  steamTiming?: SteamTiming;
+  label?: string;
 }) {
   const paint = appearance.finish === "custom" ? appearance.caseColor : MACHINE_FINISHES[appearance.finish].color;
   const weight = shot?.weight ?? null;
@@ -204,7 +229,7 @@ export function BrewStation({ appearance, shot, bag, profileTitle, action, steam
   });
   const title = bag ? showBagName ? bagTitle(bag) : "Current bag" : shot ? "No bag selected" : machineTitle;
   return (
-    <section className="brew-station" aria-label="Shot station" data-model={appearance.model} data-finish={appearance.finish}
+    <section className="brew-station" aria-label={label} data-model={appearance.model} data-finish={appearance.finish}
       data-chassis={whiteChassis ? "white" : "black"} data-bengle-panel={benglePanel}>
       <header className="brew-station-heading">
         <div className="bag-artwork-row">
@@ -223,6 +248,7 @@ export function BrewStation({ appearance, shot, bag, profileTitle, action, steam
         </div>
         {action}
       </header>
+      {steamTiming && <SteamElapsed {...steamTiming} />}
       <div className="de1-scene" style={style} aria-hidden="true">
         <div className="de1-machine-body"><img className="de1-photo" src={photo} alt="" /></div>
         {!bengle && <>

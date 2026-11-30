@@ -108,8 +108,62 @@ test("brings the bag editor into view every time Edit is pressed", async ({ page
   await expect(field).toBeInViewport({ ratio: 1 });
 });
 
+test("saves an uploaded photo to an existing bag with incomplete details", async ({ page }) => {
+  const api = await mockBags(page);
+  delete api.beans[0].processing;
+  delete api.batches[0].roastDate;
+  const originalBean = structuredClone(api.beans[0]);
+  const beanUpdates: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "PUT" && request.url().endsWith("/api/v1/beans/bean-origin")) beanUpdates.push(request.url());
+  });
+  await page.addInitScript(() => {
+    const decode = HTMLImageElement.prototype.decode;
+    HTMLImageElement.prototype.decode = async function () {
+      if (this.src.startsWith("blob:")) {
+        await new Promise<void>((resolve) => {
+          window.addEventListener("finish-test-photo-decode", () => resolve(), { once: true });
+        });
+      }
+      await decode.call(this);
+    };
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("button", { name: "Bags", exact: true }).click();
+  await page.getByRole("button", { name: "Edit Original Halo" }).click();
+  const form = page.getByRole("form", { name: "Edit a bag" });
+  await expect(form.getByLabel("Process", { exact: true })).toHaveValue("");
+  await expect(form.getByLabel("Roast Date", { exact: true })).toHaveValue("");
+
+  const png = await page.evaluate(() => document.createElement("canvas").toDataURL("image/png").split(",")[1]);
+  await form.getByLabel("Choose photo", { exact: true }).setInputFiles({
+    name: "coffee-bag.png", mimeType: "image/png", buffer: Buffer.from(png, "base64")
+  });
+  const save = form.getByRole("button", { name: "Save", exact: true });
+  await expect(form.getByText("Preparing photo…")).toBeVisible();
+  await expect(save).toBeDisabled();
+  await page.evaluate(() => window.dispatchEvent(new Event("finish-test-photo-decode")));
+  const preview = form.locator(".bag-photo-editor > .bag-artwork-row img");
+  await expect(preview).toBeVisible();
+  const photo = await preview.getAttribute("src");
+  await save.click();
+  await expect(page.getByText("Bag updated", { exact: true })).toBeVisible();
+
+  expect(beanUpdates).toHaveLength(0);
+  expect(api.beans[0]).toEqual(originalBean);
+  expect(api.batches[0]).toMatchObject({ id: "bag-origin", beanId: "bean-origin", roastLevel: "Light", notes: "White peach",
+    extras: { otherApp: { tag: "keep" }, workflowSkin: { name: "Original Halo", photo } } });
+  expect(api.batches[0].roastDate).toBeUndefined();
+  await expect(page.getByRole("region", { name: "Bag library" }).locator(".bag-artwork img")).toHaveAttribute("src", photo!);
+  await page.reload();
+  await expect(page.getByRole("region", { name: "Current bag" }).locator(".bag-artwork img")).toHaveAttribute("src", photo!);
+});
+
 test("captures a front-camera bag photo, automatically reuses it by match, and keeps bag histories", async ({ page }, testInfo) => {
   const api = await mockBags(page);
+  api.batches[0].roastDate = "2026-11-01T00:00:00.000Z";
   await page.addInitScript(() => {
     Object.defineProperty(navigator.mediaDevices, "getUserMedia", { configurable: true, value: async (constraints: MediaStreamConstraints) => {
       if (constraints.audio !== false || typeof constraints.video !== "object" || constraints.video.facingMode !== "user") {
@@ -140,6 +194,7 @@ test("captures a front-camera bag photo, automatically reuses it by match, and k
   await expect(page.getByRole("region", { name: "Bag library" }).locator(".bag-artwork svg")).toHaveCount(1);
   await page.getByRole("button", { name: "Edit Original Halo" }).click();
   let form = page.getByRole("form", { name: "Edit a bag" });
+  await expect(form.getByLabel("Roast Date", { exact: true })).toHaveValue("2026-11-01");
   await form.getByRole("button", { name: "Take photo" }).click();
   await expect.poll(() => form.locator("video").evaluate((video: HTMLVideoElement) => video.videoWidth)).toBe(96);
   await form.getByRole("button", { name: "Capture photo" }).click();
@@ -149,6 +204,7 @@ test("captures a front-camera bag photo, automatically reuses it by match, and k
   await form.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Bag updated")).toBeVisible();
   expect(api.batches[0].extras).toMatchObject({ otherApp: { tag: "keep" }, workflowSkin: { photo } });
+  expect(api.batches[0].roastDate).toBe("2026-11-01T00:00:00.000Z");
   await page.getByRole("button", { name: "Brew", exact: true }).click();
   await expect(page.getByRole("region", { name: "Current bag" }).locator(".bag-artwork img")).toHaveAttribute("src", photo!);
   await expect(page.locator(".brew-widget .bag-artwork img")).toHaveAttribute("src", photo!);

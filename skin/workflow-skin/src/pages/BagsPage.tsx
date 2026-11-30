@@ -85,7 +85,7 @@ export function BagsPage({
   };
 
   const saveDraft = async (bag: Bag) => {
-    if (!isValidBag(bag)) {
+    if (!isValidBag(bag, editingBag)) {
       setStatus({ type: "error", message: "to consider this a bag for suggestions and future features fill all mandatory fields" });
       return;
     }
