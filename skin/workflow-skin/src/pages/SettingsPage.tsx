@@ -5,14 +5,11 @@ import type {
   De1MachineSettings,
   DisplayState,
   Grinder,
-  JsonMap,
-  PluginManifest,
   ProfileRecord,
   SensorListItem,
-  UpdateDe1MachineSettings,
-  VisualizerStatus
+  UpdateDe1MachineSettings
 } from "../api/types";
-import { bagTitle, type Bag } from "../lib/bags";
+import { BAG_FIELDS, BAG_FIELD_LABELS, DEFAULT_REQUIRED_BAG_FIELDS, bagTitle, type Bag } from "../lib/bags";
 import {
   DEFAULT_COMMUNITY_API_BASE_URL,
   DEFAULT_NOTIFICATION_COLOR,
@@ -44,7 +41,7 @@ import {
   topStatusIndicatorIdsForSettings
 } from "../state/skinSettings";
 
-type SettingsSection = "machine" | "app" | "skin" | "wife-mode" | "updates";
+type SettingsSection = "machine" | "skin" | "bags" | "wife-mode" | "updates";
 
 const themeColorFields: Array<{ key: keyof Omit<SkinThemePalette, "name">; label: string }> = [
   { key: "background", label: "Background" },
@@ -111,48 +108,6 @@ function normalizeAdvancedMachineSettingsDraft(settings: De1AdvancedMachineSetti
   };
 }
 
-function pluginLine(plugin: PluginManifest | null | undefined): string {
-  if (!plugin) return "Not installed";
-  const loaded = plugin.loaded ? "Loaded" : "Disabled";
-  const autoLoad = plugin.autoLoad ? "Auto-load on" : "Auto-load off";
-  const version = plugin.version ? `v${plugin.version}` : "version unknown";
-  return `${loaded} · ${autoLoad} · ${version}`;
-}
-
-function hasCredential(settings: JsonMap | null | undefined, key: string): boolean {
-  const value = settings?.[key];
-  return typeof value === "string" && value.trim().length > 0;
-}
-
-function visualizerSettingsLine(settings: JsonMap | null | undefined): string {
-  const credentials = hasCredential(settings, "Username") && hasCredential(settings, "Password") ? "Credentials configured" : "Credentials missing";
-  const autoUpload = settings?.AutoUpload === false ? "Auto upload off" : "Auto upload on";
-  const backSync = settings?.BackSync ? "Back-sync on" : "Back-sync off";
-  return `${credentials} · ${autoUpload} · ${backSync}`;
-}
-
-function statusString(value: unknown): string | null {
-  if (typeof value === "string" && value.trim()) return value;
-  if (typeof value === "number" && Number.isFinite(value)) return String(value);
-  return null;
-}
-
-function visualizerUploadLine(status: VisualizerStatus | null | undefined): string {
-  const reaId = statusString(status?.lastUpload?.reaId);
-  const visId = statusString(status?.lastUpload?.visId);
-  if (reaId && visId) return `Last upload ${visId} from ${reaId}`;
-  return "No upload recorded";
-}
-
-function visualizerSyncLine(status: VisualizerStatus | null | undefined): string {
-  const backError = statusString(status?.backSyncStatus?.lastError);
-  const forwardError = statusString(status?.forwardSyncStatus?.lastError);
-  if (backError || forwardError) return `Sync issue: ${backError ?? forwardError}`;
-  const backResult = statusString(status?.backSyncStatus?.lastResult);
-  const forwardResult = statusString(status?.forwardSyncStatus?.lastResult);
-  return [backResult, forwardResult].filter(Boolean).join(" · ") || "No sync activity";
-}
-
 function brightnessValue(value: number | undefined): number {
   if (typeof value !== "number" || !Number.isFinite(value)) return 8;
   return Math.min(100, Math.max(0, Math.round(value)));
@@ -215,9 +170,6 @@ export function SettingsPage({
   r2Sensor,
   onUpdateSettings,
   displayState,
-  visualizerPlugin,
-  visualizerSettings,
-  visualizerStatus,
   r2RefreshBusy = false,
   onRefreshR2,
   machineSettings,
@@ -238,9 +190,6 @@ export function SettingsPage({
   machineSettings?: De1MachineSettings | null;
   advancedMachineSettings?: De1AdvancedMachineSettings | null;
   flowCalibrationPanel?: ReactNode;
-  visualizerPlugin?: PluginManifest | null;
-  visualizerSettings?: JsonMap | null;
-  visualizerStatus?: VisualizerStatus | null;
   r2RefreshBusy?: boolean;
   onRefreshR2?: () => Promise<void> | void;
   onSaveMachineSettings?: (
@@ -265,6 +214,7 @@ export function SettingsPage({
   const skinFontScale = skinFontScaleValue(draftSettings.skinFontScale);
   const skinThemes = skinThemesForSettings(draftSettings);
   const wifeMode = draftSettings.wifeMode ?? { enabled: false };
+  const requiredBagFields = draftSettings.requiredBagFields ?? DEFAULT_REQUIRED_BAG_FIELDS;
 
   useEffect(() => {
     setDraftSettings(settings);
@@ -370,8 +320,8 @@ export function SettingsPage({
       <div className="settings-tabs" role="tablist" aria-label="Settings sections">
         {[
           ["machine", "Machine settings"],
-          ["app", "App settings"],
           ["skin", "Skin settings"],
+          ["bags", "Bags"],
           ["wife-mode", "Wife Mode"],
           ["updates", "Updates"]
         ].map(([section, label]) => (
@@ -636,19 +586,6 @@ export function SettingsPage({
         </section>
       )}
 
-      {activeSection === "app" && (
-        <section className="settings-section" role="tabpanel" aria-label="App settings">
-          <div className="list-row">
-            <strong>Visualizer</strong>
-            <span>{visualizerPlugin?.name ?? "Visualizer plugin not installed"}</span>
-            <span>{pluginLine(visualizerPlugin)}</span>
-            <span>{visualizerSettingsLine(visualizerSettings)}</span>
-            <span>{visualizerUploadLine(visualizerStatus)}</span>
-            <span>{visualizerSyncLine(visualizerStatus)}</span>
-          </div>
-        </section>
-      )}
-
       {activeSection === "skin" && (
         <section className="settings-section" role="tabpanel" aria-label="Skin settings">
           <MenuLayoutEditor value={draftSettings.menuLayout} onChange={(menuLayout) => updateDraftSettings({ menuLayout })} />
@@ -865,6 +802,22 @@ export function SettingsPage({
           </div>
         </section>
       )}
+
+      {activeSection === "bags" && <section className="settings-section" role="tabpanel" aria-label="Bags">
+        <fieldset className="list-row bag-required-settings">
+          <legend>Required bag fields</legend>
+          <span>Use the same requirements when creating or editing a bag.</span>
+          <div className="bag-required-options">
+            {BAG_FIELDS.map((field) => <label key={field} className="inline-toggle">
+              <input type="checkbox" checked={requiredBagFields.includes(field)} onChange={(event) => {
+                const checked = event.target.checked;
+                updateDraftSettings({ requiredBagFields: BAG_FIELDS.filter((item) => item === field ? checked : requiredBagFields.includes(item)) });
+              }} />
+              {BAG_FIELD_LABELS[field]}
+            </label>)}
+          </div>
+        </fieldset>
+      </section>}
 
       {activeSection === "wife-mode" && <section className="settings-section" role="tabpanel" aria-label="Wife Mode">
         <div className="list-row settings-machine-row">

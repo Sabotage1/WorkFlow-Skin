@@ -2782,10 +2782,18 @@ describe("App shell", () => {
 
     expect(fetchState.fetchMock).toHaveBeenCalledWith("http://localhost:8080/api/v1/machine/state/steam", expect.objectContaining({ method: "PUT" }));
 
+    const countdown = screen.getByRole("timer", { name: "Preset countdown" });
     await act(async () => {
-      vi.advanceTimersByTime(2_000);
-      await Promise.resolve();
-      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(3_000);
+    });
+    expect(countdown).toHaveTextContent("0:02");
+    expect(fetchState.fetchMock).not.toHaveBeenCalledWith("http://localhost:8080/api/v1/machine/state/idle", expect.objectContaining({ method: "PUT" }));
+    fetchState.setMachineState({ connected: true, state: { state: "steam", substate: "pouring" } });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000);
     });
 
     expect(fetchState.fetchMock).toHaveBeenCalledWith("http://localhost:8080/api/v1/machine/state/idle", expect.objectContaining({ method: "PUT" }));
@@ -2885,6 +2893,16 @@ describe("App shell", () => {
 
     await waitFor(() => {
       expect(fetchState.savedSettings.profileWorkflows.p1.steamTimers).toEqual({ small: 20, medium: 38, large: 40 });
+    });
+  });
+
+  it("persists Steam presets when no coffee profile is selected", async () => {
+    const fetchState = mockReaFetch(initialSettings, { workflow: {} });
+    render(<App />);
+    await userEvent.click(await screen.findByRole("button", { name: "Steam" }));
+    fireEvent.change(screen.getByLabelText("Timer seconds Medium jug"), { target: { value: "34" } });
+    await waitFor(() => {
+      expect(fetchState.savedSettings.defaultSteamTimers).toEqual({ small: 20, medium: 34, large: 40 });
     });
   });
 

@@ -1,6 +1,7 @@
 import { normalizeBrewHome, type BrewHomeSettings } from "../lib/brewHome";
 import { normalizeDrinkWorkflows, type DrinkWorkflow } from "../lib/drinkWorkflows";
 import { flowMultiplier } from "../lib/flowCalibration";
+import { BAG_FIELDS, type RequiredBagField } from "../lib/bags";
 
 export interface PresetSlot {
   label: string;
@@ -96,6 +97,7 @@ export interface SkinSettings {
   r2SensorId?: string;
   shownProfileIds: string[];
   profileWorkflows: Record<string, ProfileWorkflowSettings>;
+  defaultSteamTimers?: SteamTimers;
   flowCalibrationUsed?: boolean;
   drinkWorkflows: DrinkWorkflow[];
   lastBeanBatchId?: string;
@@ -116,6 +118,7 @@ export interface SkinSettings {
   showScaleDisconnectionAlerts: boolean;
   notificationDurationSeconds: number;
   notificationColor?: string;
+  requiredBagFields?: RequiredBagField[];
 }
 
 export const DEFAULT_NOTIFICATION_DURATION_SECONDS = 20;
@@ -502,6 +505,9 @@ export function normalizeSkinSettings(value: unknown): SkinSettings {
   if (backgroundColor) settings.skinBackgroundColor = backgroundColor;
   const notificationColor = normalizeColor(value.notificationColor, "");
   if (notificationColor) settings.notificationColor = notificationColor;
+  const requiredBagFields = value.requiredBagFields;
+  if (Array.isArray(requiredBagFields)) settings.requiredBagFields = BAG_FIELDS.filter((field) => requiredBagFields.includes(field));
+  if (isPlainRecord(value.defaultSteamTimers)) settings.defaultSteamTimers = normalizeSteamTimers(value.defaultSteamTimers);
   if (typeof value.startupProfileId === "string") settings.startupProfileId = value.startupProfileId;
   if (isPlainRecord(value.wifeMode)) {
     const mode = value.wifeMode;
@@ -546,11 +552,10 @@ export function isReviewEnabled(settings: SkinSettings, profileId?: string): boo
 }
 
 export function profileWorkflowFor(settings: SkinSettings, profileId?: string): ProfileWorkflowSettings {
-  if (!profileId) return { milkBased: false, steamTimers: cloneSteamTimers(DEFAULT_STEAM_TIMERS) };
-  const workflow = settings.profileWorkflows[profileId];
+  const workflow = profileId ? settings.profileWorkflows[profileId] : undefined;
   return workflow
     ? { ...workflow, steamTimers: cloneSteamTimers(workflow.steamTimers), ...(workflow.brewRecipe ? { brewRecipe: { ...workflow.brewRecipe } } : {}) }
-    : { milkBased: false, steamTimers: cloneSteamTimers(DEFAULT_STEAM_TIMERS) };
+    : { milkBased: false, steamTimers: cloneSteamTimers(settings.defaultSteamTimers ?? DEFAULT_STEAM_TIMERS) };
 }
 
 export function isProfileShown(settings: SkinSettings, profileId?: string): boolean {

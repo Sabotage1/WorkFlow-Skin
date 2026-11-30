@@ -1,3 +1,4 @@
+import type { ComponentProps } from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -11,6 +12,8 @@ import { ProfilesPage } from "../pages/ProfilesPage";
 import { ScreensaverPage } from "../pages/ScreensaverPage";
 import { SettingsPage } from "../pages/SettingsPage";
 import { SteamPage } from "../pages/SteamPage";
+import { useSteamCountdown } from "../state/useSteamCountdown";
+import { useSteamTiming } from "../state/useSteamTiming";
 import { screensaverArt } from "../lib/screensaverArt";
 import { screensaverQuotes } from "../lib/screensaverQuotes";
 import type { ProfileRecord, ShotRecord } from "../api/types";
@@ -364,8 +367,8 @@ describe("BagsPage", () => {
     await userEvent.click(within(form).getByRole("button", { name: "Save" }));
 
     expect(onSaveBag).not.toHaveBeenCalled();
-    expect(screen.getByRole("alert")).toHaveTextContent("to consider this a bag for suggestions and future features fill all mandatory fields");
-    expect(screen.getByText("Mandatory for bag suggestions: roaster, bean, country, process, and roast date.")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Missing Roaster, Bean, Country, Process.");
+    expect(screen.getByText("Fields marked * are required.")).toBeInTheDocument();
   });
 
   it("includes an optional bag name field and marks mandatory bag fields", () => {
@@ -416,7 +419,7 @@ describe("BagsPage", () => {
     expect(screen.getByText("Bean *")).toBeInTheDocument();
     expect(screen.getByText("Country *")).toBeInTheDocument();
     expect(screen.getByText("Process *")).toBeInTheDocument();
-    expect(screen.getByText("Roast Date *")).toBeInTheDocument();
+    expect(screen.getByLabelText("Roast Date")).not.toHaveAttribute("aria-required");
   });
 
   it("edits existing bag records without showing grinder setup", async () => {
@@ -620,10 +623,30 @@ describe("HistoryPage", () => {
   });
 });
 
+function ControlledSteamPage({ onStartSteam, onStopSteam, steamActive = false, steamFlowing = steamActive, ...props }:
+  Omit<ComponentProps<typeof SteamPage>, "countdown" | "onToggleSteam"> & {
+    onStartSteam?: () => void;
+    onStopSteam?: () => void;
+  }) {
+  const timing = useSteamTiming(steamActive, steamFlowing);
+  const countdown = useSteamCountdown({ timers: props.timers, timing, active: steamActive, autoArm: true,
+    onExpire: () => onStopSteam?.() });
+  return <SteamPage {...props} countdown={countdown} steamActive={steamActive} steamFlowing={steamFlowing}
+    onToggleSteam={() => {
+      if (countdown.armed || steamActive) {
+        countdown.disarm();
+        onStopSteam?.();
+      } else {
+        countdown.arm();
+        onStartSteam?.();
+      }
+    }} />;
+}
+
 describe("SteamPage", () => {
   it("shows recent ReaPrime steam history", () => {
     render(
-      <SteamPage
+      <ControlledSteamPage
         {...({
           profileTitle: "Flat white",
           timers: { small: 20, medium: 30, large: 40 },
@@ -645,27 +668,22 @@ describe("SteamPage", () => {
     expect(screen.getByText(/2 samples/i)).toBeInTheDocument();
   });
 
-  it("starts and stops steaming from the selected timer", async () => {
+  it("waits for confirmed steam flow before counting down and stopping at the preset", async () => {
     vi.useFakeTimers();
     const onStartSteam = vi.fn();
     const onStopSteam = vi.fn();
-    render(
-      <SteamPage
-        {...({
-          profileTitle: "Flat white",
-          timers: { small: 2, medium: 30, large: 40 },
-          onReview: vi.fn(),
-          onStartSteam,
-          onStopSteam
-        } as any)}
-      />
-    );
-
+    const props = { profileTitle: "Flat white", timers: { small: 2, medium: 30, large: 40 },
+      onReview: vi.fn(), onStartSteam, onStopSteam };
+    const { rerender } = render(<ControlledSteamPage {...props} />);
     fireEvent.click(within(screen.getByLabelText("Steam timer presets")).getByRole("button", { name: /Small jug/i }));
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
 
     expect(onStartSteam).toHaveBeenCalledTimes(1);
+    rerender(<ControlledSteamPage {...props} steamActive steamFlowing={false} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+    expect(screen.getByRole("timer", { name: "Preset countdown" })).toHaveTextContent("0:02");
     expect(onStopSteam).not.toHaveBeenCalled();
+    rerender(<ControlledSteamPage {...props} steamActive />);
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1_999);
@@ -689,10 +707,10 @@ describe("SteamPage", () => {
       onStartSteam,
       onStopSteam
     };
-    const { rerender } = render(<SteamPage {...props} steamActive={false} />);
+    const { rerender } = render(<ControlledSteamPage {...props} steamActive={false} />);
 
     fireEvent.click(within(screen.getByLabelText("Steam timer presets")).getByRole("button", { name: /Small jug/i }));
-    rerender(<SteamPage {...props} steamActive />);
+    rerender(<ControlledSteamPage {...props} steamActive />);
 
     expect(onStartSteam).not.toHaveBeenCalled();
     expect(onStopSteam).not.toHaveBeenCalled();
@@ -712,7 +730,7 @@ describe("SteamPage", () => {
       onReview: vi.fn(),
       onStartSteam: vi.fn()
     };
-    const { rerender } = render(<SteamPage {...props} onStopSteam={vi.fn()} steamActive />);
+    const { rerender } = render(<ControlledSteamPage {...props} onStopSteam={vi.fn()} steamActive />);
 
     expect(screen.getByText("0:20")).toBeInTheDocument();
 
@@ -720,7 +738,7 @@ describe("SteamPage", () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(500);
       });
-      rerender(<SteamPage {...props} onStopSteam={vi.fn()} steamActive />);
+      rerender(<ControlledSteamPage {...props} onStopSteam={vi.fn()} steamActive />);
     }
 
     expect(screen.getByText("0:18")).toBeInTheDocument();
@@ -729,7 +747,7 @@ describe("SteamPage", () => {
   it("edits, adds, removes, and caps steam timers at four", async () => {
     const onUpdateTimers = vi.fn();
     render(
-      <SteamPage
+      <ControlledSteamPage
         profileTitle="Flat white"
         timers={{ small: 20, medium: 30, large: 40 }}
         onReview={vi.fn()}
@@ -973,21 +991,13 @@ describe("SettingsPage", () => {
     expect(screen.queryByText("Roy Ackerman")).not.toBeInTheDocument();
   });
 
-  it("shows native display controls and Visualizer plugin status", async () => {
+  it("shows native display controls", async () => {
     const onUpdateSettings = vi.fn();
     render(
       <SettingsPage
         {...({
           settings: { ...defaultSkinSettings, keepScreenAwake: true, screensaverBrightness: 8 },
           r2Sensor: null,
-          visualizerPlugin: { id: "visualizer.reaplugin", name: "Visualizer upload", loaded: true, autoLoad: true, version: "1.3.0" },
-          visualizerSettings: { Username: "roy", Password: "secret", AutoUpload: true, BackSync: true },
-          visualizerStatus: {
-            status: { status: "online" },
-            lastUpload: { reaId: "shot-1", visId: "vis-1" },
-            backSyncStatus: { enabled: true, lastResult: "applied 2", lastError: null },
-            forwardSyncStatus: { lastResult: "synced", lastError: null }
-          },
           displayState: { brightness: 72, wakeLockOverride: true },
           onUpdateSettings
         } as any)}
@@ -1006,11 +1016,6 @@ describe("SettingsPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
 
     expect(onUpdateSettings).toHaveBeenLastCalledWith(expect.objectContaining({ screensaverBrightness: 24 }));
-    await userEvent.click(screen.getByRole("tab", { name: "App settings" }));
-    expect(screen.getByText("Visualizer upload")).toBeInTheDocument();
-    expect(screen.getByText("Loaded · Auto-load on · v1.3.0")).toBeInTheDocument();
-    expect(screen.getByText("Credentials configured · Auto upload on · Back-sync on")).toBeInTheDocument();
-    expect(screen.getByText("Last upload vis-1 from shot-1")).toBeInTheDocument();
   });
 
   it("edits the auto sleep timer before saving settings", async () => {
@@ -1263,13 +1268,19 @@ describe("SettingsPage", () => {
     expect(savedSettings.topStatusIndicatorIds).not.toContain("scale");
   });
 
-  it("keeps main menu editing out of app settings", () => {
-    render(<SettingsPage settings={defaultSkinSettings} r2Sensor={null} onUpdateSettings={vi.fn()} />);
-
-    fireEvent.click(screen.getByRole("tab", { name: "App settings" }));
-
-    expect(screen.queryByText("Main menu")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Edit main menu in sidebar" })).not.toBeInTheDocument();
+  it("replaces App settings with a shared required-fields list and one save button", async () => {
+    const onUpdateSettings = vi.fn();
+    render(<SettingsPage settings={defaultSkinSettings} r2Sensor={null} onUpdateSettings={onUpdateSettings} />);
+    expect(screen.queryByRole("tab", { name: "App settings" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Bags" }));
+    const fields = within(screen.getByRole("group", { name: "Required bag fields" }));
+    expect(fields.getByRole("checkbox", { name: "Roast Date" })).not.toBeChecked();
+    expect(fields.getByRole("checkbox", { name: "Roaster" })).toBeChecked();
+    await userEvent.click(fields.getByRole("checkbox", { name: "Country" }));
+    await userEvent.click(fields.getByRole("checkbox", { name: "Notes" }));
+    expect(onUpdateSettings).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    expect(onUpdateSettings).toHaveBeenCalledWith(expect.objectContaining({ requiredBagFields: ["roaster", "bean", "process", "notes"] }));
   });
 });
 

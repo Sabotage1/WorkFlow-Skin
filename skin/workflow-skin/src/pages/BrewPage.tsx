@@ -2,7 +2,6 @@ import { ChevronDown, LayoutGrid, Move, Play, Plus, Workflow as WorkflowIcon } f
 import { useEffect, useId, useMemo, useRef, useState, type ComponentProps } from "react";
 import type { ProfileRecord, ShotRecord, Workflow } from "../api/types";
 import { BrewStation } from "../components/BrewStation";
-import type { SteamTiming } from "../state/useSteamTiming";
 import { BrewBagPicker } from "../components/BrewBagPicker";
 import { BagHistory } from "../components/BagHistory";
 import { BrewWidgetPicker } from "../components/BrewWidgetPicker";
@@ -105,7 +104,6 @@ export function BrewPage({
   shots,
   settings,
   steamFlowing,
-  steamTiming,
   gaugeModel,
   drinkWorkflows = [],
   selectedDrinkWorkflowId,
@@ -127,7 +125,6 @@ export function BrewPage({
   shots: ShotRecord[];
   settings: SkinSettings;
   steamFlowing?: boolean;
-  steamTiming?: SteamTiming;
   gaugeModel?: MachineModel;
   drinkWorkflows?: DrinkWorkflow[];
   selectedDrinkWorkflowId?: string;
@@ -354,7 +351,7 @@ export function BrewPage({
     </section>
   </fieldset>;
 
-  const machineCard = <BrewStation appearance={homeDraft ?? home} steamFlowing={steamFlowing} steamTiming={steamTiming}
+  const machineCard = <BrewStation appearance={homeDraft ?? home} steamFlowing={steamFlowing}
     profileTitle={slots.some((slot) => selectedProfileId && slot.profileId === selectedProfileId) ? undefined : workflow.profile?.title}
     action={arrangingMain ? undefined : homeActions} />;
 
@@ -382,7 +379,7 @@ export function BrewPage({
   const availableMainCards = (Object.keys(BREW_MAIN_CARDS) as BrewMainCard[]).filter((card) => !mainCards.includes(card));
 
   return <div className="brew-home">
-    {!mainCards.includes("machine") && !arrangingMain && (steamTiming ? machineCard : homeActions)}
+    {!mainCards.includes("machine") && !arrangingMain && homeActions}
     {!arrangingMain && mainArea}
     {onSaveHome && homeDraft && homeEditor !== "layout" && <fieldset id="brew-customization" className="brew-customization-editor brew-customization"
       aria-labelledby="brew-customization-title" disabled={savingHome}>

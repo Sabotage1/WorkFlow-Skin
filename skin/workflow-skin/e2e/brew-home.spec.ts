@@ -1,15 +1,18 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { ShotRecord } from "../src/api/types";
 import type { BagAppearance } from "../src/lib/bags";
-import type { SkinSettings } from "../src/state/skinSettings";
+import type { SkinSettings, SteamTimers } from "../src/state/skinSettings";
 
-async function mockStation(page: Page, { targetYield = 36, scale = true, workFlow = false, scaleAlerts, blockOnNoScale = false, bag, machineModel, shots = [] }: {
+async function mockStation(page: Page, { targetYield = 36, scale = true, workFlow = false, scaleAlerts, blockOnNoScale = false, bag, machineModel, shots = [],
+  steamTimers, steamStartPhase = "idle" }: {
   targetYield?: number | null; scale?: boolean; workFlow?: boolean; scaleAlerts?: boolean; blockOnNoScale?: boolean;
   bag?: BagAppearance; machineModel?: string; shots?: ShotRecord[];
+  steamTimers?: SteamTimers; steamStartPhase?: string;
 } = {}) {
   const profile = { title: "Morning espresso", target_weight: targetYield };
   const workflow = { profile, context: { targetDoseWeight: 18, targetYield, beanBatchId: bag ? "bag-1" : undefined } };
-  let settings: Partial<SkinSettings> = { showScaleDisconnectionAlerts: scaleAlerts };
+  let settings: Partial<SkinSettings> = { showScaleDisconnectionAlerts: scaleAlerts,
+    ...(steamTimers ? { profileWorkflows: { p1: { milkBased: true, steamTimers } } } : {}) };
   let mode = "idle";
   let phase = "idle";
   let polledPhase: string | undefined;
@@ -74,7 +77,7 @@ async function mockStation(page: Page, { targetYield = 36, scale = true, workFlo
       return;
     } else if (request.method() === "PUT" && path.startsWith("/api/v1/machine/state/")) {
       mode = path.split("/").pop()!;
-      phase = mode === "espresso" ? "pouring" : "idle";
+      phase = mode === "espresso" ? "pouring" : mode === "steam" ? steamStartPhase : "idle";
       stateCommands.push(mode);
     }
     else if (path === "/api/v1/devices") body = [{ id: "de1", type: "machine", state: "connected" }];
@@ -854,33 +857,68 @@ const steamAppearances = [
   { model: "bengle", finish: "gold", x: 0.848, y: 0.698, angle: -7 }
 ] as const;
 
-test("keeps the elapsed steam timer with the machine across Brew and Steam", async ({ page }, testInfo) => {
-  const api = await mockStation(page);
+test("shows a draggable Steam popup with shared presets and waits for actual steam flow", async ({ page }, testInfo) => {
+  const api = await mockStation(page, { steamTimers: { cortado: 18, medium: 32, large: 44 }, steamStartPhase: "heating" });
   await page.goto("/");
   await page.getByRole("button", { name: "Customize home" }).click();
   await page.getByLabel("Machine model").selectOption("bengle");
   await page.getByLabel("Bengle panels").selectOption("silver");
   await page.getByRole("button", { name: "Save home" }).click();
 
-  const brewStation = page.getByRole("region", { name: "Shot station" });
-  const brewClock = brewStation.getByRole("timer", { name: "Steam elapsed time" });
-  await expect(brewClock).toHaveCount(0);
+  const popup = page.getByRole("complementary", { name: "Floating steam panel" });
+  const brewClock = popup.getByRole("timer", { name: "Steam elapsed time" });
+  const countdown = page.getByRole("timer", { name: "Preset countdown" });
+  await expect(popup).toHaveCount(0);
   api.setMode("steam", "preparingForShot");
   await expect(brewClock).toHaveText("0:00");
-  await expect(brewStation.locator(".steam-spray")).toHaveCount(0);
+  await expect(popup.locator(".steam-spray")).toHaveCount(0);
+  const presets = popup.getByRole("group", { name: "Steam timer presets" });
+  await expect(presets.getByRole("button")).toHaveCount(3);
+  await expect(presets.getByRole("button", { name: "Cortado 18s" })).toBeVisible();
+  await expect(presets.getByRole("button", { name: "Medium jug 32s" })).toBeVisible();
+  await expect(presets.getByRole("button", { name: "Large jug 44s" })).toBeVisible();
+
+  const grip = popup.getByRole("button", { name: "Move steam panel" });
+  const before = (await popup.boundingBox())!;
+  const handle = (await grip.boundingBox())!;
+  const x = Math.round(handle.x + handle.width / 2);
+  const y = Math.round(handle.y + handle.height / 2);
+  const touch = testInfo.project.name === "tablet" ? await page.context().newCDPSession(page) : undefined;
+  if (touch) {
+    await touch.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x - 130, y: y - 80 }] });
+  } else {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - 130, y - 80, { steps: 8 });
+  }
+  await expect.poll(async () => (await popup.boundingBox())!.x).toBeLessThan(before.x - 110);
+  if (touch) {
+    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await touch.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+  } else await page.mouse.up();
+  const moved = (await popup.boundingBox())!;
+  expect(moved.y).toBeGreaterThanOrEqual(8);
+  expect(moved.x).toBeGreaterThanOrEqual(8);
+
+  await presets.getByRole("button", { name: "Cortado 18s" }).click();
+  await expect(countdown).toHaveText("0:18");
   api.setMode("steam", "pouring");
-  await expect(brewStation.locator(".steam-spray")).toBeVisible();
+  await expect(popup.locator(".steam-spray")).toBeVisible();
   await expect(brewClock).not.toHaveText("0:00");
 
   api.setMode("steam", "pausedSteam");
-  await expect(brewStation.locator(".steam-spray")).toHaveCount(0);
+  await expect(popup.locator(".steam-spray")).toHaveCount(0);
   const pausedAt = await brewClock.textContent();
-  await page.getByRole("button", { name: "Steam", exact: true }).click();
+  const countdownAtPause = await countdown.textContent();
+  await popup.getByRole("button", { name: "Open Steam" }).click();
+  await expect(popup).toHaveCount(0);
   const steamStation = page.getByRole("region", { name: "Steam station" });
   const steamClock = steamStation.getByRole("timer", { name: "Steam elapsed time" });
   await expect(steamStation).toHaveAttribute("data-bengle-panel", "silver");
   await expect(steamClock).toHaveText(pausedAt!);
-  await expect(page.getByRole("timer", { name: "Preset countdown" })).toBeVisible();
+  await expect(countdown).toHaveText(countdownAtPause!);
   await page.waitForTimeout(1100);
   await expect(steamClock).toHaveText(pausedAt!);
 
@@ -890,13 +928,26 @@ test("keeps the elapsed steam timer with the machine across Brew and Steam", asy
   await expect(steamClock).toBeInViewport();
   await expect(steamStation.locator(".steam-spray")).toBeInViewport();
   await page.locator(".steam-workspace").screenshot({ path: testInfo.outputPath("steam-workspace.png"), animations: "disabled" });
+  await page.getByRole("button", { name: "Brew", exact: true }).click();
+  await expect(popup).toBeVisible();
+  expect((await popup.boundingBox())!.x).toBeCloseTo(moved.x, 0);
+  await popup.screenshot({ path: testInfo.outputPath("steam-popup.png"), animations: "disabled" });
   api.setMode("idle", "idle");
+  await expect(popup).toHaveCount(0);
+  await page.getByRole("button", { name: "Steam", exact: true }).click();
   await expect(steamClock).toHaveCount(0);
 
   await page.getByRole("button", { name: "Start", exact: true }).click();
   await expect.poll(() => api.stateCommands).toEqual(["steam"]);
   await expect(steamClock).toHaveText("0:00");
+  await expect(page.getByText("Waiting for steam flow")).toBeVisible();
+  await page.waitForTimeout(1100);
+  await expect(countdown).toHaveText("0:18");
+  await expect(steamClock).toHaveText("0:00");
+  await expect(steamStation.locator(".steam-spray")).toHaveCount(0);
+  api.setMode("steam", "pouring");
   await expect(steamStation.locator(".steam-spray")).toBeVisible();
+  await expect(countdown).not.toHaveText("0:18");
   await page.getByRole("button", { name: "Pause", exact: true }).click();
   await expect.poll(() => api.stateCommands).toEqual(["steam", "idle"]);
   await expect(steamClock).toHaveCount(0);

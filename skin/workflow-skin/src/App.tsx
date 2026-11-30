@@ -96,9 +96,11 @@ import { machineTimestampMs, scaleTimestampMs, shotWindowDurationSeconds } from 
 import { UpdatesPanel } from "./components/UpdatesPanel";
 import { useSoftwareUpdates } from "./state/useSoftwareUpdates";
 import { SteamPage } from "./pages/SteamPage";
+import { SteamPopup } from "./components/SteamPopup";
 import { WorkflowsPage } from "./pages/WorkflowsPage";
 import {
   DEFAULT_WIFE_MODE_LABEL,
+  DEFAULT_STEAM_TIMERS,
   MAIN_MENU_ITEM_LABELS,
   SKIN_NAMESPACE,
   activeSkinTheme,
@@ -126,6 +128,7 @@ import {
 import { useLiveTelemetry } from "./state/useLiveTelemetry";
 import { useReaData } from "./state/useReaData";
 import { useSteamTiming } from "./state/useSteamTiming";
+import { useSteamCountdown } from "./state/useSteamCountdown";
 import { useScaleShotFallback } from "./state/useScaleShotFallback";
 
 type Page = MainMenuItemId;
@@ -874,7 +877,9 @@ export function App() {
     : latestShot;
   const reviewPending = Boolean(reviewShot && pendingCompletedReview?.shot.id === reviewShot.id);
   const activeProfileWorkflow = profileWorkflowFor(data.settings, workflowPageProfileId);
-  const visualizerPlugin = data.plugins?.find((plugin) => plugin.id === "visualizer.reaplugin") ?? null;
+  const steamProfileId = selectedProfileId ?? lastCompletedProfileId;
+  const steamTimers = (steamProfileId && data.settings.profileWorkflows[steamProfileId]?.steamTimers)
+    || data.settings.defaultSteamTimers || DEFAULT_STEAM_TIMERS;
   const machineLiveConfirmed = !liveTelemetry.machineVerificationActive || liveTelemetry.machineStreamConnected;
   const topLiveMachine = liveTelemetry.machineStreamConnected ? liveTelemetry.machineSnapshot ?? undefined : undefined;
   const liveMachineState = liveTelemetry.machineStreamConnected ? topLiveMachine?.state ?? liveTelemetry.machineMode : null;
@@ -1030,8 +1035,16 @@ export function App() {
   const steamingMilk = isSteamingMode(currentMachineMode);
   // Follow the live phase for the visual so a short puff between polls is visible.
   const steamMode = liveMachineState?.state ? liveMachineState : resolvedMachineMode;
+  const steamActive = isSteamingMode(steamMode.state);
   const steamFlowing = isSteamFlowing(steamMode);
-  const steamTiming = useSteamTiming(isSteamingMode(steamMode.state), steamFlowing);
+  const steamTiming = useSteamTiming(steamActive, steamFlowing);
+  const steamCountdown = useSteamCountdown({
+    timers: steamTimers,
+    timing: steamTiming,
+    active: steamActive,
+    autoArm: page === "steam" && !drinkWorkflowBusy,
+    onExpire: () => void stopSteam()
+  });
   const manualScaleRetareAllowedRef = useRef(false);
   manualScaleRetareAllowedRef.current =
     !brewingCoffee && !steamingMilk && compactMachineMode(currentMachineMode) !== "hotwater" &&
@@ -1987,7 +2000,7 @@ export function App() {
       liveMode: liveTelemetry.machineStreamConnected ? liveTelemetry.machineMode?.state : undefined,
       // Keep the fresh idle read until the slower cached snapshot catches up.
       // Clearing it earlier can repeatedly resurrect the previous espresso.
-      hasCompletedActivity: Boolean(brewCaptureRef.current) || sequencedBrewActive || sequencedBrewFinished ||
+      hasCompletedActivity: steamCountdown.armed || Boolean(brewCaptureRef.current) || sequencedBrewActive || sequencedBrewFinished ||
         Boolean(fastMachineState && !liveTelemetry.machineStreamConnected && data.machineState?.state?.state !== fastMachineState.state?.state)
     });
     if (!shouldPoll) {
@@ -2009,7 +2022,7 @@ export function App() {
       cancelled = true;
       window.clearInterval(interval);
     };
-  }, [api, currentMachineMode, data.loaded, data.machineState?.state?.state, fastMachineState?.state?.state, liveTelemetry.machineMode?.state, liveTelemetry.machineStreamConnected, page, sequencedBrewActive, sequencedBrewFinished]);
+  }, [api, currentMachineMode, data.loaded, data.machineState?.state?.state, fastMachineState?.state?.state, liveTelemetry.machineMode?.state, liveTelemetry.machineStreamConnected, page, sequencedBrewActive, sequencedBrewFinished, steamCountdown.armed]);
 
   const reviewCompletedBrew = useCallback(
     (completed: BrewCapture) => {
@@ -3001,17 +3014,17 @@ export function App() {
     const beanPatch = {
       roaster: bag.roaster !== existing.roaster ? bag.roaster?.trim() ?? "" : undefined,
       name: bag.bean !== existing.bean ? bag.bean?.trim() ?? "" : undefined,
-      country: bag.country !== existing.country ? bag.country?.trim() || undefined : undefined,
-      region: bag.region !== existing.region ? bag.region?.trim() || undefined : undefined,
-      processing: bag.process !== existing.process ? bag.process?.trim() || undefined : undefined,
-      notes: bag.notes !== existing.notes ? bag.notes?.trim() || undefined : undefined
+      country: bag.country !== existing.country ? bag.country?.trim() || null : undefined,
+      region: bag.region !== existing.region ? bag.region?.trim() || null : undefined,
+      processing: bag.process !== existing.process ? bag.process?.trim() || null : undefined,
+      notes: bag.notes !== existing.notes ? bag.notes?.trim() || null : undefined
     };
     await Promise.all([
       Object.values(beanPatch).some((field) => field !== undefined) ? api.updateBean(bag.beanId, beanPatch) : undefined,
       api.updateBatch(bag.id, {
-        roastDate: bag.roastDate !== existing.roastDate ? dateOnlyToIsoDateTime(bag.roastDate) : undefined,
-        roastLevel: bag.roastLevel !== existing.roastLevel ? bag.roastLevel?.trim() || undefined : undefined,
-        notes: bag.notes !== existing.notes ? bag.notes?.trim() || undefined : undefined,
+        roastDate: bag.roastDate !== existing.roastDate ? dateOnlyToIsoDateTime(bag.roastDate) ?? null : undefined,
+        roastLevel: bag.roastLevel !== existing.roastLevel ? bag.roastLevel?.trim() || null : undefined,
+        notes: bag.notes !== existing.notes ? bag.notes?.trim() || null : undefined,
         extras: bagBatchExtras(bag, data.batches.find(({ id }) => id === bag.id)?.extras ?? {})
       })
     ]);
@@ -3163,8 +3176,10 @@ export function App() {
     try {
       await api.requestMachineState("steam");
       setStatus({ type: "success", message: "Steam started." });
+      return true;
     } catch (error) {
       setStatus({ type: "error", message: `Could not start steam: ${errorMessage(error)}` });
+      return false;
     }
   };
 
@@ -3175,6 +3190,16 @@ export function App() {
     } catch (error) {
       setStatus({ type: "error", message: `Could not stop steam: ${errorMessage(error)}` });
     }
+  };
+
+  const toggleSteam = async () => {
+    if (steamActive || steamCountdown.armed) {
+      steamCountdown.disarm();
+      await stopSteam();
+      return;
+    }
+    steamCountdown.arm();
+    if (!(await startSteam())) steamCountdown.disarm();
   };
 
   const reconnectR2ForMeasurement = async (sensorId: string): Promise<string> => {
@@ -3783,6 +3808,9 @@ export function App() {
   return (
     <main className={data.settings.menuCollapsed ? "app-shell apple-skin menu-collapsed" : "app-shell apple-skin"} style={shellStyle}>
       {!editingSlot && notifications}
+      <SteamPopup visible={page !== "steam" && steamActive} appearance={data.settings.brewHome}
+        flowing={steamFlowing} timing={steamTiming} timers={steamTimers} countdown={steamCountdown}
+        onOpenSteam={() => navigateFromMenu("steam")} />
       {waterLow && waterRefillVisible && !waterRefillAcknowledged && !waterRefillAlertSuppressed && (
         <WaterRefillOverlay detail={waterLowDetail} onConfirm={confirmWaterRefill} />
       )}
@@ -3900,7 +3928,6 @@ export function App() {
             shots={data.shots}
             settings={data.settings}
             steamFlowing={steamFlowing}
-            steamTiming={steamTiming}
             gaugeModel={brewGaugeModel}
             drinkWorkflows={data.settings.drinkWorkflows}
             selectedDrinkWorkflowId={selectedPresetWorkflowId}
@@ -4004,7 +4031,7 @@ export function App() {
           brewGauges={brewingCoffee ? data.settings.brewHome : undefined}
           gaugeModel={brewGaugeModel}
           station={<BrewStation appearance={data.settings.brewHome} shot={liveStationShot} bag={liveBag} steamFlowing={steamFlowing}
-            steamTiming={steamTiming} profileTitle={activeProfile?.profile.title ?? data.workflow.profile?.title} />}
+            profileTitle={activeProfile?.profile.title ?? data.workflow.profile?.title} />}
         />}
         {page === "review" &&
           (reviewShot ? (
@@ -4036,15 +4063,16 @@ export function App() {
         {page === "steam" && (
           <SteamPage
             profileTitle={activeProfile?.profile.title ?? data.workflow.profile?.title ?? "Milk profile"}
-            timers={activeProfileWorkflow.steamTimers}
+            timers={steamTimers}
             onReview={() => setPage("review")}
-            onStartSteam={startSteam}
-            onStopSteam={stopSteam}
+            countdown={steamCountdown}
+            onToggleSteam={() => void toggleSteam()}
             onUpdateTimers={(steamTimers) => {
-              if (!workflowPageProfileId) return;
-              void updateProfileWorkflow(workflowPageProfileId, { ...activeProfileWorkflow, steamTimers });
+              if (steamProfileId) void updateProfileWorkflow(steamProfileId, { ...activeProfileWorkflow, steamTimers });
+              else void persistSettings({ ...data.settings, defaultSteamTimers: steamTimers });
             }}
-            steamActive={steamingMilk}
+            steamActive={steamActive}
+            steamFlowing={steamFlowing}
             station={<BrewStation appearance={data.settings.brewHome} label="Steam station" steamFlowing={steamFlowing} steamTiming={steamTiming} />}
             steamHistory={data.steams ?? []}
           />
@@ -4052,6 +4080,7 @@ export function App() {
         {page === "bags" && (
           <BagsPage
             bags={data.bags}
+            requiredBagFields={data.settings.requiredBagFields}
             onSaveBag={saveBag}
             onUpdateBag={updateBag}
             onArchiveBag={archiveBag}
@@ -4137,9 +4166,6 @@ export function App() {
               loadedTest={loadedFlowTest} read={() => flowCalibration.read()} saveDefault={(value) => flowCalibration.saveDefault(value)}
               saveProfile={saveProfileFlowCalibration} loadTest={loadFlowTest} restoreTest={restoreFlowTest} readTest={readFlowTest}
               applyCorrection={applyFlowTestCorrection} />}
-            visualizerPlugin={visualizerPlugin}
-            visualizerSettings={data.visualizerSettings}
-            visualizerStatus={data.visualizerStatus}
             r2RefreshBusy={r2RefreshBusy}
             onRefreshR2={refreshR2Sensor}
             onSaveMachineSettings={saveMachineSettings}

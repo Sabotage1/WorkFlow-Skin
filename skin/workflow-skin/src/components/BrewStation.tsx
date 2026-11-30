@@ -4,6 +4,7 @@ import { bagRoastDate, bagTitle, type Bag } from "../lib/bags";
 import { estimatedPourVolume, preferredTimestampMs, shotGraphMeasurements } from "../lib/shotWindow";
 import { BENGLE_PANELS, HANDLE_FINISHES, LIVE_BAG_FIELDS, MACHINE_FINISHES, usesWhiteChassis, type BenglePanel, type BrewHomeSettings } from "../lib/brewHome";
 import { BagArtwork } from "./BagArtwork";
+import { formatSteamTime } from "../lib/steamTimers";
 import type { SteamTiming } from "../state/useSteamTiming";
 
 export type ShotProgress = {
@@ -177,11 +178,10 @@ function SteamElapsed({ elapsedMs, flowingSince }: SteamTiming) {
     return () => window.clearTimeout(timer);
   }, [elapsedMs, flowingSince]);
   const seconds = Math.floor((elapsedMs + (flowingSince === null ? 0 : Math.max(0, now - flowingSince))) / 1000);
-  const time = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
   return <div className="brew-steam-elapsed">
     <span>Steam elapsed</span>
-    <strong role="timer" aria-label="Steam elapsed time">{time}</strong>
+    <strong role="timer" aria-label="Steam elapsed time">{formatSteamTime(seconds)}</strong>
   </div>;
 }
 

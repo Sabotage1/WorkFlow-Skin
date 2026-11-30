@@ -43,11 +43,18 @@ export interface CreateBatchPayload {
   extras?: JsonMap;
 }
 
-export interface UpdateBeanPayload extends Partial<CreateBeanPayload> {
+export interface UpdateBeanPayload extends Partial<Omit<CreateBeanPayload, "country" | "region" | "processing" | "notes">> {
+  country?: string | null;
+  region?: string | null;
+  processing?: string | null;
+  notes?: string | null;
   archived?: boolean;
 }
 
-export interface UpdateBatchPayload extends Partial<CreateBatchPayload> {
+export interface UpdateBatchPayload extends Partial<Omit<CreateBatchPayload, "roastDate" | "roastLevel" | "notes">> {
+  roastDate?: string | null;
+  roastLevel?: string | null;
+  notes?: string | null;
   archived?: boolean;
   openDate?: string;
   weight?: number;

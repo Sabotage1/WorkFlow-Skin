@@ -122,10 +122,25 @@ export function bagPhotoMatches(draft: Pick<Bag, "roaster" | "name" | "bean">, b
   });
 }
 
-const requiredBagFields = ["roaster", "bean", "country", "roastDate", "process"] as const;
+export const BAG_FIELD_LABELS = {
+  roaster: "Roaster",
+  name: "Bag Name",
+  bean: "Bean",
+  country: "Country",
+  region: "Region",
+  process: "Process",
+  roastDate: "Roast Date",
+  roastLevel: "Roast Level",
+  notes: "Notes",
+  photo: "Bag Photo"
+} as const;
 
-export function isValidBag(bag: Bag, existing?: Bag): boolean {
-  return requiredBagFields.every((field) => Boolean(bag[field]?.trim()) || (existing && !existing[field]?.trim()));
+export type RequiredBagField = keyof typeof BAG_FIELD_LABELS;
+export const BAG_FIELDS = Object.keys(BAG_FIELD_LABELS) as RequiredBagField[];
+export const DEFAULT_REQUIRED_BAG_FIELDS: readonly RequiredBagField[] = ["roaster", "bean", "country", "process"];
+
+export function missingBagFields(bag: Bag, fields: readonly RequiredBagField[] = DEFAULT_REQUIRED_BAG_FIELDS): RequiredBagField[] {
+  return fields.filter((field) => !bag[field]?.trim());
 }
 
 function normalizeFilter(filter: string | undefined): string | undefined {
