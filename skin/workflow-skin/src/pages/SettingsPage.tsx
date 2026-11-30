@@ -215,6 +215,7 @@ export function SettingsPage({
   const skinThemes = skinThemesForSettings(draftSettings);
   const wifeMode = draftSettings.wifeMode ?? { enabled: false };
   const requiredBagFields = draftSettings.requiredBagFields ?? DEFAULT_REQUIRED_BAG_FIELDS;
+  const { presetSlotCount } = draftSettings;
 
   useEffect(() => {
     setDraftSettings(settings);
@@ -245,27 +246,9 @@ export function SettingsPage({
     setAdvancedMachineDraft((current) => ({ ...current, ...patch }));
   };
 
-  const updatePresetCount = (value: string) => {
-    if (!value.trim()) {
-      setDraftSettings((current) => ({ ...current, presetSlotCount: Number.NaN }));
-      return;
-    }
-    const parsed = Number(value);
-    if (!Number.isFinite(parsed)) {
-      setDraftSettings((current) => ({ ...current, presetSlotCount: Number.NaN }));
-      return;
-    }
-    const presetSlotCount = Math.min(MAX_PRESET_SLOT_COUNT, Math.max(MIN_PRESET_SLOT_COUNT, Math.round(parsed)));
-    setDraftSettings((current) => ({
-      ...current,
-      presetSlotCount,
-      presetSlots: ensurePresetSlots(current.presetSlots, presetSlotCount)
-    }));
-  };
-
   const updatePresetTitle = (index: number, label: string) => {
     setDraftSettings((current) => {
-      const slots = ensurePresetSlots(current.presetSlots, current.presetSlotCount);
+      const slots = ensurePresetSlots(current.presetSlots, current.presetSlotCount, { normalizeLabels: false });
       slots[index] = { ...slots[index], label };
       return { ...current, presetSlots: slots };
     });
@@ -761,20 +744,24 @@ export function SettingsPage({
           </div>
           <div className="list-row settings-update-row">
             <strong>Main page presets</strong>
-            <label className="settings-field">
-              Preset cards on main page
-              <input
-                aria-label="Preset cards on main page"
-                type="number"
-                min={MIN_PRESET_SLOT_COUNT}
-                max={MAX_PRESET_SLOT_COUNT}
-                value={numberInputValue(draftSettings.presetSlotCount)}
-                onChange={(event) => updatePresetCount(event.target.value)}
-              />
+            <label className="settings-field settings-slider-field">
+              <span>Preset cards on main page</span>
+              <span className="settings-slider-row">
+                <input
+                  aria-label="Preset cards on main page"
+                  type="range"
+                  min={MIN_PRESET_SLOT_COUNT}
+                  max={MAX_PRESET_SLOT_COUNT}
+                  step={1}
+                  value={presetSlotCount}
+                  onChange={(event) => updateDraftSettings({ presetSlotCount: event.currentTarget.valueAsNumber })}
+                />
+                <strong className="settings-slider-value" aria-hidden="true">{presetSlotCount}</strong>
+              </span>
             </label>
             <div className="settings-preset-title-grid">
-              {ensurePresetSlots(draftSettings.presetSlots, Number.isFinite(draftSettings.presetSlotCount) ? draftSettings.presetSlotCount : 0)
-                .slice(0, Number.isFinite(draftSettings.presetSlotCount) ? draftSettings.presetSlotCount : 0)
+              {ensurePresetSlots(draftSettings.presetSlots, presetSlotCount, { normalizeLabels: false })
+                .slice(0, presetSlotCount)
                 .map((slot, index) => (
                   <label className="settings-field" key={index}>
                     Preset {index + 1} title

@@ -339,12 +339,14 @@ export function defaultPresetLabel(index: number): string {
   return DEFAULT_PRESET_SLOTS[index]?.label ?? `Preset ${index + 1}`;
 }
 
-export function ensurePresetSlots(slots: PresetSlot[], count: number): PresetSlot[] {
+export function ensurePresetSlots(slots: PresetSlot[], count: number, { normalizeLabels = true } = {}): PresetSlot[] {
   const next = clonePresetSlots(slots);
   while (next.length < count) {
     next.push({ label: defaultPresetLabel(next.length) });
   }
-  return next.map((slot, index) => ({ ...slot, label: slot.label.trim() || defaultPresetLabel(index) }));
+  return normalizeLabels
+    ? next.map((slot, index) => ({ ...slot, label: slot.label.trim() || defaultPresetLabel(index) }))
+    : next;
 }
 
 export function visiblePresetSlots(settings: SkinSettings): PresetSlot[] {

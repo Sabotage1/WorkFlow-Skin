@@ -56,7 +56,7 @@ async function mockStation(page: Page, { targetYield = 36, scale = true, workFlo
     let body: unknown = {};
     if (/\/api\/v1\/(store|kv)\/workflow-skin\/settings$/.test(path)) {
       if (request.method() !== "GET") settings = request.postDataJSON();
-      body = { ...settings, presetSlots: [workFlow ? { label: "Morning", drinkWorkflowId: "wf1" } : { label: "Morning", profileId: "p1" }],
+      body = { ...settings, presetSlots: settings.presetSlots ?? [workFlow ? { label: "Morning", drinkWorkflowId: "wf1" } : { label: "Morning", profileId: "p1" }],
         ...(workFlow ? { drinkWorkflows: [{ id: "wf1", name: "No-scale test", steps: [{ type: "brew", id: "brew1", profileId: "p1" }] }] } : {}),
         shownProfileIds: ["p1"], autoSleepMinutes: 0 };
     } else if (path === "/api/v1/workflow") body = workflow;
@@ -525,6 +525,48 @@ test("edits menu placement and order, then restores the layout on reload", async
   const more = page.getByRole("region", { name: "More destinations" });
   await expect(more.getByRole("button")).toHaveText(["Work Flows", "Bags", "Grinders", "Settings", "Community"]);
   await expect(page.getByRole("button", { name: "Steam", exact: true })).toHaveCount(0);
+});
+
+test("sets the Brew preset count with a slider and replaces a generated title", async ({ page }, testInfo) => {
+  await mockStation(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("tab", { name: "Skin settings" }).click();
+  const count = page.getByRole("slider", { name: "Preset cards on main page" });
+  await expect(count).toHaveValue("4");
+  if (testInfo.project.name === "tablet") {
+    const touch = await page.context().newCDPSession(page);
+    await touch.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+    await count.evaluate((input) => input.scrollIntoView({ block: "center" }));
+    await count.click({ trial: true });
+    const bounds = (await count.boundingBox())!;
+    const y = bounds.y + bounds.height / 2;
+    const startX = bounds.x + 11 + (bounds.width - 22) * 3 / 7;
+    const endX = bounds.x + bounds.width - 11;
+    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: startX, y }] });
+    for (let i = 1; i <= 5; i += 1) {
+      await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: startX + (endX - startX) * i / 5, y }] });
+    }
+    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await touch.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+  } else {
+    await count.press("End");
+  }
+  await expect(count).toHaveValue("8");
+  const title = page.getByRole("textbox", { name: "Preset 5 title" });
+  await expect(title).toHaveValue("Preset 5");
+  await title.clear();
+  await expect(title).toHaveValue("");
+  await title.pressSequentially("Weekend espresso");
+  await expect(title).toHaveValue("Weekend espresso");
+  await page.getByRole("button", { name: "Save settings", exact: true }).click();
+  await expect(page.getByText("Settings saved.", { exact: true })).toBeVisible();
+
+  await page.reload();
+  const presets = page.getByRole("region", { name: "Presets" });
+  await expect(presets.locator(".preset-button")).toHaveCount(8);
+  await expect(presets.getByText("Weekend espresso", { exact: true })).toBeVisible();
 });
 
 test("keeps the gradient when changing or resetting the background color", async ({ page }) => {

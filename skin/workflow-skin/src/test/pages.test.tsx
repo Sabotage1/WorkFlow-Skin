@@ -1197,7 +1197,7 @@ describe("SettingsPage", () => {
     );
 
     await userEvent.click(screen.getByRole("tab", { name: "Skin settings" }));
-    fireEvent.change(screen.getByLabelText("Preset cards on main page"), { target: { value: "3" } });
+    fireEvent.change(screen.getByRole("slider", { name: "Preset cards on main page" }), { target: { value: "3" } });
     fireEvent.change(screen.getByLabelText("Preset 2 title"), { target: { value: "Milk" } });
 
     expect(onUpdateSettings).not.toHaveBeenCalled();
@@ -1215,27 +1215,39 @@ describe("SettingsPage", () => {
     );
   });
 
-  it("lets preset count be cleared and retyped before saving eight main-page presets", async () => {
+  it("keeps a cleared preset title editable and preserves the draft when the slider moves", async () => {
     const onUpdateSettings = vi.fn();
     render(<SettingsPage settings={defaultSkinSettings} r2Sensor={null} onUpdateSettings={onUpdateSettings} />);
 
     await userEvent.click(screen.getByRole("tab", { name: "Skin settings" }));
-    const presetCount = screen.getByLabelText("Preset cards on main page") as HTMLInputElement;
-    await userEvent.clear(presetCount);
+    const presetCount = screen.getByRole("slider", { name: "Preset cards on main page" });
+    expect(presetCount).toHaveValue("4");
+    expect(presetCount).toHaveAttribute("min", "1");
+    expect(presetCount).toHaveAttribute("max", "8");
+    fireEvent.change(presetCount, { target: { value: "5" } });
+    const title = screen.getByRole("textbox", { name: "Preset 5 title" });
+    expect(title).toHaveValue("Preset 5");
+    await userEvent.clear(title);
+    expect(title).toHaveValue("");
 
-    expect(presetCount.value).toBe("");
+    fireEvent.change(presetCount, { target: { value: "4" } });
+    expect(screen.queryByRole("textbox", { name: "Preset 5 title" })).not.toBeInTheDocument();
+    fireEvent.change(presetCount, { target: { value: "8" } });
+    const restoredTitle = screen.getByRole("textbox", { name: "Preset 5 title" });
+    expect(restoredTitle).toHaveValue("");
+    await userEvent.type(restoredTitle, "Weekend espresso");
+    expect(restoredTitle).toHaveValue("Weekend espresso");
+    await userEvent.clear(screen.getByRole("textbox", { name: "Preset 8 title" }));
 
-    await userEvent.type(presetCount, "8");
-
-    expect(presetCount.value).toBe("8");
-    expect(screen.getByLabelText("Preset 8 title")).toBeInTheDocument();
+    expect(presetCount).toHaveValue("8");
+    expect(onUpdateSettings).not.toHaveBeenCalled();
 
     await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
 
     expect(onUpdateSettings).toHaveBeenLastCalledWith(
       expect.objectContaining({
         presetSlotCount: 8,
-        presetSlots: expect.arrayContaining([expect.objectContaining({ label: "Preset 8" })])
+        presetSlots: expect.arrayContaining([{ label: "Weekend espresso" }, { label: "Preset 8" }])
       })
     );
   });
