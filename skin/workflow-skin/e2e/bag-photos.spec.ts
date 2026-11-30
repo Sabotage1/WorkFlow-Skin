@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { Bean, BeanBatch, ShotRecord, Workflow } from "../src/api/types";
+import type { Bean, BeanBatch, ProfileRecord, ShotRecord, Workflow } from "../src/api/types";
 import type { GrindEntry } from "../src/lib/bags";
 import type { SkinSettings } from "../src/state/skinSettings";
 
@@ -15,6 +15,7 @@ async function mockBags(page: Page, sourcePhoto?: string) {
       extras: { otherApp: { tag: "keep" }, workflowSkin: { name: "Original Halo", photo: sourcePhoto } } },
     { id: "bag-archive", beanId: "bean-archive", archived: true, extras: { workflowSkin: { name: "Archived Reserve", photo: "data:image/jpeg;base64,YQ==" } } }
   ];
+  const profiles: ProfileRecord[] = [];
   const grinds: Record<string, GrindEntry[]> = {};
   const historyOffsets: number[] = [];
   const shots: ShotRecord[] = [
@@ -89,11 +90,94 @@ async function mockBags(page: Page, sourcePhoto?: string) {
     else if (path === "/api/v1/info") body = { version: "0.9.3" };
     else if (path === "/api/v1/settings") body = { gatewayMode: "tracking" };
     else if (path === "/api/v1/display") body = { brightness: 100 };
-    else if (["profiles", "devices", "grinders", "sensors", "steams", "plugins", "devices/scan"].some((part) => path === `/api/v1/${part}`)) body = [];
+    else if (path === "/api/v1/profiles") body = profiles;
+    else if (["devices", "grinders", "sensors", "steams", "plugins", "devices/scan"].some((part) => path === `/api/v1/${part}`)) body = [];
     await route.fulfill({ json: body });
   });
-  return { beans, batches, grinds, historyOffsets, get workflow() { return workflow; } };
+  return { beans, batches, profiles, grinds, historyOffsets, get workflow() { return workflow; } };
 }
+
+test("saves a Combo with a reused profile, assigns it to Brew, and applies the chosen pairing", async ({ page }) => {
+  const api = await mockBags(page);
+  api.beans.push({ id: "bean-second", name: "Ecuador", roaster: "April" });
+  api.batches.push({ id: "bag-second", beanId: "bean-second", extras: { workflowSkin: { name: "Second bag" } } });
+  api.profiles.push({ id: "p-halo", profile: { title: "Halo espresso" } }, { id: "p-gentle", profile: { title: "Gentle" } });
+  const writes: Workflow[] = [];
+  const machineCommands: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (request.method() !== "PUT") return;
+    if (path === "/api/v1/workflow") writes.push(request.postDataJSON());
+    if (path.startsWith("/api/v1/machine/state/")) machineCommands.push(path);
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Combos", exact: true }).click();
+  await page.getByRole("button", { name: "New Combo", exact: true }).click();
+  const editor = page.getByRole("dialog", { name: "New Combo" });
+  await editor.getByRole("textbox", { name: "Combo name" }).fill("Morning choices");
+  const add = editor.getByRole("button", { name: "Add pairing" });
+  const fillPair = async (index: number, ids: { bagId?: string; profileId?: string }) => {
+    if (index > 1) await add.click();
+    const pair = editor.getByRole("group", { name: `Pairing ${index}` });
+    if (ids.bagId) await pair.getByRole("combobox", { name: "Coffee bag" }).selectOption(ids.bagId);
+    if (ids.profileId) await pair.getByRole("combobox", { name: "Profile" }).selectOption(ids.profileId);
+  };
+  await fillPair(1, { bagId: "bag-origin", profileId: "p-gentle" });
+  await fillPair(2, { bagId: "bag-second", profileId: "p-gentle" });
+  await fillPair(3, { profileId: "p-halo" });
+  await fillPair(4, { bagId: "bag-origin" });
+  await editor.getByRole("button", { name: "Save Combo", exact: true }).click();
+  const library = page.getByRole("dialog", { name: "Combos" });
+  await expect(library.getByText("Morning choices", { exact: true })).toBeVisible();
+  await library.getByRole("button", { name: "Close", exact: true }).click();
+
+  await page.getByRole("button", { name: "Edit Light", exact: true }).click();
+  await page.getByRole("tab", { name: "Combo", exact: true }).click();
+  await page.getByRole("button", { name: "Use Combo Morning choices" }).click();
+  const preset = page.getByRole("button", { name: "Light Morning choices" });
+  await expect(preset).toBeVisible();
+  expect(writes).toHaveLength(0);
+  await page.reload();
+
+  const picker = page.getByRole("dialog", { name: "Morning choices" });
+  const choose = async (choice: string) => {
+    await preset.click();
+    await picker.getByRole("button", { name: choice, exact: true }).click();
+    await expect(picker).toHaveCount(0);
+  };
+  await choose("Second bag Gentle");
+  expect(writes).toHaveLength(1);
+  expect(writes[0]).toMatchObject({ profile: { title: "Gentle" }, context: {
+    beanBatchId: "bag-second", coffeeName: "Ecuador", coffeeRoaster: "April"
+  } });
+  await expect(page.getByRole("button", { name: "Current bag: Second bag" })).toBeVisible();
+
+  await choose("Keep current bag Halo espresso");
+  expect(api.workflow).toMatchObject({ profile: { title: "Halo espresso" }, context: { beanBatchId: "bag-second" } });
+  await choose("Original Halo Keep current profile");
+  expect(api.workflow).toMatchObject({ profile: { title: "Halo espresso" }, context: { beanBatchId: "bag-origin" } });
+  await choose("Original Halo Gentle");
+  expect(api.workflow).toMatchObject({ profile: { title: "Gentle" }, context: { beanBatchId: "bag-origin" } });
+
+  await page.getByRole("button", { name: "Combos", exact: true }).click();
+  await library.getByRole("button", { name: "Edit Morning choices" }).click();
+  const edit = page.getByRole("dialog", { name: "Edit Combo" });
+  for (const index of [4, 3, 2]) await edit.getByRole("button", { name: `Remove pairing ${index}` }).click();
+  await edit.getByRole("button", { name: "Save Combo", exact: true }).click();
+  await library.getByRole("button", { name: "Close", exact: true }).click();
+  await preset.click();
+  await expect.poll(() => writes.length).toBe(5);
+  await expect(page.getByText("Morning choices applied.", { exact: true })).toBeVisible();
+  await expect(picker).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Combos", exact: true }).click();
+  await library.getByRole("button", { name: "Delete Morning choices" }).click();
+  await library.getByRole("button", { name: "Delete Combo", exact: true }).click();
+  await expect(library.getByText("Morning choices", { exact: true })).toHaveCount(0);
+  await library.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Edit Light", exact: true })).toBeVisible();
+  expect(machineCommands).toEqual([]);
+});
 
 test("defaults bag menus to roaster order and saves one sort preference across menus", async ({ page }) => {
   const api = await mockBags(page);

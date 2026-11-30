@@ -2,11 +2,13 @@ import { normalizeBrewHome, type BrewHomeSettings } from "../lib/brewHome";
 import { normalizeDrinkWorkflows, type DrinkWorkflow } from "../lib/drinkWorkflows";
 import { flowMultiplier } from "../lib/flowCalibration";
 import { BAG_FIELDS, DEFAULT_BAG_SORT, normalizeBagSort, type BagSort, type RequiredBagField } from "../lib/bags";
+import { normalizeCombos, type Combo } from "../lib/combos";
 
 export interface PresetSlot {
   label: string;
   profileId?: string;
   drinkWorkflowId?: string;
+  comboId?: string;
 }
 
 export type SteamTimers = Record<string, number>;
@@ -100,6 +102,7 @@ export interface SkinSettings {
   defaultSteamTimers?: SteamTimers;
   flowCalibrationUsed?: boolean;
   drinkWorkflows: DrinkWorkflow[];
+  combos: Combo[];
   lastBeanBatchId?: string;
   lastGrinderId?: string;
   defaultGrinderId?: string;
@@ -236,7 +239,8 @@ export function createDefaultSkinSettings(): SkinSettings {
     bagSort: DEFAULT_BAG_SORT,
     shownProfileIds: [],
     profileWorkflows: {},
-    drinkWorkflows: []
+    drinkWorkflows: [],
+    combos: []
   };
 }
 
@@ -261,7 +265,9 @@ function normalizePresetSlots(value: unknown): PresetSlot[] {
     if (!isPlainRecord(slot) || typeof slot.label !== "string") return clonePresetSlots(DEFAULT_PRESET_SLOTS);
     if (slot.profileId !== undefined && typeof slot.profileId !== "string") return clonePresetSlots(DEFAULT_PRESET_SLOTS);
     if (slot.drinkWorkflowId !== undefined && typeof slot.drinkWorkflowId !== "string") return clonePresetSlots(DEFAULT_PRESET_SLOTS);
-    if (typeof slot.drinkWorkflowId === "string" && slot.drinkWorkflowId.trim()) {
+    if (typeof slot.comboId === "string" && slot.comboId.trim()) {
+      slots.push({ label: slot.label, comboId: slot.comboId.trim() });
+    } else if (typeof slot.drinkWorkflowId === "string" && slot.drinkWorkflowId.trim()) {
       slots.push({ label: slot.label, drinkWorkflowId: slot.drinkWorkflowId.trim() });
     } else if (typeof slot.profileId === "string" && slot.profileId.trim()) {
       slots.push({ label: slot.label, profileId: slot.profileId.trim() });
@@ -503,7 +509,8 @@ export function normalizeSkinSettings(value: unknown): SkinSettings {
     shownProfileIds: normalizeStringList(value.shownProfileIds),
     profileWorkflows: normalizeProfileWorkflows(value.profileWorkflows),
     ...(value.flowCalibrationUsed === true ? { flowCalibrationUsed: true } : {}),
-    drinkWorkflows: normalizeDrinkWorkflows(value.drinkWorkflows)
+    drinkWorkflows: normalizeDrinkWorkflows(value.drinkWorkflows),
+    combos: normalizeCombos(value.combos)
   };
 
   const backgroundColor = normalizeColor(value.skinBackgroundColor, "");

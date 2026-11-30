@@ -10,6 +10,7 @@ import { BrewMainArea } from "../components/BrewMainArea";
 import { BrewGaugeRow } from "../components/BrewGaugeRow";
 import { BrewWidgetGrid } from "../components/BrewWidgetGrid";
 import { ProfilePresetGrid } from "../components/ProfilePresetGrid";
+import type { Combo } from "../lib/combos";
 import type { Bag } from "../lib/bags";
 import { BENGLE_PANELS, BREW_MAIN_CARDS, DEFAULT_BREW_MAIN_LAYOUT, HANDLE_FINISHES, HOME_WIDGETS, MACHINE_FINISHES,
   isHomeWidget, isWoodHandle, normalizeBrewHome, withMachineFinish,
@@ -107,10 +108,14 @@ export function BrewPage({
   gaugeModel,
   drinkWorkflows = [],
   selectedDrinkWorkflowId,
+  selectedComboId,
   drinkWorkflowBusy = false,
+  applyingCombo = false,
   onApplyProfile,
   onSelectDrinkWorkflow = () => undefined,
   onActivateDrinkWorkflow = () => undefined,
+  onOpenCombos,
+  onSelectCombo,
   onEditSlot,
   onUpdateRecipe,
   onSelectBag,
@@ -128,10 +133,14 @@ export function BrewPage({
   gaugeModel?: MachineModel;
   drinkWorkflows?: DrinkWorkflow[];
   selectedDrinkWorkflowId?: string;
+  selectedComboId?: string;
   drinkWorkflowBusy?: boolean;
+  applyingCombo?: boolean;
   onApplyProfile: (profile: ProfileRecord) => void;
   onSelectDrinkWorkflow?: (workflow: DrinkWorkflow) => void;
   onActivateDrinkWorkflow?: (workflow: DrinkWorkflow) => void;
+  onOpenCombos?: () => void;
+  onSelectCombo?: (combo: Combo) => void;
   onEditSlot: (index: number) => void;
   onUpdateRecipe?: (recipe: { dose?: number; yield?: number }) => Promise<void> | void;
   onSelectBag?: (bagId: string) => Promise<void> | void;
@@ -298,15 +307,19 @@ export function BrewPage({
     </button>
   </div>;
 
-  const presetsCard = <fieldset className="brew-home-controls" disabled={savingRecipe}>
+  const presetsCard = <fieldset className="brew-home-controls" disabled={savingRecipe || applyingCombo}>
     <section className="brew-home-presets" aria-label="Presets">
       <div className="brew-home-section-heading">
         <h2>Presets</h2>
-        <button type="button" className="ghost-button compact-button" aria-expanded={editingPresets}
-          onClick={() => setEditingPresets((open) => !open)}>{editingPresets ? "Done editing" : "Edit presets"}</button>
+        <div className="brew-home-actions">
+          {onOpenCombos && <button type="button" className="ghost-button compact-button" onClick={onOpenCombos}>Combos</button>}
+          <button type="button" className="ghost-button compact-button" aria-expanded={editingPresets}
+            onClick={() => setEditingPresets((open) => !open)}>{editingPresets ? "Done editing" : "Edit presets"}</button>
+        </div>
       </div>
-      <ProfilePresetGrid slots={slots} profiles={profiles} drinkWorkflows={drinkWorkflows}
+      <ProfilePresetGrid slots={slots} profiles={profiles} drinkWorkflows={drinkWorkflows} combos={settings.combos}
         selectedProfileId={selectedProfileId} selectedDrinkWorkflowId={selectedDrinkWorkflowId}
+        selectedComboId={selectedComboId} onSelectCombo={onSelectCombo}
         onApply={onApplyProfile} onSelectDrinkWorkflow={onSelectDrinkWorkflow} onEditSlot={onEditSlot} editing={editingPresets} />
       {selectedDrinkWorkflow && (
         <div className="workflow-preset-activation">
@@ -326,7 +339,7 @@ export function BrewPage({
     </section>
   </fieldset>;
 
-  const recipeCard = <fieldset className="brew-home-controls" disabled={savingRecipe}>
+  const recipeCard = <fieldset className="brew-home-controls" disabled={savingRecipe || applyingCombo}>
     <section className="brew-home-recipe" aria-label="Next shot">
       <details className="brew-recipe-editor">
         <summary aria-label="Edit recipe">

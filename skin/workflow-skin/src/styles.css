@@ -2806,7 +2806,7 @@ textarea {
 
 .preset-source-tabs {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
   margin-bottom: 12px;
 }
@@ -2844,6 +2844,37 @@ textarea {
 
 .profile-picker .list-row + .list-row {
   margin-top: 10px;
+}
+
+.combo-dialog {
+  width: min(660px, calc(100vw - 28px));
+  max-height: calc(100vh - 28px);
+  max-height: calc(100dvh - 28px);
+  padding: 18px;
+  border: 1px solid var(--skin-border);
+  border-radius: 18px;
+  background: var(--skin-panel);
+  color: var(--skin-text);
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+.combo-dialog::backdrop { background: #070b10b8; }
+.combo-dialog h2 { margin: 0; overflow-wrap: anywhere; }
+.combo-dialog-body { display: grid; gap: 12px; }
+.combo-form, .combo-form-fields { display: grid; gap: 12px; min-width: 0; }
+.combo-form-fields { margin: 0; padding: 0; border: 0; }
+.combo-pair { margin: 0; padding: 12px; min-width: 0; border: 1px solid var(--skin-border); border-radius: 12px; }
+.combo-pair legend { padding: 0 5px; color: var(--skin-muted); }
+.combo-pair-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) auto; gap: 8px; align-items: end; }
+.combo-dialog input, .combo-dialog select { width: 100%; min-width: 0; }
+.combo-list-row { overflow-wrap: anywhere; }
+.combo-choice { display: flex; gap: 10px; align-items: center; min-height: 56px; text-align: left; }
+.combo-choice > span { min-width: 0; display: grid; gap: 3px; overflow-wrap: anywhere; }
+.combo-choice small { color: var(--skin-muted); }
+@media (max-width: 520px) {
+  .combo-pair-fields { grid-template-columns: minmax(0, 1fr); }
+  .combo-pair-fields > button { justify-self: start; }
 }
 
 @media (pointer: coarse) {
