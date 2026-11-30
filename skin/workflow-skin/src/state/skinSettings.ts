@@ -1,7 +1,7 @@
 import { normalizeBrewHome, type BrewHomeSettings } from "../lib/brewHome";
 import { normalizeDrinkWorkflows, type DrinkWorkflow } from "../lib/drinkWorkflows";
 import { flowMultiplier } from "../lib/flowCalibration";
-import { BAG_FIELDS, type RequiredBagField } from "../lib/bags";
+import { BAG_FIELDS, DEFAULT_BAG_SORT, normalizeBagSort, type BagSort, type RequiredBagField } from "../lib/bags";
 
 export interface PresetSlot {
   label: string;
@@ -118,6 +118,7 @@ export interface SkinSettings {
   showScaleDisconnectionAlerts: boolean;
   notificationDurationSeconds: number;
   notificationColor?: string;
+  bagSort: BagSort;
   requiredBagFields?: RequiredBagField[];
 }
 
@@ -232,6 +233,7 @@ export function createDefaultSkinSettings(): SkinSettings {
     topStatusIndicatorIds: [...DEFAULT_TOP_STATUS_INDICATORS],
     showScaleDisconnectionAlerts: true,
     notificationDurationSeconds: DEFAULT_NOTIFICATION_DURATION_SECONDS,
+    bagSort: DEFAULT_BAG_SORT,
     shownProfileIds: [],
     profileWorkflows: {},
     drinkWorkflows: []
@@ -495,6 +497,7 @@ export function normalizeSkinSettings(value: unknown): SkinSettings {
     notificationDurationSeconds: typeof value.notificationDurationSeconds === "number" && Number.isFinite(value.notificationDurationSeconds)
       ? Math.min(MAX_NOTIFICATION_DURATION_SECONDS, Math.max(1, Math.round(value.notificationDurationSeconds)))
       : DEFAULT_NOTIFICATION_DURATION_SECONDS,
+    bagSort: normalizeBagSort(value.bagSort),
     shownProfileIds: normalizeStringList(value.shownProfileIds),
     profileWorkflows: normalizeProfileWorkflows(value.profileWorkflows),
     ...(value.flowCalibrationUsed === true ? { flowCalibrationUsed: true } : {}),

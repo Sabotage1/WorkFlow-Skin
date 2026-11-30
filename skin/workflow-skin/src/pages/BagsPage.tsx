@@ -4,7 +4,7 @@ import { BagForm } from "../components/BagForm";
 import { BagArtwork } from "../components/BagArtwork";
 import { BagHistory, type BagShotPage } from "../components/BagHistory";
 import type { ShotRecord } from "../api/types";
-import { BAG_FIELD_LABELS, DEFAULT_REQUIRED_BAG_FIELDS, bagTitle, filterBags, missingBagFields, type Bag, type BagFilters, type GrindEntry, type RequiredBagField } from "../lib/bags";
+import { BAG_FIELD_LABELS, DEFAULT_BAG_SORT, DEFAULT_REQUIRED_BAG_FIELDS, bagTitle, filterBags, missingBagFields, type Bag, type BagFilters, type BagSort, type GrindEntry, type RequiredBagField } from "../lib/bags";
 
 const emptyBag: Bag = {
   id: "draft",
@@ -22,6 +22,7 @@ const emptyBag: Bag = {
 
 export function BagsPage({
   bags,
+  bagSort = DEFAULT_BAG_SORT,
   requiredBagFields,
   onSaveBag,
   onUpdateBag,
@@ -34,6 +35,7 @@ export function BagsPage({
   shots
 }: {
   bags: Bag[];
+  bagSort?: BagSort;
   requiredBagFields?: readonly RequiredBagField[];
   onSaveBag: (bag: Bag) => Promise<void> | void;
   onUpdateBag?: (bag: Bag) => Promise<void> | void;
@@ -143,6 +145,7 @@ export function BagsPage({
               key={editingBag?.id ?? `new-${bagFormOpenVersion}`}
               ref={bagForm}
               value={draft}
+              bagSort={bagSort}
               requiredFields={requiredFields}
               onChange={setDraft}
               savedPhotos={photoLibrary}

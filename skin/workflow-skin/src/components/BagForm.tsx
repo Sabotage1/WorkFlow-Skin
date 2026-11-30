@@ -1,5 +1,5 @@
 import { useMemo, useState, type Ref } from "react";
-import { BAG_FIELD_LABELS, bagPhotoMatches, type Bag, type RequiredBagField } from "../lib/bags";
+import { BAG_FIELD_LABELS, bagPhotoMatches, type Bag, type BagSort, type RequiredBagField } from "../lib/bags";
 import { BagPhotoEditor } from "./BagPhotoEditor";
 import type { ShotRecord } from "../api/types";
 
@@ -13,6 +13,7 @@ const noShots: ShotRecord[] = [];
 export function BagForm({
   ref,
   value,
+  bagSort,
   requiredFields,
   onChange,
   onCancel,
@@ -23,6 +24,7 @@ export function BagForm({
 }: {
   ref?: Ref<HTMLFormElement>;
   value: Bag;
+  bagSort: BagSort;
   requiredFields: readonly RequiredBagField[];
   onChange: (value: Bag) => void;
   onCancel: () => void;
@@ -101,6 +103,7 @@ export function BagForm({
           {required("photo") && <strong>{fieldLabel("photo")}</strong>}
           <BagPhotoEditor
             value={bagWithPhoto}
+            bagSort={bagSort}
             matches={matches}
             onUseMatch={useMatchedBag}
             importing={importingPhoto}

@@ -95,6 +95,67 @@ async function mockBags(page: Page, sourcePhoto?: string) {
   return { beans, batches, grinds, historyOffsets, get workflow() { return workflow; } };
 }
 
+test("defaults bag menus to roaster order and saves one sort preference across menus", async ({ page }) => {
+  const api = await mockBags(page);
+  api.beans.push(
+    { id: "bean-z", roaster: "zeta", name: "Cerrado" },
+    { id: "bean-a", roaster: "  april ", name: "Kivu" },
+    { id: "bean-unknown", roaster: "  ", name: "Unknown bean" }
+  );
+  api.batches.push(
+    { id: "bag-z", beanId: "bean-z", roastDate: "2026-11-24T00:00:00.000Z",
+      extras: { workflowSkin: { name: "Alpha", photo: "data:image/jpeg;base64,Yg==" } } },
+    { id: "bag-a10", beanId: "bean-a", extras: { workflowSkin: { name: "Reserve 10" } } },
+    { id: "bag-a2", beanId: "bean-a", roastDate: "2026-09-23",
+      extras: { workflowSkin: { name: "Reserve 2", photo: "data:image/jpeg;base64,Yw==" } } },
+    { id: "bag-unknown", beanId: "bean-unknown", extras: { workflowSkin: { name: "A Bag Without a Roaster" } } }
+  );
+  await page.route("**/api/recommendations", (route) => route.fulfill({ json: { items: [] } }));
+  await page.goto("/");
+  const openMore = async (name: string) => {
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("button", { name, exact: true }).click();
+  };
+
+  const expectBagOrder = async (ordered: string[], orderedPhotos: string[]) => {
+    const trigger = page.getByRole("button", { name: "Current bag: Original Halo" });
+    await trigger.click();
+    const picker = page.getByRole("dialog", { name: "Choose a bag" });
+    await expect(picker.locator(".brew-bag-option-text strong")).toHaveText(ordered);
+    await picker.getByRole("button", { name: "Close bag picker" }).click();
+    await expect(trigger).toHaveText("Original Halo");
+
+    await openMore("Bags");
+    const library = page.getByRole("region", { name: "Bag library" });
+    await expect(library.locator(".bag-identity strong")).toHaveText(ordered);
+    await page.getByRole("button", { name: "Add Bag" }).click();
+    await page.getByRole("button", { name: "Browse all photos" }).click();
+    await expect(page.getByRole("group", { name: "Saved photos" }).locator(".bag-photo-option-title")).toHaveText(orderedPhotos);
+
+    await page.getByRole("button", { name: "Shots", exact: true }).click();
+    await expect(page.getByRole("combobox", { name: "Shot bag" }).locator("option")).toHaveText(["No bag selected", ...ordered]);
+    await openMore("Settings");
+    await page.getByRole("tab", { name: "Wife Mode" }).click();
+    await expect(page.getByRole("combobox", { name: "Startup bag" }).locator("option")).toHaveText(["Keep current bag", ...ordered]);
+    await openMore("Community");
+    await page.getByRole("tab", { name: "Recommend Profile" }).click();
+    await expect(page.getByRole("combobox", { name: "Saved bag" }).locator("option")).toHaveText(["Select saved bag", ...ordered]);
+  };
+
+  await expectBagOrder(["Reserve 2", "Reserve 10", "Original Halo", "Alpha", "A Bag Without a Roaster"],
+    ["Reserve 2", "Archived Reserve", "Alpha"]);
+  await openMore("Settings");
+  await page.getByRole("tab", { name: "Bags", exact: true }).click();
+  const sort = page.getByRole("combobox", { name: "Sort bag lists" });
+  await expect(sort).toHaveValue("roaster-asc");
+  await sort.selectOption("roast-date-desc");
+  await page.getByRole("button", { name: "Save settings", exact: true }).click();
+  await expect(page.getByText("Settings saved.", { exact: true })).toBeVisible();
+  await page.reload();
+  await expectBagOrder(["Alpha", "Original Halo", "Reserve 2", "A Bag Without a Roaster", "Reserve 10"],
+    ["Alpha", "Reserve 2", "Archived Reserve"]);
+});
+
 test("brings the bag editor into view every time Edit is pressed", async ({ page }) => {
   await page.setViewportSize({ width: 850, height: 480 });
   await mockBags(page);

@@ -1,6 +1,6 @@
 import { Check } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
-import { BAG_ICONS, MAX_BAG_PHOTO_LENGTH, bagTitle, type Bag, type BagAppearance, type bagPhotoMatches } from "../lib/bags";
+import { BAG_ICONS, MAX_BAG_PHOTO_LENGTH, bagTitle, compareBags, type Bag, type BagAppearance, type BagSort, type bagPhotoMatches } from "../lib/bags";
 import { BagArtwork } from "./BagArtwork";
 
 function bagPhoto(source: CanvasImageSource, width: number, height: number): string {
@@ -18,8 +18,9 @@ function bagPhoto(source: CanvasImageSource, width: number, height: number): str
   return image;
 }
 
-export function BagPhotoEditor({ value, onChange, onUseMatch, importing, onImportingChange, matches }: {
+export function BagPhotoEditor({ value, bagSort, onChange, onUseMatch, importing, onImportingChange, matches }: {
   value: Bag;
+  bagSort: BagSort;
   onChange: (patch: BagAppearance) => void;
   onUseMatch: (bag: Bag) => void;
   importing: boolean;
@@ -31,7 +32,7 @@ export function BagPhotoEditor({ value, onChange, onUseMatch, importing, onImpor
   const [error, setError] = useState("");
   const [showAll, setShowAll] = useState(false);
   const matchingPhotos = matches.filter(({ score }) => score > 0);
-  const visiblePhotos = showAll ? matches : matchingPhotos;
+  const visiblePhotos = showAll ? [...matches].sort((a, b) => compareBags(a.bag, b.bag, bagSort)) : matchingPhotos;
   const galleryId = useId();
   const galleryTitle = showAll ? "Saved photos" : "Matching photos";
   const camera = useRef<MediaStream | null>(null);

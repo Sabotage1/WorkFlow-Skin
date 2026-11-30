@@ -4080,6 +4080,7 @@ export function App() {
         {page === "bags" && (
           <BagsPage
             bags={data.bags}
+            bagSort={data.settings.bagSort}
             requiredBagFields={data.settings.requiredBagFields}
             onSaveBag={saveBag}
             onUpdateBag={updateBag}

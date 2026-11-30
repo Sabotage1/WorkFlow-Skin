@@ -9,7 +9,7 @@ import type {
   SensorListItem,
   UpdateDe1MachineSettings
 } from "../api/types";
-import { BAG_FIELDS, BAG_FIELD_LABELS, DEFAULT_REQUIRED_BAG_FIELDS, bagTitle, type Bag } from "../lib/bags";
+import { BAG_FIELDS, BAG_FIELD_LABELS, BAG_SORT_OPTIONS, DEFAULT_REQUIRED_BAG_FIELDS, bagTitle, normalizeBagSort, type Bag } from "../lib/bags";
 import {
   DEFAULT_COMMUNITY_API_BASE_URL,
   DEFAULT_NOTIFICATION_COLOR,
@@ -804,6 +804,14 @@ export function SettingsPage({
       )}
 
       {activeSection === "bags" && <section className="settings-section" role="tabpanel" aria-label="Bags">
+        <div className="list-row">
+          <label className="settings-field">
+            Sort bag lists
+            <select value={draftSettings.bagSort} onChange={(event) => updateDraftSettings({ bagSort: normalizeBagSort(event.target.value) })}>
+              {Object.entries(BAG_SORT_OPTIONS).map(([sort, { label }]) => <option value={sort} key={sort}>{label}</option>)}
+            </select>
+          </label>
+        </div>
         <fieldset className="list-row bag-required-settings">
           <legend>Required bag fields</legend>
           <span>Use the same requirements when creating or editing a bag.</span>

@@ -18,7 +18,7 @@ import type {
   SteamRecord,
   Workflow
 } from "../api/types";
-import { buildBag, type Bag } from "../lib/bags";
+import { buildBag, compareBags, type Bag } from "../lib/bags";
 import { defaultSkinSettings, loadSkinSettings, saveSkinSettings, type SkinSettings } from "./skinSettings";
 
 const FULL_REFRESH_INTERVAL_MS = 30000;
@@ -284,8 +284,8 @@ export function useReaData(api: ReaPrimeApi) {
     return batches.flatMap((batch) => {
       const bean = beanById.get(batch.beanId);
       return bean ? [buildBag(bean, batch)] : [];
-    });
-  }, [beans, batches]);
+    }).sort((a, b) => compareBags(a, b, settings.bagSort));
+  }, [beans, batches, settings.bagSort]);
 
   const persistSettings = useCallback(
     async (next: SkinSettings) => {
