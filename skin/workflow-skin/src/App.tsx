@@ -3955,8 +3955,10 @@ export function App() {
     fontSize: `${data.settings.skinFontScale}%`
   } as CSSProperties;
 
+  // The sidebar collapses while a shot pulls when that setting is on. This does not change the saved preference.
+  const menuCollapsed = data.settings.menuCollapsed || (data.settings.autoCollapseMenuWhenPulling === true && brewingCoffee);
   return (
-    <main className={data.settings.menuCollapsed ? "app-shell apple-skin menu-collapsed" : "app-shell apple-skin"} style={shellStyle}>
+    <main className={menuCollapsed ? "app-shell apple-skin menu-collapsed" : "app-shell apple-skin"} style={shellStyle}>
       {!editingSlot && notifications}
       <SteamPopup visible={page !== "steam" && steamActive} appearance={data.settings.brewHome}
         flowing={steamFlowing} timing={steamTiming} timers={steamTimers} countdown={steamCountdown}
@@ -4014,8 +4016,8 @@ export function App() {
           type="button"
           className="menu-brand"
           aria-label="WorkFlow menu"
-          aria-expanded={!data.settings.menuCollapsed}
-          title={data.settings.menuCollapsed ? "Expand menu" : "Collapse menu"}
+          aria-expanded={!menuCollapsed}
+          title={menuCollapsed ? "Expand menu" : "Collapse menu"}
           onClick={() => void toggleMenuCollapsed()}
         >
           <span className="menu-brand-mark" aria-hidden="true"><Coffee size={15} /></span>
@@ -4036,7 +4038,7 @@ export function App() {
           onClick={() => setMoreOpen((open) => !open)}>
           <Ellipsis size={navIconSize} aria-hidden="true" /><span>More</span>
         </button>}
-        {!data.settings.menuCollapsed && (
+        {!menuCollapsed && (
           <div className="menu-version-footer latest" aria-label="Skin version" title="Skin version">
             <span>{versionLabel(menuSkinVersion)}</span>
           </div>
