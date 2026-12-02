@@ -678,6 +678,37 @@ describe("SteamPage", () => {
     expect(onStopSteam).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps the time already steamed when a longer preset is picked mid-run", async () => {
+    vi.useFakeTimers();
+    const onStopSteam = vi.fn();
+    const props = {
+      profileTitle: "Flat white",
+      timers: { small: 20, medium: 30, large: 40 },
+      onReview: vi.fn(),
+      onStopSteam
+    };
+    const { rerender } = render(<SteamPage {...props} steamActive={false} />);
+
+    fireEvent.click(within(screen.getByLabelText("Steam timer presets")).getByRole("button", { name: /Small jug/i }));
+    rerender(<SteamPage {...props} steamActive />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+
+    fireEvent.click(within(screen.getByLabelText("Steam timer presets")).getByRole("button", { name: /Medium jug/i }));
+    expect(document.querySelector(".steam-timer")).toHaveTextContent("0:20");
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(19_999);
+    });
+    expect(onStopSteam).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(onStopSteam).toHaveBeenCalledTimes(1);
+  });
+
   it("starts the selected timer when native steaming begins from GHC", async () => {
     vi.useFakeTimers();
     const onStartSteam = vi.fn();

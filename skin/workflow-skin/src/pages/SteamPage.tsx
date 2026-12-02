@@ -105,7 +105,10 @@ export function SteamPage({
   const [selectedTimerKey, setSelectedTimerKey] = useState(() => (timers.medium ? "medium" : timerEntriesFromTimers(timers)[0]?.key ?? "medium"));
   const selectedEntry = timerEntries.find((entry) => entry.key === selectedTimerKey) ?? timerEntries[0];
   const selectedSeconds = selectedEntry?.seconds ?? DEFAULT_STEAM_TIMERS.medium;
-  const [remaining, setRemaining] = useState(selectedSeconds);
+  // Count elapsed time, not remaining time, so changing the preset during a
+  // run keeps the time already spent steaming.
+  const [elapsed, setElapsed] = useState(0);
+  const remaining = Math.max(0, selectedSeconds - elapsed);
   const [running, setRunning] = useState(false);
   const nativeSteamActiveRef = useRef(false);
   const onStopSteamRef = useRef(onStopSteam);
@@ -124,36 +127,31 @@ export function SteamPage({
   }, [selectedTimerKey, timerEntries]);
 
   useEffect(() => {
-    setRemaining(selectedSeconds);
     if (!steamActive) setRunning(false);
-  }, [selectedSeconds, steamActive]);
+  }, [steamActive]);
 
   useEffect(() => {
     const wasActive = nativeSteamActiveRef.current;
     nativeSteamActiveRef.current = steamActive;
     if (steamActive && !wasActive) {
-      setRemaining(selectedSeconds);
+      setElapsed(0);
       setRunning(true);
       return;
     }
     if (!steamActive && wasActive) setRunning(false);
-  }, [selectedSeconds, steamActive]);
+  }, [steamActive]);
 
   useEffect(() => {
     if (!running) return;
-    const interval = window.setInterval(() => {
-      setRemaining((current) => {
-        if (current <= 1) {
-          window.clearInterval(interval);
-          setRunning(false);
-          void onStopSteamRef.current?.();
-          return 0;
-        }
-        return current - 1;
-      });
-    }, 1000);
+    const interval = window.setInterval(() => setElapsed((current) => current + 1), 1000);
     return () => window.clearInterval(interval);
   }, [running]);
+
+  useEffect(() => {
+    if (!running || remaining > 0) return;
+    setRunning(false);
+    void onStopSteamRef.current?.();
+  }, [running, remaining]);
 
   const timerText = useMemo(() => formatSeconds(remaining), [remaining]);
   const applyTimerEntries = (nextEntries: TimerEntry[], nextSelectedKey = selectedTimerKey) => {
@@ -188,7 +186,8 @@ export function SteamPage({
       void onStopSteam?.();
       return;
     }
-    setRemaining((currentRemaining) => (currentRemaining <= 0 ? selectedSeconds : currentRemaining));
+    // Resume a paused run where it stopped; start over only after it finished.
+    if (remaining <= 0) setElapsed(0);
     setRunning(true);
     void onStartSteam?.();
   };
@@ -262,7 +261,7 @@ export function SteamPage({
             {running ? <Pause size={18} /> : <Play size={18} />}
             {running ? "Pause" : "Start"}
           </button>
-          <button type="button" className="ghost-button" onClick={() => setRemaining(selectedSeconds)}>
+          <button type="button" className="ghost-button" onClick={() => setElapsed(0)}>
             <RotateCcw size={18} />
             Reset
           </button>
