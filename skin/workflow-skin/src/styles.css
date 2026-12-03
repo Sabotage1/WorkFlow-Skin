@@ -3661,7 +3661,9 @@ textarea {
 
 .brew-home-bag { display: grid; gap: 8px; }
 .brew-current-bag-label { font-weight: 700; }
-.brew-current-bag-selection { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.brew-current-bag-selection { display: flex; align-items: flex-end; gap: 10px; min-width: 0; }
+.brew-current-grind { display: grid; gap: 4px; min-width: 0; flex: 0 1 96px; font-weight: 700; }
+.brew-current-grind input { min-height: 44px; box-sizing: border-box; width: 100%; min-width: 0; }
 .brew-current-bag-selection button { min-height: 44px; flex-shrink: 0; }
 .brew-current-bag-selection select { flex: 1; width: 100%; min-width: 0; min-height: 44px; text-overflow: ellipsis; }
 .brew-current-bag-selection .bag-artwork { width: 44px; height: 44px; flex-basis: 44px; }
