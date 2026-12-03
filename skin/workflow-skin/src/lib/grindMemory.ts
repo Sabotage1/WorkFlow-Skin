@@ -2,14 +2,18 @@ import type { ProfileRecord, ShotRecord, Workflow } from "../api/types";
 import { selectedProfileIdFromWorkflow } from "./workflowRouting";
 import { grindSizeFromShot, shotContext } from "./shotStats";
 
-/** Profile identity used for grind memory: the selected profile id, else its title. */
+/**
+ * Profile identity for grind memory: the profile title. Profile ids differ between
+ * copies of the same profile (library, preset, imported), so the id would split history.
+ */
 export function profileKeyForWorkflow(workflow: Workflow | undefined, profiles: ProfileRecord[]): string | undefined {
-  return selectedProfileIdFromWorkflow(workflow, profiles) || workflow?.profile?.title || undefined;
+  const id = selectedProfileIdFromWorkflow(workflow, profiles);
+  const title = workflow?.profile?.title || profiles.find((profile) => profile.id === id)?.profile?.title;
+  return title?.trim() || id || undefined;
 }
 
 export function profileKeyForShot(shot: ShotRecord): string | undefined {
-  const selected = (shotContext(shot)?.extras?.workflowSkin as { selectedProfileId?: string } | undefined)?.selectedProfileId;
-  return selected || shot.workflow?.profile?.title || undefined;
+  return shot.workflow?.profile?.title?.trim() || undefined;
 }
 
 /** Grind of the newest shot with this bag and profile, if any. */

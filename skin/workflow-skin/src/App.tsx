@@ -3610,8 +3610,10 @@ export function App() {
   useEffect(() => {
     if (!grindMemoryEnabled) return;
     const remembered = lastGrindForBagAndProfile(shotsForGrindRef.current, grindBagId, grindProfileKey);
-    if (!remembered || displayWorkflow.context?.grinderSetting === remembered) return;
-    void api.updateWorkflow({ context: { ...displayWorkflow.context, grinderSetting: remembered } })
+    // No history for this pair: clear the grind carried over from the previous bag or profile.
+    const next = remembered ?? undefined;
+    if ((displayWorkflow.context?.grinderSetting || undefined) === next) return;
+    void api.updateWorkflow({ context: { ...displayWorkflow.context, grinderSetting: next } })
       .then(() => data.refresh())
       .catch((error) => setStatus({ type: "error", message: `Could not set grind: ${errorMessage(error)}` }));
     // Re-run only when the bag or profile changes; new shots must not reset a grind the user just set.

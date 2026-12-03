@@ -37,9 +37,14 @@ describe("grind memory", () => {
     expect(lastGrindForBagAndProfile(shots, "bag-1", undefined)).toBeUndefined();
   });
 
-  it("identifies a shot's profile by its selected id, else its title", () => {
-    expect(profileKeyForShot(shot("a", "2026-11-03T10:00:00Z", "bag-1", "p1"))).toBe("p1");
+  it("identifies a shot's profile by its title, so copies of one profile share history", () => {
+    expect(profileKeyForShot(shot("a", "2026-11-03T10:00:00Z", "bag-1", "p1"))).toBe("Espresso");
     const titleOnly = { id: "b", timestamp: "", workflow: { profile: { title: "Filter" } } } as ShotRecord;
     expect(profileKeyForShot(titleOnly)).toBe("Filter");
+  });
+
+  it("matches the same profile title under different profile ids", () => {
+    const shots = [shot("a", "2026-11-03T10:00:00Z", "bag-1", "eb33", "45")];
+    expect(lastGrindForBagAndProfile(shots, "bag-1", "Espresso")).toBe("45");
   });
 });
