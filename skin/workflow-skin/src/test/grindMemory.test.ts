@@ -7,7 +7,7 @@ function shot(id: string, timestamp: string, bagId: string, profileId: string, g
     id,
     timestamp,
     workflow: {
-      profile: { title: "Espresso" },
+      profile: { title: profileId === "p1" ? "Espresso" : "Filter" },
       context: { beanBatchId: bagId, grinderSetting, extras: { workflowSkin: { selectedProfileId: profileId } } }
     },
     annotations: reviewedGrind ? { extras: { workflowSkin: { grindSize: reviewedGrind } } } : undefined
@@ -22,18 +22,18 @@ describe("grind memory", () => {
       shot("other-profile", "2026-11-04T10:00:00Z", "bag-1", "p2", "9.0"),
       shot("other-bag", "2026-11-05T10:00:00Z", "bag-2", "p1", "7.0")
     ];
-    expect(lastGrindForBagAndProfile(shots, "bag-1", "p1")).toBe("5.2");
+    expect(lastGrindForBagAndProfile(shots, "bag-1", "Espresso")).toBe("5.2");
   });
 
   it("prefers the grind set during review over the grind used during the shot", () => {
     const shots = [shot("a", "2026-11-03T10:00:00Z", "bag-1", "p1", "5.2", "5.4")];
-    expect(lastGrindForBagAndProfile(shots, "bag-1", "p1")).toBe("5.4");
+    expect(lastGrindForBagAndProfile(shots, "bag-1", "Espresso")).toBe("5.4");
   });
 
   it("returns nothing when the pair was never brewed or a key is missing", () => {
     const shots = [shot("a", "2026-11-03T10:00:00Z", "bag-1", "p1", "5.2")];
-    expect(lastGrindForBagAndProfile(shots, "bag-1", "p2")).toBeUndefined();
-    expect(lastGrindForBagAndProfile(shots, undefined, "p1")).toBeUndefined();
+    expect(lastGrindForBagAndProfile(shots, "bag-1", "Filter")).toBeUndefined();
+    expect(lastGrindForBagAndProfile(shots, undefined, "Espresso")).toBeUndefined();
     expect(lastGrindForBagAndProfile(shots, "bag-1", undefined)).toBeUndefined();
   });
 
@@ -45,6 +45,6 @@ describe("grind memory", () => {
 
   it("matches the same profile title under different profile ids", () => {
     const shots = [shot("a", "2026-11-03T10:00:00Z", "bag-1", "eb33", "45")];
-    expect(lastGrindForBagAndProfile(shots, "bag-1", "Espresso")).toBe("45");
+    expect(lastGrindForBagAndProfile(shots, "bag-1", "Filter")).toBe("45");
   });
 });
