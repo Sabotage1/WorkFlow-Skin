@@ -13,6 +13,7 @@ import type {
   VisualizerStatus
 } from "../api/types";
 import { bagTitle, type Bag } from "../lib/bags";
+import { PluginsPanel } from "../components/PluginsPanel";
 import {
   DEFAULT_COMMUNITY_API_BASE_URL,
   DEFAULT_NOTIFICATION_COLOR,
@@ -42,7 +43,7 @@ import {
   topStatusIndicatorIdsForSettings
 } from "../state/skinSettings";
 
-type SettingsSection = "machine" | "app" | "skin" | "wife-mode" | "updates";
+type SettingsSection = "machine" | "app" | "skin" | "wife-mode" | "plugins" | "updates";
 
 const themeColorFields: Array<{ key: keyof Omit<SkinThemePalette, "name">; label: string }> = [
   { key: "background", label: "Background" },
@@ -224,6 +225,7 @@ export function SettingsPage({
   onSaveMachineSettings,
   onResetMachineSettings,
   updatesPanel,
+  listPlugins,
   initialSection = "machine"
 }: {
   settings: SkinSettings;
@@ -247,6 +249,7 @@ export function SettingsPage({
   ) => Promise<void> | void;
   onResetMachineSettings?: () => Promise<void> | void;
   updatesPanel?: ReactNode;
+  listPlugins?: () => Promise<PluginManifest[]>;
   initialSection?: SettingsSection;
 }) {
   const [activeSection, setActiveSection] = useState<SettingsSection>(initialSection);
@@ -371,6 +374,7 @@ export function SettingsPage({
           ["app", "App settings"],
           ["skin", "Skin settings"],
           ["wife-mode", "Wife Mode"],
+          ["plugins", "Plugins"],
           ["updates", "Updates"]
         ].map(([section, label]) => (
           <button
@@ -924,7 +928,11 @@ export function SettingsPage({
 
       {activeSection === "updates" && <section className="settings-section" role="tabpanel" aria-label="Updates">{updatesPanel}</section>}
 
-      {activeSection !== "updates" && <div className="settings-save-actions">
+      {activeSection === "plugins" && <section className="settings-section" role="tabpanel" aria-label="Plugins">
+        {listPlugins ? <PluginsPanel listPlugins={listPlugins} /> : null}
+      </section>}
+
+      {activeSection !== "updates" && activeSection !== "plugins" && <div className="settings-save-actions">
         <button type="button" className="primary-button settings-save-button" disabled={!settingsChanged} onClick={saveSettings}>
           Save settings
         </button>

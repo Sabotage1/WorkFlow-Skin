@@ -801,6 +801,7 @@ export function App() {
   const gatewayModeCheckRef = useRef(false);
   const gatewayModeUpdateRef = useRef(false);
   const api = useMemo(() => new ReaPrimeApi(), []);
+  const listInstalledPlugins = useCallback(() => api.listPlugins(), [api]);
   const flowCalibration = useMemo(() => new FlowCalibration(api, SKIN_NAMESPACE), [api]);
   const [loadedFlowTest, setLoadedFlowTest] = useState(readFlowTestSession);
   const data = useReaData(api);
@@ -4021,6 +4022,7 @@ export function App() {
         {page === "settings" && (
           <SettingsPage
             updatesPanel={<UpdatesPanel updates={softwareUpdates} />}
+            listPlugins={listInstalledPlugins}
             initialSection={softwareUpdates.firmwareBusy ? "updates" : "machine"}
             settings={data.settings}
             profiles={data.profiles}
