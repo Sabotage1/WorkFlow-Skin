@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Bean, BeanBatch, ShotRecord } from "../api/types";
-import { buildBag, filterShotsByBagFields, isValidBag, type Bag } from "../lib/bags";
+import { buildBag, filterShotsByBagFields, missingBagFields, type Bag } from "../lib/bags";
 
 const bean: Bean = {
   id: "bean-1",
@@ -19,9 +19,10 @@ const batch: BeanBatch = {
 };
 
 describe("bag helpers", () => {
-  it("requires roaster, bean, country, roast date, and process for valid bags", () => {
-    expect(isValidBag(buildBag(bean, batch))).toBe(true);
-    expect(isValidBag(buildBag({ ...bean, processing: undefined }, batch))).toBe(false);
+  it("keeps roast date optional by default and supports an explicit requirement", () => {
+    const undatedBag = buildBag(bean, { ...batch, roastDate: undefined });
+    expect(missingBagFields(undatedBag)).toEqual([]);
+    expect(missingBagFields(undatedBag, ["roastDate"])).toEqual(["roastDate"]);
   });
 
   it.each([
@@ -31,13 +32,11 @@ describe("bag helpers", () => {
     ["bean blank", { bean: "   " }],
     ["country missing", { country: undefined }],
     ["country blank", { country: "   " }],
-    ["roast date missing", { roastDate: undefined }],
-    ["roast date blank", { roastDate: "   " }],
     ["process missing", { process: undefined }],
     ["process blank", { process: "   " }]
   ])("rejects invalid bags when %s", (_label, override) => {
     const invalidBag: Bag = { ...buildBag(bean, batch), ...override };
-    expect(isValidBag(invalidBag)).toBe(false);
+    expect(missingBagFields(invalidBag)).toHaveLength(1);
   });
 
   it("filters shots by joined bag fields", () => {

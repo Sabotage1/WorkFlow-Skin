@@ -1,11 +1,14 @@
 import { normalizeBrewHome, type BrewHomeSettings } from "../lib/brewHome";
 import { normalizeDrinkWorkflows, type DrinkWorkflow } from "../lib/drinkWorkflows";
 import { flowMultiplier } from "../lib/flowCalibration";
+import { BAG_FIELDS, DEFAULT_BAG_SORT, normalizeBagSort, type BagSort, type RequiredBagField } from "../lib/bags";
+import { normalizeCombos, type Combo } from "../lib/combos";
 
 export interface PresetSlot {
   label: string;
   profileId?: string;
   drinkWorkflowId?: string;
+  comboId?: string;
 }
 
 export type SteamTimers = Record<string, number>;
@@ -38,7 +41,7 @@ export interface SkinThemePalette {
   accentAlt: string;
 }
 
-export const DEFAULT_MAIN_MENU_ITEMS = ["brew", "workflows", "live", "review", "steam", "bags", "profiles", "grinders", "history", "community", "settings"] as const;
+export const DEFAULT_MAIN_MENU_ITEMS = ["brew", "workflows", "live", "review", "steam", "bags", "profiles", "combos", "grinders", "history", "community", "settings"] as const;
 export type MainMenuItemId = (typeof DEFAULT_MAIN_MENU_ITEMS)[number];
 export type NavigationItemId = Exclude<MainMenuItemId, "live" | "history">;
 export type MenuLayout = { main: NavigationItemId[]; more: NavigationItemId[] };
@@ -48,7 +51,7 @@ function isNavigationItem(item: string): item is NavigationItemId {
 }
 
 export const NAVIGATION_ITEMS = DEFAULT_MAIN_MENU_ITEMS.filter(isNavigationItem);
-const DEFAULT_PRIMARY_MENU = ["brew", "steam", "review"] as const satisfies readonly NavigationItemId[];
+const DEFAULT_PRIMARY_MENU = ["brew", "steam", "review", "combos"] as const satisfies readonly NavigationItemId[];
 
 export const MAIN_MENU_ITEM_LABELS: Record<MainMenuItemId, string> = {
   brew: "Brew",
@@ -58,14 +61,19 @@ export const MAIN_MENU_ITEM_LABELS: Record<MainMenuItemId, string> = {
   steam: "Steam",
   bags: "Bags",
   profiles: "Profiles",
+  combos: "Combos",
   grinders: "Grinders",
   community: "Community",
   history: "History",
   settings: "Settings"
 };
 
+export const DEFAULT_WIFE_MODE_LABEL = "Wifey";
+export const MAX_WIFE_MODE_LABEL_LENGTH = 24;
+
 export interface WifeModeSettings {
   enabled: boolean;
+  buttonLabel?: string;
   profileId?: string;
   bagId?: string;
   grinderId?: string;
@@ -92,8 +100,10 @@ export interface SkinSettings {
   r2SensorId?: string;
   shownProfileIds: string[];
   profileWorkflows: Record<string, ProfileWorkflowSettings>;
+  defaultSteamTimers?: SteamTimers;
   flowCalibrationUsed?: boolean;
   drinkWorkflows: DrinkWorkflow[];
+  combos: Combo[];
   lastBeanBatchId?: string;
   lastGrinderId?: string;
   defaultGrinderId?: string;
@@ -112,6 +122,8 @@ export interface SkinSettings {
   showScaleDisconnectionAlerts: boolean;
   notificationDurationSeconds: number;
   notificationColor?: string;
+  bagSort: BagSort;
+  requiredBagFields?: RequiredBagField[];
 }
 
 export const DEFAULT_NOTIFICATION_DURATION_SECONDS = 20;
@@ -225,9 +237,11 @@ export function createDefaultSkinSettings(): SkinSettings {
     topStatusIndicatorIds: [...DEFAULT_TOP_STATUS_INDICATORS],
     showScaleDisconnectionAlerts: true,
     notificationDurationSeconds: DEFAULT_NOTIFICATION_DURATION_SECONDS,
+    bagSort: DEFAULT_BAG_SORT,
     shownProfileIds: [],
     profileWorkflows: {},
-    drinkWorkflows: []
+    drinkWorkflows: [],
+    combos: []
   };
 }
 
@@ -252,7 +266,9 @@ function normalizePresetSlots(value: unknown): PresetSlot[] {
     if (!isPlainRecord(slot) || typeof slot.label !== "string") return clonePresetSlots(DEFAULT_PRESET_SLOTS);
     if (slot.profileId !== undefined && typeof slot.profileId !== "string") return clonePresetSlots(DEFAULT_PRESET_SLOTS);
     if (slot.drinkWorkflowId !== undefined && typeof slot.drinkWorkflowId !== "string") return clonePresetSlots(DEFAULT_PRESET_SLOTS);
-    if (typeof slot.drinkWorkflowId === "string" && slot.drinkWorkflowId.trim()) {
+    if (typeof slot.comboId === "string" && slot.comboId.trim()) {
+      slots.push({ label: slot.label, comboId: slot.comboId.trim() });
+    } else if (typeof slot.drinkWorkflowId === "string" && slot.drinkWorkflowId.trim()) {
       slots.push({ label: slot.label, drinkWorkflowId: slot.drinkWorkflowId.trim() });
     } else if (typeof slot.profileId === "string" && slot.profileId.trim()) {
       slots.push({ label: slot.label, profileId: slot.profileId.trim() });
@@ -313,10 +329,11 @@ function defaultMenuLayout(visible: MainMenuItemId[]): MenuLayout {
   return { main, more };
 }
 
-function normalizeMenuLayout(value: unknown, visible: MainMenuItemId[]): MenuLayout {
+function normalizeMenuLayout(value: unknown, visible: MainMenuItemId[], hasComboItem: boolean): MenuLayout {
   if (!isPlainRecord(value) || !Array.isArray(value.main) || !Array.isArray(value.more)) return defaultMenuLayout(visible);
   const main = normalizeStringList(value.main).filter(isNavigationItem);
   const more = normalizeStringList(value.more).filter(isNavigationItem).filter((item) => !main.includes(item));
+  if (!hasComboItem && visible.includes("combos") && !main.includes("combos") && !more.includes("combos")) main.push("combos");
   if (!main.includes("settings") && !more.includes("settings")) more.push("settings");
   return { main, more };
 }
@@ -330,12 +347,14 @@ export function defaultPresetLabel(index: number): string {
   return DEFAULT_PRESET_SLOTS[index]?.label ?? `Preset ${index + 1}`;
 }
 
-export function ensurePresetSlots(slots: PresetSlot[], count: number): PresetSlot[] {
+export function ensurePresetSlots(slots: PresetSlot[], count: number, { normalizeLabels = true } = {}): PresetSlot[] {
   const next = clonePresetSlots(slots);
   while (next.length < count) {
     next.push({ label: defaultPresetLabel(next.length) });
   }
-  return next.map((slot, index) => ({ ...slot, label: slot.label.trim() || defaultPresetLabel(index) }));
+  return normalizeLabels
+    ? next.map((slot, index) => ({ ...slot, label: slot.label.trim() || defaultPresetLabel(index) }))
+    : next;
 }
 
 export function visiblePresetSlots(settings: SkinSettings): PresetSlot[] {
@@ -471,7 +490,8 @@ export function normalizeSkinSettings(value: unknown): SkinSettings {
     menuCollapsed: typeof value.menuCollapsed === "boolean" ? value.menuCollapsed : false,
     mainMenuItems,
     hiddenMainMenuItemIds,
-    menuLayout: normalizeMenuLayout(value.menuLayout, visibleMainMenuItems({ mainMenuItems, hiddenMainMenuItemIds })),
+    menuLayout: normalizeMenuLayout(value.menuLayout, visibleMainMenuItems({ mainMenuItems, hiddenMainMenuItemIds }),
+      Array.isArray(value.mainMenuItems) && value.mainMenuItems.includes("combos")),
     keepScreenAwake: typeof value.keepScreenAwake === "boolean" ? value.keepScreenAwake : true,
     screensaverBrightness:
       typeof value.screensaverBrightness === "number" && Number.isFinite(value.screensaverBrightness)
@@ -488,20 +508,27 @@ export function normalizeSkinSettings(value: unknown): SkinSettings {
     notificationDurationSeconds: typeof value.notificationDurationSeconds === "number" && Number.isFinite(value.notificationDurationSeconds)
       ? Math.min(MAX_NOTIFICATION_DURATION_SECONDS, Math.max(1, Math.round(value.notificationDurationSeconds)))
       : DEFAULT_NOTIFICATION_DURATION_SECONDS,
+    bagSort: normalizeBagSort(value.bagSort),
     shownProfileIds: normalizeStringList(value.shownProfileIds),
     profileWorkflows: normalizeProfileWorkflows(value.profileWorkflows),
     ...(value.flowCalibrationUsed === true ? { flowCalibrationUsed: true } : {}),
-    drinkWorkflows: normalizeDrinkWorkflows(value.drinkWorkflows)
+    drinkWorkflows: normalizeDrinkWorkflows(value.drinkWorkflows),
+    combos: normalizeCombos(value.combos)
   };
 
   const backgroundColor = normalizeColor(value.skinBackgroundColor, "");
   if (backgroundColor) settings.skinBackgroundColor = backgroundColor;
   const notificationColor = normalizeColor(value.notificationColor, "");
   if (notificationColor) settings.notificationColor = notificationColor;
+  const requiredBagFields = value.requiredBagFields;
+  if (Array.isArray(requiredBagFields)) settings.requiredBagFields = BAG_FIELDS.filter((field) => requiredBagFields.includes(field));
+  if (isPlainRecord(value.defaultSteamTimers)) settings.defaultSteamTimers = normalizeSteamTimers(value.defaultSteamTimers);
   if (typeof value.startupProfileId === "string") settings.startupProfileId = value.startupProfileId;
   if (isPlainRecord(value.wifeMode)) {
     const mode = value.wifeMode;
     const wifeMode: WifeModeSettings = { enabled: mode.enabled === true };
+    const buttonLabel = typeof mode.buttonLabel === "string" ? mode.buttonLabel.trim().slice(0, MAX_WIFE_MODE_LABEL_LENGTH).trim() : "";
+    if (buttonLabel) wifeMode.buttonLabel = buttonLabel;
     for (const key of ["profileId", "bagId", "grinderId", "grindSetting"] as const) {
       const entry = mode[key];
       if (typeof entry === "string" && entry.trim()) wifeMode[key] = entry.trim();
@@ -540,11 +567,10 @@ export function isReviewEnabled(settings: SkinSettings, profileId?: string): boo
 }
 
 export function profileWorkflowFor(settings: SkinSettings, profileId?: string): ProfileWorkflowSettings {
-  if (!profileId) return { milkBased: false, steamTimers: cloneSteamTimers(DEFAULT_STEAM_TIMERS) };
-  const workflow = settings.profileWorkflows[profileId];
+  const workflow = profileId ? settings.profileWorkflows[profileId] : undefined;
   return workflow
     ? { ...workflow, steamTimers: cloneSteamTimers(workflow.steamTimers), ...(workflow.brewRecipe ? { brewRecipe: { ...workflow.brewRecipe } } : {}) }
-    : { milkBased: false, steamTimers: cloneSteamTimers(DEFAULT_STEAM_TIMERS) };
+    : { milkBased: false, steamTimers: cloneSteamTimers(settings.defaultSteamTimers ?? DEFAULT_STEAM_TIMERS) };
 }
 
 export function isProfileShown(settings: SkinSettings, profileId?: string): boolean {

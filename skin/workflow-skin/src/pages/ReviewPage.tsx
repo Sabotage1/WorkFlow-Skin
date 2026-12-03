@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Share2, Workflow as WorkflowIcon } from "lucide-react";
 import type { Grinder, SensorListItem, ShotAnnotations, ShotRecord } from "../api/types";
+import { BagPicker } from "../components/BagPicker";
 import { ShotGraph } from "../components/ShotGraph";
 import type { Bag } from "../lib/bags";
 import { drinkWorkflowDetailsFromShot, drinkWorkflowStepLabel, drinkWorkflowStepSummary } from "../lib/drinkWorkflows";
@@ -37,10 +38,6 @@ function workflowSkinExtras(annotations: ShotAnnotations | undefined): Record<st
 
 function shotProfileTitle(shot: ShotRecord): string {
   return typeof shot.workflow?.profile?.title === "string" ? shot.workflow.profile.title.trim() : "";
-}
-
-function bagTitle(bag: Bag): string {
-  return bag.name?.trim() || [bag.roaster, bag.bean].filter(Boolean).join(" ") || bag.id;
 }
 
 function measurementSpanSeconds(measurements: ShotRecord["measurements"]): number {
@@ -462,17 +459,10 @@ export function ReviewPage({
       <section className="panel">
         <h2>{selectedShotIsLatest ? "Last Shot Details" : "Selected Shot Details"}</h2>
         {selectedShotIsLatest && bags.length > 0 && (
-          <label>
-            Shot bag
-            <select aria-label="Shot bag" value={selectedBagId} onChange={(event) => setSelectedBagId(event.target.value)}>
-              <option value="">No bag selected</option>
-              {bags.map((bag) => (
-                <option key={bag.id} value={bag.id}>
-                  {bagTitle(bag)}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="settings-field">
+            <span>Shot bag</span>
+            <BagPicker label="Shot bag" bags={bags} value={selectedBagId} onSelect={setSelectedBagId} />
+          </div>
         )}
         <p>Duration: {formatStat(selectedStats.durationSeconds, "s")}</p>
         <p>Dose: {formatStat(selectedDose, " g")}</p>

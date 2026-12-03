@@ -6,7 +6,7 @@ This repository is the public home for the WorkFlow Skin release asset and the c
 
 ## WorkFlow Skin 0.6
 
-- [WorkFlow Skin v0.6.5 release and installable ZIP](https://github.com/Sabotage1/WorkFlow-Skin/releases/tag/v0.6.5)
+- [WorkFlow Skin v0.6.12 release and installable ZIP](https://github.com/Sabotage1/WorkFlow-Skin/releases/tag/v0.6.12)
 - [WorkFlow 0.6 feature overview, setup paths, and screenshots](docs/releases/workflow-0.6.0.md)
 - Community API at `https://workflow-skin-community.sabotage1.workers.dev`
 
@@ -14,6 +14,11 @@ The 0.6 release brings a redesigned Brew home, animated DE1 and Bengle
 illustrations, configurable live gauges, bag photos and history, a flow
 calibration wizard, and optional startup defaults. The machine illustration and
 the full live graph share the Brew screen during extraction.
+
+Open **Combos** in the main menu to create and edit bag and profile pairings.
+Select several coffee bags in one pairing to assign them the same profile. Use
+**By profile** to see which bags are paired with each profile. In Brew, open
+**Edit presets** and choose a saved Combo to assign it to a preset.
 
 In the profile editor, drag a pressure, flow or temperature line up or down to
 change its target. The graph shows the value and units as you drag. To reorder

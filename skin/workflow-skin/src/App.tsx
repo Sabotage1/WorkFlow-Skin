@@ -5,11 +5,13 @@ import {
   Flame,
   Gauge,
   History,
+  Layers,
   Maximize2,
   Minimize2,
   Moon,
   PackageOpen,
   Settings,
+  Power,
   SlidersHorizontal,
   Users,
   Workflow as WorkflowIcon
@@ -45,6 +47,8 @@ import { publicNameFromDecentAccount } from "./community/identity";
 import { profilePayloadForCommunityInstall } from "./community/profileInstall";
 import type { CommunityRecommendation, DownloadedCommunityProfile, UploadedCommunityProfile } from "./community/types";
 import { bagBatchExtras, buildBag, type Bag, type GrindEntry } from "./lib/bags";
+import { comboEntryDetails, type Combo, type ComboEntry } from "./lib/combos";
+import { ComboChoiceDialog } from "./components/ComboDialog";
 import type { MachineModel } from "./lib/brewHome";
 import { buildConnectivityStatuses } from "./lib/connectivity";
 import type { ConnectivityStatus } from "./lib/connectivity";
@@ -80,6 +84,7 @@ import { resolveDisplayedProfileId, selectedProfileIdFromWorkflow } from "./lib/
 import { wifeModeRecipeSnapshot, withWifeModeRecipeSnapshot, workflowForSelectedProfile, workflowNeedsScale } from "./lib/profileWorkflow";
 import { BagsPage } from "./pages/BagsPage";
 import { BrewPage } from "./pages/BrewPage";
+import { CombosPage } from "./pages/CombosPage";
 import { CommunityPage, type UploadDraft } from "./pages/CommunityPage";
 import { GrindersPage } from "./pages/GrindersPage";
 import { HistoryPage } from "./pages/HistoryPage";
@@ -95,11 +100,15 @@ import { machineTimestampMs, scaleTimestampMs, shotWindowDurationSeconds } from 
 import { UpdatesPanel } from "./components/UpdatesPanel";
 import { useSoftwareUpdates } from "./state/useSoftwareUpdates";
 import { SteamPage } from "./pages/SteamPage";
+import { SteamPopup } from "./components/SteamPopup";
 import { WorkflowsPage } from "./pages/WorkflowsPage";
 import {
+  DEFAULT_WIFE_MODE_LABEL,
+  DEFAULT_STEAM_TIMERS,
   MAIN_MENU_ITEM_LABELS,
   SKIN_NAMESPACE,
   activeSkinTheme,
+  ensurePresetSlots,
   skinBackgroundColor,
   topStatusIndicatorIdsForSettings,
   isProfileShown,
@@ -123,9 +132,14 @@ import {
 } from "./state/communityStorage";
 import { useLiveTelemetry } from "./state/useLiveTelemetry";
 import { useReaData } from "./state/useReaData";
+import { useSteamTiming } from "./state/useSteamTiming";
+import { useSteamCountdown } from "./state/useSteamCountdown";
 import { useScaleShotFallback } from "./state/useScaleShotFallback";
 
-type Page = MainMenuItemId | "screensaver";
+type Page = MainMenuItemId;
+
+/** Idle time after which a browse-while-asleep session returns to the sleep overlay. */
+const BROWSE_WHILE_ASLEEP_IDLE_MS = 5 * 60_000;
 function hasWifeModeRecipe(mode: WifeModeSettings | null): boolean {
   return Boolean(mode && (mode.bagId || mode.grinderId || mode.grindSetting || mode.dose !== undefined || mode.yield !== undefined));
 }
@@ -189,6 +203,7 @@ const navById: Record<MainMenuItemId, { label: string; icon: React.ComponentType
   steam: { label: MAIN_MENU_ITEM_LABELS.steam, icon: Flame },
   bags: { label: MAIN_MENU_ITEM_LABELS.bags, icon: PackageOpen },
   profiles: { label: MAIN_MENU_ITEM_LABELS.profiles, icon: SlidersHorizontal },
+  combos: { label: MAIN_MENU_ITEM_LABELS.combos, icon: Layers },
   grinders: { label: MAIN_MENU_ITEM_LABELS.grinders, icon: Gauge },
   community: { label: MAIN_MENU_ITEM_LABELS.community, icon: Users },
   history: { label: MAIN_MENU_ITEM_LABELS.history, icon: History },
@@ -278,12 +293,25 @@ function replaceProfileIdInSettings(settings: SkinSettings, fromId: string, toId
   return {
     ...settings,
     presetSlots: settings.presetSlots.map((slot) => (slot.profileId === fromId ? { ...slot, profileId: toId } : slot)),
+    combos: settings.combos.map((combo) => ({
+      ...combo,
+      entries: combo.entries.map((entry) => entry.profileId === fromId ? { ...entry, profileId: toId } : entry)
+    })),
     startupProfileId: settings.startupProfileId === fromId ? toId : settings.startupProfileId,
     ...(settings.wifeMode?.profileId === fromId ? { wifeMode: { ...settings.wifeMode, profileId: toId } } : {}),
     shownProfileIds: Array.from(new Set(settings.shownProfileIds.map((id) => (id === fromId ? toId : id)))),
     reviewEnabledByProfile,
     profileWorkflows
   };
+}
+
+function workflowWithBrewBag(workflow: Workflow, bag?: Bag) {
+  return { ...workflow, context: {
+    ...workflow.context,
+    beanBatchId: bag?.id ?? null,
+    coffeeName: bag?.bean ?? null,
+    coffeeRoaster: bag?.roaster ?? null
+  } };
 }
 
 function statusPopoverTitle(status: Pick<TopStatusIndicator, "id" | "label">): string {
@@ -722,6 +750,11 @@ export function App() {
   const wasBrewingForScalePrompt = useRef(false);
   const [sleepPending, setSleepPending] = useState(false);
   const [sleepStatus, setSleepStatus] = useState<"pending" | "confirmed" | "failed" | "unknown">("unknown");
+  // The sleep overlay covers the app while the machine sleeps; the user can open
+  // the app underneath without waking the machine (like Beanie's wake-app zone).
+  const [sleepOverlayOpen, setSleepOverlayOpen] = useState(false);
+  const [browsingWhileAsleep, setBrowsingWhileAsleep] = useState(false);
+  const browsingWhileAsleepRef = useRef(false);
   const sleepGenerationRef = useRef(0);
   const machineSleepRequestedRef = useRef(false);
   const sleepConfirmedRef = useRef(false);
@@ -752,15 +785,22 @@ export function App() {
   const [communityInitialDraft, setCommunityInitialDraft] = useState<Partial<UploadDraft> | null>(null);
   const [drinkWorkflowRun, setDrinkWorkflowRun] = useState<DrinkWorkflowRunState>(IDLE_DRINK_WORKFLOW_RUN);
   const [selectedPresetWorkflowId, setSelectedPresetWorkflowId] = useState<string | undefined>();
-  const [presetEditorMode, setPresetEditorMode] = useState<"profile" | "workflow">("profile");
-  const startupProfileApplyRef = useRef<{ profileId: string | null; attempts: number; pending: boolean; complete: boolean; retryAt?: number }>({
+  const [presetEditorMode, setPresetEditorMode] = useState<"profile" | "workflow" | "combo">("profile");
+  const [choosingComboId, setChoosingComboId] = useState<string>();
+  const [selectedComboId, setSelectedComboId] = useState<string>();
+  const [comboError, setComboError] = useState("");
+  const [applyingCombo, setApplyingCombo] = useState(false);
+  const comboApplyPending = useRef(false);
+  const startupProfileApplyRef = useRef<{ profileId: string | null; attempts: number; pending: boolean; complete: boolean; retryAt?: number; manualWifeMode?: boolean }>({
     profileId: null,
     attempts: 0,
     pending: false,
     complete: false
   });
   const startupWorkflowWriteRef = useRef<Promise<Workflow> | null>(null);
-  const manualProfileSelectionRef = useRef<{ version: number; profileId: string | null }>({ version: 0, profileId: null });
+  const bagWorkflowWriteRef = useRef<Promise<Workflow> | null>(null);
+  const brewProfileWriteRef = useRef<Promise<void> | null>(null);
+  const manualProfileSelectionRef = useRef<{ version: number; profileId: string | null; bag?: Bag }>({ version: 0, profileId: null });
   const startupConnectRef = useRef(false);
   const startupMountedRef = useRef(true);
   useEffect(() => {
@@ -862,7 +902,9 @@ export function App() {
     : latestShot;
   const reviewPending = Boolean(reviewShot && pendingCompletedReview?.shot.id === reviewShot.id);
   const activeProfileWorkflow = profileWorkflowFor(data.settings, workflowPageProfileId);
-  const visualizerPlugin = data.plugins?.find((plugin) => plugin.id === "visualizer.reaplugin") ?? null;
+  const steamProfileId = selectedProfileId ?? lastCompletedProfileId;
+  const steamTimers = (steamProfileId && data.settings.profileWorkflows[steamProfileId]?.steamTimers)
+    || data.settings.defaultSteamTimers || DEFAULT_STEAM_TIMERS;
   const machineLiveConfirmed = !liveTelemetry.machineVerificationActive || liveTelemetry.machineStreamConnected;
   const topLiveMachine = liveTelemetry.machineStreamConnected ? liveTelemetry.machineSnapshot ?? undefined : undefined;
   const liveMachineState = liveTelemetry.machineStreamConnected ? topLiveMachine?.state ?? liveTelemetry.machineMode : null;
@@ -881,6 +923,8 @@ export function App() {
     () => data.profiles.filter((profile) => isProfileShown(data.settings, profile.id)),
     [data.profiles, data.settings.shownProfileIds]
   );
+  const presetSlots = useMemo(() => ensurePresetSlots(data.settings.presetSlots, data.settings.presetSlotCount),
+    [data.settings.presetSlots, data.settings.presetSlotCount]);
   const presetPickerProfiles = useMemo(() => {
     if (editingSlotIndex === null) return shownProfiles;
     const assignedProfileIds = new Set(
@@ -938,7 +982,7 @@ export function App() {
   const waterLowDetail = waterRefillMessage(machineStateForWater, verifiedWaterLevels);
   const machineSleeping = isSleepingMode(currentMachineMode);
   const startupProfilePausedRef = useRef(false);
-  startupProfilePausedRef.current = machineSleeping || machineSleepRequestedRef.current || wakeMachinePendingRef.current || page === "screensaver" || Boolean(currentMachineMode && !isIdleMode(currentMachineMode));
+  startupProfilePausedRef.current = machineSleeping || machineSleepRequestedRef.current || wakeMachinePendingRef.current || sleepOverlayOpen || Boolean(currentMachineMode && !isIdleMode(currentMachineMode));
   const rawSequencedBrewActive = isActiveShotLifecycle(liveTelemetry.shotLifecycle);
   const finishedShotLifecycle = isFinishedShotLifecycle(liveTelemetry.shotLifecycle)
     ? liveTelemetry.shotLifecycle
@@ -1017,11 +1061,21 @@ export function App() {
   const showLivePage = page === "live" && (brewingCoffee || holdingCompletedBrewOnLivePage || workflowLiveVisible);
   const steamingMilk = isSteamingMode(currentMachineMode);
   // Follow the live phase for the visual so a short puff between polls is visible.
-  const steamFlowing = isSteamFlowing(liveMachineState?.state ? liveMachineState : resolvedMachineMode);
+  const steamMode = liveMachineState?.state ? liveMachineState : resolvedMachineMode;
+  const steamActive = isSteamingMode(steamMode.state);
+  const steamFlowing = isSteamFlowing(steamMode);
+  const steamTiming = useSteamTiming(steamActive, steamFlowing);
+  const steamCountdown = useSteamCountdown({
+    timers: steamTimers,
+    timing: steamTiming,
+    active: steamActive,
+    autoArm: page === "steam" && !drinkWorkflowBusy,
+    onExpire: () => void stopSteam()
+  });
   const manualScaleRetareAllowedRef = useRef(false);
   manualScaleRetareAllowedRef.current =
     !brewingCoffee && !steamingMilk && compactMachineMode(currentMachineMode) !== "hotwater" &&
-    !machineSleeping && page !== "screensaver" && !softwareUpdates.firmwareBusy;
+    !machineSleeping && !sleepOverlayOpen && !softwareUpdates.firmwareBusy;
   const statuses = useMemo(
     () =>
       buildConnectivityStatuses({
@@ -1337,7 +1391,7 @@ export function App() {
 
   const applyProfile = async (
     profile: ProfileRecord,
-    options: { optimistic?: boolean; baseWorkflow?: Workflow; commitIf?: () => boolean; onDiscardedUpdate?: () => Promise<void> | void } = {}
+    options: { optimistic?: boolean; baseWorkflow?: Workflow; bag?: Bag; commitIf?: () => boolean; onDiscardedUpdate?: () => Promise<void> | void } = {}
   ) => {
     const previousWorkflow = options.baseWorkflow ?? data.workflow;
     const nextWorkflow = workflowForSelectedProfile(previousWorkflow, profile, data.settings.profileWorkflows[profile.id]);
@@ -1346,10 +1400,13 @@ export function App() {
 
     try {
       const updatedWorkflow = await flowCalibration.select(flowCalibrationUsed, data.settings.profileWorkflows[profile.id]?.flowMultiplier,
-        () => api.updateWorkflow(nextWorkflow));
+        () => api.updateWorkflow(options.bag ? workflowWithBrewBag(nextWorkflow, options.bag) : nextWorkflow));
       if (options.commitIf && !options.commitIf()) {
         await options.onDiscardedUpdate?.();
         return;
+      }
+      if (options.bag && updatedWorkflow.context?.beanBatchId !== options.bag.id) {
+        throw new Error("Decaid did not confirm the Combo bag.");
       }
       data.setWorkflow(updatedWorkflow);
     } catch (error) {
@@ -1358,24 +1415,33 @@ export function App() {
     }
   };
 
-  const resetStartupProfileApply = useCallback((newWakeCycle = false, mode = startupPreferencesRef.current.wifeMode) => {
+  const resetStartupProfileApply = useCallback((restart = false, mode = startupPreferencesRef.current.wifeMode, manualWifeMode = false) => {
     const profileId = mode?.profileId ?? startupPreferencesRef.current.usualProfileId ?? null;
-    if (!profileId && !hasWifeModeRecipe(mode) && !startupPreferencesRef.current.wifeModeDisabled) {
+    if (!manualWifeMode && !profileId && !hasWifeModeRecipe(mode) && !startupPreferencesRef.current.wifeModeDisabled) {
       setStartupProfileHoldId(null);
       return;
     }
-    if (newWakeCycle) {
-      // A choice made before sleep belongs to the previous awake session.
-      // Choices made after this boundary still cancel startup restoration.
+    if (restart) {
+      // A wake or an explicit Wife Mode request supersedes the previous choice.
       manualProfileSelectionRef.current = { version: manualProfileSelectionRef.current.version + 1, profileId: null };
       setSelectedPresetWorkflowId(undefined);
+      setSelectedComboId(undefined);
     }
-    // Only a new wake may replace an in-flight attempt or erase its backoff.
-    if (!newWakeCycle && startupProfileApplyRef.current.profileId === profileId && !startupProfileApplyRef.current.complete) return;
-    startupProfileApplyRef.current = { profileId, attempts: 0, pending: false, complete: false };
+    if (!restart && startupProfileApplyRef.current.profileId === profileId && !startupProfileApplyRef.current.complete) return;
+    startupProfileApplyRef.current = { profileId, attempts: 0, pending: false, complete: false, manualWifeMode };
     setStartupProfileHoldId(profileId);
     setStartupApplyTick((tick) => tick + 1);
   }, []);
+
+  const wifeModeApplyBlocked = !machineConnected || startupProfilePausedRef.current || brewingCoffee || applyingCombo ||
+    drinkWorkflowBusy || softwareUpdates.firmwareBusy;
+  const applyingWifeMode = Boolean(startupProfileApplyRef.current.manualWifeMode && !startupProfileApplyRef.current.complete);
+  const applySavedWifeMode = () => {
+    if (!savedWifeMode || wifeModeApplyBlocked || (startupProfileApplyRef.current.manualWifeMode && !startupProfileApplyRef.current.complete)) return;
+    setStatus(null);
+    setSessionWifeMode(savedWifeMode);
+    resetStartupProfileApply(true, savedWifeMode, true);
+  };
 
   const settleWifeModeWorkflow = async (): Promise<Workflow | undefined> => {
     if (!wifeMode && !wifeModeDisabled) return;
@@ -1402,8 +1468,9 @@ export function App() {
 
     setStartupProfileHoldId(null);
     const profileSettings = data.settings.profileWorkflows[manualProfile.id];
+    const nextWorkflow = workflowForSelectedProfile(workflow, manualProfile, profileSettings);
     const updatedWorkflow = await flowCalibration.select(flowCalibrationUsed, profileSettings?.flowMultiplier,
-      () => api.updateWorkflow(workflowForSelectedProfile(workflow, manualProfile, profileSettings)));
+      () => api.updateWorkflow(selection.bag ? workflowWithBrewBag(nextWorkflow, selection.bag) : nextWorkflow));
     if (selection === manualProfileSelectionRef.current) data.setWorkflow(updatedWorkflow);
   }, [api, data.profiles, data.settings.profileWorkflows, data.setWorkflow, flowCalibration, flowCalibrationUsed, resetStartupProfileApply]);
 
@@ -1627,7 +1694,7 @@ export function App() {
   }, [api, connectConfiguredStartupDevices, data.devices, data.machineState, data.refreshConnectivity, data.sensors, data.settings.r2SensorId, liveTelemetry.reconnect, liveTelemetry.scaleVerificationActive, nativePreferredScaleId]);
 
   useEffect(() => {
-    if (!data.loaded || (!startupProfileId && !hasWifeModeRecipe(wifeMode) && !wifeModeDisabled)) {
+    if (!data.loaded || (!startupProfileApplyRef.current.manualWifeMode && !startupProfileId && !hasWifeModeRecipe(wifeMode) && !wifeModeDisabled)) {
       startupProfileApplyRef.current = { profileId: null, attempts: 0, pending: false, complete: false };
       setStartupProfileHoldId(null);
       return;
@@ -1638,7 +1705,7 @@ export function App() {
       startupProfileApplyRef.current = { profileId, attempts: 0, pending: false, complete: false };
     }
 
-    if (machineSleeping || machineSleepRequestedRef.current || wakeMachinePendingRef.current || page === "screensaver" || drinkWorkflowBusyRef.current || document.visibilityState === "hidden") return;
+    if (machineSleeping || machineSleepRequestedRef.current || wakeMachinePendingRef.current || sleepOverlayOpen || drinkWorkflowBusyRef.current || document.visibilityState === "hidden") return;
 
     const attempt = startupProfileApplyRef.current;
     if (attempt.complete || attempt.pending) return;
@@ -1649,7 +1716,7 @@ export function App() {
     }
 
     const configuredProfile = data.profiles.find((profile) => profile.id === startupProfileId);
-    if (!configuredProfile && !hasWifeModeRecipe(wifeMode) && !wifeModeDisabled) return;
+    if (!configuredProfile && !hasWifeModeRecipe(wifeMode) && !wifeModeDisabled && !attempt.manualWifeMode) return;
     const selectionVersion = manualProfileSelectionRef.current.version;
     const generation = sleepGenerationRef.current;
     const isCurrent = () => startupMountedRef.current && startupProfileApplyRef.current === attempt &&
@@ -1661,6 +1728,7 @@ export function App() {
 
     void (async () => {
       if (wifeMode || wifeModeDisabled) await startupWorkflowWriteRef.current?.catch(() => undefined);
+      if (attempt.manualWifeMode) await bagWorkflowWriteRef.current?.catch(() => undefined);
       if (!isCurrent()) return;
       // A resumed WebView can retain a selected preset while the gateway and
       // machine are still reconnecting. Confirm both through fresh reads.
@@ -1755,8 +1823,13 @@ export function App() {
         throw new ReaPrimeApiError("Decaid has not confirmed the startup settings yet", 503);
       }
       data.setWorkflow(confirmed);
+      if (attempt.manualWifeMode && wifeMode) {
+        if (wifeMode.awakeBrightness !== undefined) await api.setDisplayBrightness(wifeMode.awakeBrightness);
+        if (!isCurrent()) return;
+        if (wifeMode.openingScreen === "steam") setPage((current) => current === "brew" ? "steam" : current);
+        setStatus({ type: "success", message: "Wife Mode applied." });
+      } else clearStartupError();
       attempt.complete = true;
-      clearStartupError();
       setStartupProfileHoldId((current) => current === startupProfileId ? null : current);
     })().catch((error) => {
       if (!isCurrent()) return;
@@ -1808,7 +1881,7 @@ export function App() {
     if (!data.loaded) return;
 
     const requestRecovery = () => {
-      if (page === "screensaver" || document.visibilityState === "hidden") return;
+      if (sleepOverlayOpen || document.visibilityState === "hidden") return;
       setStartupApplyTick((tick) => tick + 1);
       void recoverDevicesAfterForeground().catch((error) => {
         skinLog("foreground_device_recovery_failed", { error: errorMessage(error) });
@@ -1879,7 +1952,7 @@ export function App() {
   }, [currentMachineSubstate, nativeGatewayMode, scaleShotFallbackActive]);
 
   useEffect(() => {
-    if (!data.loaded || page === "screensaver") return;
+    if (!data.loaded || sleepOverlayOpen) return;
 
     const request = data.settings.keepScreenAwake !== false ? api.requestWakeLock() : api.releaseWakeLock();
     request.catch(() => {
@@ -1911,7 +1984,7 @@ export function App() {
   }, [currentMachineMode, data.loaded, page]);
 
   useEffect(() => {
-    if (!data.loaded || page === "live" || page === "screensaver") return;
+    if (!data.loaded || page === "live" || sleepOverlayOpen) return;
     if (drinkWorkflowBusyRef.current) return;
     if (brewingCoffee) setPage("live");
   }, [brewingCoffee, data.loaded, page]);
@@ -1959,7 +2032,7 @@ export function App() {
       liveMode: liveTelemetry.machineStreamConnected ? liveTelemetry.machineMode?.state : undefined,
       // Keep the fresh idle read until the slower cached snapshot catches up.
       // Clearing it earlier can repeatedly resurrect the previous espresso.
-      hasCompletedActivity: Boolean(brewCaptureRef.current) || sequencedBrewActive || sequencedBrewFinished ||
+      hasCompletedActivity: steamCountdown.armed || Boolean(brewCaptureRef.current) || sequencedBrewActive || sequencedBrewFinished ||
         Boolean(fastMachineState && !liveTelemetry.machineStreamConnected && data.machineState?.state?.state !== fastMachineState.state?.state)
     });
     if (!shouldPoll) {
@@ -1981,7 +2054,7 @@ export function App() {
       cancelled = true;
       window.clearInterval(interval);
     };
-  }, [api, currentMachineMode, data.loaded, data.machineState?.state?.state, fastMachineState?.state?.state, liveTelemetry.machineMode?.state, liveTelemetry.machineStreamConnected, page, sequencedBrewActive, sequencedBrewFinished]);
+  }, [api, currentMachineMode, data.loaded, data.machineState?.state?.state, fastMachineState?.state?.state, liveTelemetry.machineMode?.state, liveTelemetry.machineStreamConnected, page, sequencedBrewActive, sequencedBrewFinished, steamCountdown.armed]);
 
   const reviewCompletedBrew = useCallback(
     (completed: BrewCapture) => {
@@ -2682,16 +2755,15 @@ export function App() {
 
   const assignPresetProfile = async (profile: ProfileRecord) => {
     if (editingSlotIndex === null) return;
-    const slot = data.settings.presetSlots[editingSlotIndex];
+    const slot = presetSlots[editingSlotIndex];
     if (!slot) return;
 
     try {
       await data.persistSettings({
         ...data.settings,
-        presetSlots: data.settings.presetSlots.map((item, index) => {
+        presetSlots: presetSlots.map((item, index) => {
           if (index === editingSlotIndex) {
-            const { drinkWorkflowId: _drinkWorkflowId, ...rest } = item;
-            return { ...rest, profileId: profile.id };
+            return { label: item.label, profileId: profile.id };
           }
           if (item.profileId !== profile.id) return item;
           const { profileId: _profileId, ...rest } = item;
@@ -2707,16 +2779,15 @@ export function App() {
 
   const assignPresetDrinkWorkflow = async (drinkWorkflow: DrinkWorkflow) => {
     if (editingSlotIndex === null) return;
-    const slot = data.settings.presetSlots[editingSlotIndex];
+    const slot = presetSlots[editingSlotIndex];
     if (!slot) return;
 
     try {
       await data.persistSettings({
         ...data.settings,
-        presetSlots: data.settings.presetSlots.map((item, index) => {
+        presetSlots: presetSlots.map((item, index) => {
           if (index === editingSlotIndex) {
-            const { profileId: _profileId, ...rest } = item;
-            return { ...rest, drinkWorkflowId: drinkWorkflow.id };
+            return { label: item.label, drinkWorkflowId: drinkWorkflow.id };
           }
           if (item.drinkWorkflowId !== drinkWorkflow.id) return item;
           const { drinkWorkflowId: _drinkWorkflowId, ...rest } = item;
@@ -2724,6 +2795,7 @@ export function App() {
         })
       });
       setSelectedPresetWorkflowId(drinkWorkflow.id);
+      setSelectedComboId(undefined);
       setStatus({ type: "success", message: `Preset ${slot.label} set to ${drinkWorkflow.name}.` });
       setEditingSlotIndex(null);
     } catch (error) {
@@ -2731,20 +2803,60 @@ export function App() {
     }
   };
 
-  const applyProfileForBrew = async (profile: ProfileRecord) => {
+  const saveCombo = async (combo: Combo) => {
+    const combos = data.settings.combos;
+    await data.persistSettings({
+      ...data.settings,
+      combos: combos.some(({ id }) => id === combo.id) ? combos.map((item) => item.id === combo.id ? combo : item) : [...combos, combo]
+    });
+  };
+
+  const deleteCombo = async (id: string) => {
+    try {
+      await data.persistSettings({
+        ...data.settings,
+        combos: data.settings.combos.filter((item) => item.id !== id),
+        presetSlots: data.settings.presetSlots.map((slot) => slot.comboId === id ? { label: slot.label } : slot)
+      });
+      setSelectedComboId((current) => current === id ? undefined : current);
+      return true;
+    } catch (error) {
+      setStatus({ type: "error", message: `Could not delete Combo: ${errorMessage(error)}` });
+      return false;
+    }
+  };
+
+  const assignPresetCombo = async (combo: Combo) => {
+    if (editingSlotIndex === null) return;
+    const slot = presetSlots[editingSlotIndex];
+    if (!slot) return;
+    try {
+      await data.persistSettings({
+        ...data.settings,
+        presetSlots: presetSlots.map((item, index) => index === editingSlotIndex ? { label: item.label, comboId: combo.id } : item)
+      });
+      setEditingSlotIndex(null);
+      setStatus({ type: "success", message: `Preset ${slot.label} set to ${combo.name}.` });
+    } catch (error) {
+      setStatus({ type: "error", message: `Could not save preset: ${errorMessage(error)}` });
+    }
+  };
+
+  const applyProfileForBrew = async (profile: ProfileRecord, bag?: Bag, currentWorkflow?: Workflow) => {
     setSelectedPresetWorkflowId(undefined);
-    manualProfileSelectionRef.current = { version: manualProfileSelectionRef.current.version + 1, profileId: profile.id };
+    manualProfileSelectionRef.current = { version: manualProfileSelectionRef.current.version + 1, profileId: profile.id, bag };
     setStartupProfileHoldId(null);
     startupProfileApplyRef.current = { ...startupProfileApplyRef.current, pending: false, complete: true };
     setStatus((current) => flowCalibrationUsed ? { type: "success", message: "Applying profile and flow calibration…" }
       : current?.message.startsWith("Could not apply startup profile:") ? null : current);
     const selectionVersion = manualProfileSelectionRef.current.version;
     try {
-      const baseWorkflow = wifeMode || wifeModeDisabled ? await settleWifeModeWorkflow() : undefined;
-      if (manualProfileSelectionRef.current.version !== selectionVersion) return;
+      const baseWorkflow = ((wifeMode || wifeModeDisabled) ? await settleWifeModeWorkflow() : undefined) ?? currentWorkflow;
+      if (manualProfileSelectionRef.current.version !== selectionVersion) return false;
       await applyProfile(profile, {
-        optimistic: true,
+        optimistic: !bag,
         baseWorkflow,
+        bag,
         commitIf: () => startupMountedRef.current && manualProfileSelectionRef.current.version === selectionVersion,
         onDiscardedUpdate: reapplyManualProfileSelection
       });
@@ -2754,12 +2866,87 @@ export function App() {
     } catch (error) {
       if (manualProfileSelectionRef.current.version === selectionVersion) {
         manualProfileSelectionRef.current.profileId = null;
-        setStatus({ type: "error", message: `Could not load profile: ${errorMessage(error)}` });
         if (flowCalibrationUsed) void data.refresh();
+        throw error;
       }
-      return;
+      return false;
     }
+    if (manualProfileSelectionRef.current.version !== selectionVersion) return false;
     setLastUseAt(Date.now());
+    return true;
+  };
+
+  const selectBrewProfile = (profile: ProfileRecord) => {
+    if (comboApplyPending.current) return;
+    setSelectedComboId(undefined);
+    const pending = applyProfileForBrew(profile).then(() => undefined, (error) => {
+      setStatus({ type: "error", message: `Could not load profile: ${errorMessage(error)}` });
+    }).finally(() => {
+      if (brewProfileWriteRef.current === pending) brewProfileWriteRef.current = null;
+    });
+    brewProfileWriteRef.current = pending;
+  };
+
+  const applyBrewBag = async (bagId: string, currentWorkflow?: Workflow) => {
+    const bag = data.bags.find((item) => item.id === bagId);
+    if (bagId && !bag) throw new Error("This bag is no longer available.");
+    const pending = (async () => {
+      const workflow = ((wifeMode || wifeModeDisabled) ? await settleWifeModeWorkflow() : undefined) ?? currentWorkflow ?? data.workflow;
+      return api.updateWorkflow(workflowWithBrewBag({ context: workflow.context }, bag));
+    })();
+    bagWorkflowWriteRef.current = pending;
+    try {
+      const updated = await pending;
+      if (currentWorkflow && updated.context?.beanBatchId !== bagId) throw new Error("Decaid did not confirm the Combo bag.");
+      data.setWorkflow(updated);
+      if (manualProfileSelectionRef.current.profileId) manualProfileSelectionRef.current.bag = bag;
+      await data.refresh({ afterWrite: Boolean(currentWorkflow) });
+    } finally {
+      if (bagWorkflowWriteRef.current === pending) bagWorkflowWriteRef.current = null;
+    }
+  };
+
+  const applyCombo = async (combo: Combo, entry: ComboEntry) => {
+    if (comboApplyPending.current) return;
+    setComboError("");
+    comboApplyPending.current = true;
+    setApplyingCombo(true);
+    try {
+      const { available, bag, profile } = comboEntryDetails(entry, data.bags, data.profiles);
+      if (!available) throw new Error("The bag or profile in this pairing is no longer available.");
+      await Promise.all([brewProfileWriteRef.current, bagWorkflowWriteRef.current?.catch(() => undefined)]);
+      const workflow = await api.getWorkflow();
+      const mode = currentMachineModeRef.current;
+      if (drinkWorkflowBusyRef.current || isBrewingMode(mode) || isSteamingMode(mode) || compactMachineMode(mode) === "hotwater") {
+        throw new Error("Wait for the current machine activity to finish.");
+      }
+      if (profile) {
+        if (!await applyProfileForBrew(profile, bag, workflow)) return;
+      } else if (bag) {
+        await applyBrewBag(bag.id, workflow);
+      }
+      setSelectedPresetWorkflowId(undefined);
+      setSelectedComboId(combo.id);
+      setChoosingComboId(undefined);
+      setStatus({ type: "success", message: `${combo.name} applied.` });
+      setLastUseAt(Date.now());
+    } catch (error) {
+      const message = `Could not apply Combo: ${errorMessage(error)}`;
+      setComboError(message);
+      setStatus({ type: "error", message });
+    } finally {
+      comboApplyPending.current = false;
+      setApplyingCombo(false);
+    }
+  };
+
+  const chooseCombo = (combo: Combo) => {
+    if (combo.entries.length === 1) {
+      void applyCombo(combo, combo.entries[0]);
+    } else {
+      setComboError("");
+      setChoosingComboId(combo.id);
+    }
   };
 
   const requestScaleConnection = useCallback(async (
@@ -2899,13 +3086,13 @@ export function App() {
   }, [currentMachineMode, data.loaded, machineConnected, machineSleeping]);
 
   useEffect(() => {
-    if (!data.loaded || page === "screensaver" || machineSleeping || !isIdleMode(currentMachineMode)) return;
+    if (!data.loaded || sleepOverlayOpen || machineSleeping || !isIdleMode(currentMachineMode)) return;
     const timer = window.setInterval(() => setScaleRecoveryTick((tick) => tick + 1), 5000);
     return () => window.clearInterval(timer);
   }, [currentMachineMode, data.loaded, machineSleeping, page]);
 
   useEffect(() => {
-    if (!data.loaded || page === "screensaver" || machineSleeping) return;
+    if (!data.loaded || sleepOverlayOpen || machineSleeping) return;
     if (document.visibilityState === "hidden" || machineSleepRequestedRef.current || drinkWorkflowBusyRef.current) return;
     if (!isIdleMode(currentMachineMode)) return;
     const disconnectedScales = disconnectedScaleDevices(nativeDevices);
@@ -2967,23 +3154,27 @@ export function App() {
   };
 
   const updateBag = async (bag: Bag) => {
+    const existing = data.bags.find(({ id }) => id === bag.id);
+    if (!existing) throw new Error("This bag is no longer available.");
+
+    const beanPatch = {
+      roaster: bag.roaster !== existing.roaster ? bag.roaster?.trim() ?? "" : undefined,
+      name: bag.bean !== existing.bean ? bag.bean?.trim() ?? "" : undefined,
+      country: bag.country !== existing.country ? bag.country?.trim() || null : undefined,
+      region: bag.region !== existing.region ? bag.region?.trim() || null : undefined,
+      processing: bag.process !== existing.process ? bag.process?.trim() || null : undefined,
+      notes: bag.notes !== existing.notes ? bag.notes?.trim() || null : undefined
+    };
     await Promise.all([
-      api.updateBean(bag.beanId, {
-        roaster: bag.roaster?.trim() ?? "",
-        name: bag.bean?.trim() ?? "",
-        country: bag.country?.trim() || undefined,
-        region: bag.region?.trim() || undefined,
-        processing: bag.process?.trim() || undefined,
-        notes: bag.notes?.trim() || undefined
-      }),
+      Object.values(beanPatch).some((field) => field !== undefined) ? api.updateBean(bag.beanId, beanPatch) : undefined,
       api.updateBatch(bag.id, {
-        roastDate: dateOnlyToIsoDateTime(bag.roastDate),
-        roastLevel: bag.roastLevel?.trim() || undefined,
-        notes: bag.notes?.trim() || undefined,
+        roastDate: bag.roastDate !== existing.roastDate ? dateOnlyToIsoDateTime(bag.roastDate) ?? null : undefined,
+        roastLevel: bag.roastLevel !== existing.roastLevel ? bag.roastLevel?.trim() || null : undefined,
+        notes: bag.notes !== existing.notes ? bag.notes?.trim() || null : undefined,
         extras: bagBatchExtras(bag, data.batches.find(({ id }) => id === bag.id)?.extras ?? {})
       })
     ]);
-    await data.refresh();
+    await data.refresh({ afterWrite: true });
   };
 
   const archiveBag = async (bag: Bag) => {
@@ -3131,8 +3322,10 @@ export function App() {
     try {
       await api.requestMachineState("steam");
       setStatus({ type: "success", message: "Steam started." });
+      return true;
     } catch (error) {
       setStatus({ type: "error", message: `Could not start steam: ${errorMessage(error)}` });
+      return false;
     }
   };
 
@@ -3143,6 +3336,16 @@ export function App() {
     } catch (error) {
       setStatus({ type: "error", message: `Could not stop steam: ${errorMessage(error)}` });
     }
+  };
+
+  const toggleSteam = async () => {
+    if (steamActive || steamCountdown.armed) {
+      steamCountdown.disarm();
+      await stopSteam();
+      return;
+    }
+    steamCountdown.arm();
+    if (!(await startSteam())) steamCountdown.disarm();
   };
 
   const reconnectR2ForMeasurement = async (sensorId: string): Promise<string> => {
@@ -3256,7 +3459,9 @@ export function App() {
     wakeMachinePendingRef.current = false;
     setSleepPending(true);
     setSleepStatus("pending");
-    setPage("screensaver");
+    setSleepOverlayOpen(true);
+    setBrowsingWhileAsleep(false);
+    browsingWhileAsleepRef.current = false;
     if (confirmedSleepState) {
       // Apple Home already put the machine to sleep. Mirror that confirmed
       // state in the skin without issuing a second machine command.
@@ -3326,7 +3531,11 @@ export function App() {
     lastUseAtRef.current = now;
     lastUseStateAtRef.current = now;
     setLastUseAt(now);
-    setPage(savedWifeMode?.openingScreen ?? "brew");
+    // Waking from the app underneath keeps the page the user is on.
+    if (!browsingWhileAsleepRef.current) setPage(savedWifeMode?.openingScreen ?? "brew");
+    setSleepOverlayOpen(false);
+    setBrowsingWhileAsleep(false);
+    browsingWhileAsleepRef.current = false;
     setStatus(null);
     // An earlier sleep command must settle before sending wake.
     await pendingSleep?.catch(() => undefined);
@@ -3362,9 +3571,40 @@ export function App() {
   }, [api, data.machineState, data.settings.keepScreenAwake, data.settings.wifeMode?.enabled,
     resetStartupProfileApply, runStartupRecovery, savedWifeMode]);
 
+  const browseWhileAsleep = useCallback(async () => {
+    browsingWhileAsleepRef.current = true;
+    setBrowsingWhileAsleep(true);
+    machineSleepRequestedRef.current = false;
+    setSleepOverlayOpen(false);
+    const now = Date.now();
+    lastUseAtRef.current = now;
+    setLastUseAt(now);
+    // Restore the backlight for browsing only; the machine stays asleep.
+    await api.setDisplayBrightness(savedWifeMode?.awakeBrightness ?? 100).catch(() => undefined);
+    if (data.settings.keepScreenAwake !== false) await api.requestWakeLock().catch(() => undefined);
+  }, [api, data.settings.keepScreenAwake, savedWifeMode]);
+
+  const returnToSleepOverlay = useCallback(() => {
+    browsingWhileAsleepRef.current = false;
+    setBrowsingWhileAsleep(false);
+    machineSleepRequestedRef.current = true;
+    sleepConfirmedRef.current = true;
+    setSleepStatus("confirmed");
+    setSleepOverlayOpen(true);
+    void applyScreensaverDisplay(() => true);
+  }, [applyScreensaverDisplay]);
+
+  useEffect(() => {
+    if (!browsingWhileAsleep) return;
+    const timer = window.setInterval(() => {
+      if (Date.now() - lastUseAtRef.current >= BROWSE_WHILE_ASLEEP_IDLE_MS) returnToSleepOverlay();
+    }, 15_000);
+    return () => window.clearInterval(timer);
+  }, [browsingWhileAsleep, returnToSleepOverlay]);
+
   useEffect(() => {
     if (!data.loaded || sleepPending) return;
-    const screenSleeping = page === "screensaver";
+    const screenSleeping = sleepOverlayOpen;
     const generation = sleepGenerationRef.current;
     let cancelled = false;
     let checking = false;
@@ -3378,19 +3618,21 @@ export function App() {
         const state = await api.getMachineState(3000).catch(() => null);
         if (!isCurrent()) return;
         const sleeping = Boolean(state && state.connected !== false && isSleepingMachine(state));
-        if (!screenSleeping) {
-          if (sleeping && state) void sleepMachine(state).catch((error) => {
-            skinLog("external_sleep_recovery_failed", { error: errorMessage(error) });
-          });
-          return;
-        }
-        if (sleeping) sleepConfirmedRef.current = true;
-        if (sleepConfirmedRef.current && state && state.connected !== false && state.state?.state && !sleeping) {
+        // A failed or disconnected read does not prove the machine woke.
+        if (!sleeping && state && state.connected !== false && state.state?.state &&
+            (browsingWhileAsleepRef.current || (screenSleeping && sleepConfirmedRef.current))) {
           void wakeScreen(state).catch((error) => {
             skinLog("external_wake_recovery_failed", { error: errorMessage(error) });
           });
           return;
         }
+        if (!screenSleeping) {
+          if (sleeping && state && !browsingWhileAsleepRef.current) void sleepMachine(state).catch((error) => {
+            skinLog("external_sleep_recovery_failed", { error: errorMessage(error) });
+          });
+          return;
+        }
+        if (sleeping) sleepConfirmedRef.current = true;
         if (state) setFastMachineState(state);
         setSleepStatus(sleeping ? "confirmed" : "failed");
       } finally {
@@ -3415,10 +3657,10 @@ export function App() {
       window.removeEventListener("online", requestCheck);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, [api, data.loaded, page, sleepPending, liveMachineState?.state, sleepMachine, wakeScreen]);
+  }, [api, data.loaded, sleepOverlayOpen, sleepPending, liveMachineState?.state, sleepMachine, wakeScreen]);
 
   useEffect(() => {
-    if (!data.loaded || page === "screensaver" || !machineConnected || softwareUpdates.firmwareBusy) return;
+    if (!data.loaded || sleepOverlayOpen || !machineConnected || softwareUpdates.firmwareBusy) return;
     if (isBrewingMode(currentMachineMode) || isSleepingMode(currentMachineMode)) return;
 
     const autoSleepMinutes = data.settings.autoSleepMinutes;
@@ -3548,7 +3790,11 @@ export function App() {
     setExpandedStatusId((current) => (current === nextStatus.id ? null : nextStatus.id));
   };
 
-  const editingSlot = editingSlotIndex === null ? undefined : data.settings.presetSlots[editingSlotIndex];
+  const editingSlot = editingSlotIndex === null ? undefined : presetSlots[editingSlotIndex];
+  const choosingCombo = data.settings.combos.find(({ id }) => id === choosingComboId);
+  const activeComboId = data.settings.combos.find(({ id, entries }) => id === selectedComboId && entries.some((entry) =>
+    (!entry.bagId || entry.bagId === data.workflow.context?.beanBatchId) &&
+    (!entry.profileId || entry.profileId === selectedProfileId)))?.id;
 
   const toggleMenuCollapsed = async () => {
     await persistSettings({ ...data.settings, menuCollapsed: !data.settings.menuCollapsed });
@@ -3568,7 +3814,7 @@ export function App() {
   };
 
   useEffect(() => {
-    if (page === "live" || page === "screensaver") setMoreOpen(false);
+    if (page === "live" || sleepOverlayOpen) setMoreOpen(false);
   }, [page]);
 
   useLayoutEffect(() => {
@@ -3599,13 +3845,14 @@ export function App() {
     return () => window.removeEventListener("resize", placePanel);
   }, [moreOpen, moreMenuIds.length]);
 
-  if (page === "screensaver") {
+  if (sleepOverlayOpen) {
     return (
       <ScreensaverPage
         title={data.settings.skinTitle}
         brightness={screensaverBrightnessValue(data.settings.screensaverBrightness)}
         sleepStatus={sleepStatus}
         onRetrySleep={() => void sleepMachine()}
+        onBrowse={() => void browseWhileAsleep()}
         onWake={() => void wakeScreen()}
       />
     );
@@ -3711,6 +3958,9 @@ export function App() {
   return (
     <main className={data.settings.menuCollapsed ? "app-shell apple-skin menu-collapsed" : "app-shell apple-skin"} style={shellStyle}>
       {!editingSlot && notifications}
+      <SteamPopup visible={page !== "steam" && steamActive} appearance={data.settings.brewHome}
+        flowing={steamFlowing} timing={steamTiming} timers={steamTimers} countdown={steamCountdown}
+        onOpenSteam={() => navigateFromMenu("steam")} />
       {waterLow && waterRefillVisible && !waterRefillAcknowledged && !waterRefillAlertSuppressed && (
         <WaterRefillOverlay detail={waterLowDetail} onConfirm={confirmWaterRefill} />
       )}
@@ -3720,17 +3970,35 @@ export function App() {
         machineSummary={topMachineSummary}
         onStatusPress={toggleStatusPopover}
       >
-        <button
-          type="button"
-          className="sleep-button"
-          aria-label="Sleep machine"
-          title={machineConnected ? "Sleep machine" : "Machine is not connected"}
-          disabled={!machineConnected || sleepPending || drinkWorkflowBusyRef.current || softwareUpdates.firmwareBusy}
-          onClick={() => void sleepMachine()}
-        >
-          <Moon size={17} />
-          <span>{sleepPending ? "Sleeping" : "Sleep"}</span>
-        </button>
+        {page === "brew" && savedWifeMode && <button type="button" className="ghost-button compact-button wife-mode-shortcut"
+          title={savedWifeMode.buttonLabel ?? DEFAULT_WIFE_MODE_LABEL} disabled={wifeModeApplyBlocked || applyingWifeMode}
+          aria-busy={applyingWifeMode} onClick={applySavedWifeMode}>
+          {savedWifeMode.buttonLabel ?? DEFAULT_WIFE_MODE_LABEL}
+        </button>}
+        {browsingWhileAsleep ? (
+          <button
+            type="button"
+            className="sleep-button"
+            aria-label="Wake machine"
+            title="Wake machine"
+            onClick={() => void wakeScreen()}
+          >
+            <Power size={17} />
+            <span>Wake</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="sleep-button"
+            aria-label="Sleep machine"
+            title={machineConnected ? "Sleep machine" : "Machine is not connected"}
+            disabled={!machineConnected || sleepPending || drinkWorkflowBusyRef.current || softwareUpdates.firmwareBusy}
+            onClick={() => void sleepMachine()}
+          >
+            <Moon size={17} />
+            <span>{sleepPending ? "Sleeping" : "Sleep"}</span>
+          </button>
+        )}
         <button
           type="button"
           className="sleep-button fullscreen-button"
@@ -3813,12 +4081,14 @@ export function App() {
             gaugeModel={brewGaugeModel}
             drinkWorkflows={data.settings.drinkWorkflows}
             selectedDrinkWorkflowId={selectedPresetWorkflowId}
+            selectedComboId={activeComboId}
+            applyingCombo={applyingCombo}
             drinkWorkflowBusy={drinkWorkflowBusy}
-            onApplyProfile={(profile) => {
-              void applyProfileForBrew(profile);
-            }}
+            onSelectCombo={chooseCombo}
+            onApplyProfile={selectBrewProfile}
             onSelectDrinkWorkflow={(workflow) => {
               setSelectedPresetWorkflowId(workflow.id);
+              setSelectedComboId(undefined);
               setStatus({ type: "success", message: `${workflow.name} selected.` });
             }}
             onActivateDrinkWorkflow={(workflow) => {
@@ -3826,7 +4096,8 @@ export function App() {
             }}
             onEditSlot={(index) => {
               setStatus(null);
-              setPresetEditorMode(data.settings.presetSlots[index]?.drinkWorkflowId ? "workflow" : "profile");
+              const slot = presetSlots[index];
+              setPresetEditorMode(slot?.comboId ? "combo" : slot?.drinkWorkflowId ? "workflow" : "profile");
               setEditingSlotIndex(index);
             }}
             bagHistory={{ loadBrews: loadBagBrews, loadGrinds: loadBagGrinds, addGrind: addBagGrind }}
@@ -3865,18 +4136,13 @@ export function App() {
                 throw error;
               }
             }}
-            onSelectBag={async (bagId) => {
-              const bag = data.bags.find((item) => item.id === bagId);
-              const workflow = ((wifeMode || wifeModeDisabled) ? await settleWifeModeWorkflow() : undefined) ?? data.workflow;
-              await api.updateWorkflow({
-                context: {
-                  ...workflow.context,
-                  beanBatchId: bagId || undefined,
-                  coffeeName: bag?.bean,
-                  coffeeRoaster: bag?.roaster
-                }
-              });
-              await data.refresh();
+            onSelectBag={applyingCombo ? undefined : async (bagId) => {
+              if (comboApplyPending.current) return;
+              try {
+                await applyBrewBag(bagId);
+              } catch (error) {
+                setStatus({ type: "error", message: `Could not change bag: ${errorMessage(error)}` });
+              }
             }}
           />
         )}
@@ -3891,6 +4157,8 @@ export function App() {
             onCancel={cancelDrinkWorkflow}
           />
         )}
+        {page === "combos" && data.loaded && <CombosPage combos={data.settings.combos} bags={data.bags}
+          profiles={data.profiles} onSave={saveCombo} onDelete={deleteCombo} />}
         {showLivePage && <LivePage
           workflow={data.workflow}
           activeProfile={activeProfile}
@@ -3935,21 +4203,25 @@ export function App() {
         {page === "steam" && (
           <SteamPage
             profileTitle={activeProfile?.profile.title ?? data.workflow.profile?.title ?? "Milk profile"}
-            timers={activeProfileWorkflow.steamTimers}
+            timers={steamTimers}
             onReview={() => setPage("review")}
-            onStartSteam={startSteam}
-            onStopSteam={stopSteam}
+            countdown={steamCountdown}
+            onToggleSteam={() => void toggleSteam()}
             onUpdateTimers={(steamTimers) => {
-              if (!workflowPageProfileId) return;
-              void updateProfileWorkflow(workflowPageProfileId, { ...activeProfileWorkflow, steamTimers });
+              if (steamProfileId) void updateProfileWorkflow(steamProfileId, { ...activeProfileWorkflow, steamTimers });
+              else void persistSettings({ ...data.settings, defaultSteamTimers: steamTimers });
             }}
-            steamActive={steamingMilk}
+            steamActive={steamActive}
+            steamFlowing={steamFlowing}
+            station={<BrewStation appearance={data.settings.brewHome} label="Steam station" steamFlowing={steamFlowing} steamTiming={steamTiming} />}
             steamHistory={data.steams ?? []}
           />
         )}
         {page === "bags" && (
           <BagsPage
             bags={data.bags}
+            bagSort={data.settings.bagSort}
+            requiredBagFields={data.settings.requiredBagFields}
             onSaveBag={saveBag}
             onUpdateBag={updateBag}
             onArchiveBag={archiveBag}
@@ -4035,9 +4307,6 @@ export function App() {
               loadedTest={loadedFlowTest} read={() => flowCalibration.read()} saveDefault={(value) => flowCalibration.saveDefault(value)}
               saveProfile={saveProfileFlowCalibration} loadTest={loadFlowTest} restoreTest={restoreFlowTest} readTest={readFlowTest}
               applyCorrection={applyFlowTestCorrection} />}
-            visualizerPlugin={visualizerPlugin}
-            visualizerSettings={data.visualizerSettings}
-            visualizerStatus={data.visualizerStatus}
             r2RefreshBusy={r2RefreshBusy}
             onRefreshR2={refreshR2Sensor}
             onSaveMachineSettings={saveMachineSettings}
@@ -4076,6 +4345,15 @@ export function App() {
                   onClick={() => setPresetEditorMode("workflow")}
                 >
                   Work Flow
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={presetEditorMode === "combo"}
+                  className={presetEditorMode === "combo" ? "active" : ""}
+                  onClick={() => setPresetEditorMode("combo")}
+                >
+                  Combo
                 </button>
               </div>
               {presetEditorMode === "profile" && (
@@ -4122,9 +4400,25 @@ export function App() {
                   ))}
                 </div>
               )}
+              {presetEditorMode === "combo" && (
+                <div className="profile-picker" aria-label={`Choose a Combo for ${editingSlot.label}`}>
+                  {data.settings.combos.map((combo) => (
+                    <button key={combo.id} type="button" className="list-row" aria-label={`Use Combo ${combo.name}`}
+                      onClick={() => void assignPresetCombo(combo)}>
+                      <strong>{combo.name}</strong>
+                      <span>{combo.id === editingSlot.comboId ? "Current Combo" :
+                        `${combo.entries.length} ${combo.entries.length === 1 ? "pairing" : "pairings"}`}</span>
+                    </button>
+                  ))}
+                  {!data.settings.combos.length && <p className="muted">Create a Combo from the main menu first.</p>}
+                </div>
+              )}
             </div>
           </div>
         )}
+        {choosingCombo && <ComboChoiceDialog combo={choosingCombo} bags={data.bags} profiles={data.profiles}
+          busy={applyingCombo} error={comboError} onChoose={(entry) => void applyCombo(choosingCombo, entry)}
+          onClose={() => setChoosingComboId(undefined)} />}
       </section>
     </main>
   );

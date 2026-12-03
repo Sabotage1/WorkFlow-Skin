@@ -1,8 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { Bean, BeanBatch, ShotRecord } from "../src/api/types";
+import type { Bean, BeanBatch, ProfileRecord, ShotRecord, Workflow } from "../src/api/types";
 import type { GrindEntry } from "../src/lib/bags";
+import type { SkinSettings } from "../src/state/skinSettings";
 
 async function mockBags(page: Page, sourcePhoto?: string) {
+  let workflow: Workflow = { profile: { title: "Halo espresso" }, context: { beanBatchId: "bag-origin", targetYield: 0 } };
+  let settings: Partial<SkinSettings> = { autoSleepMinutes: 0 };
   const beans: Bean[] = [
     { id: "bean-origin", roaster: "Pilot", name: "Hálô", country: "Ethiopia", region: "Sidama", processing: "Washed" },
     { id: "bean-archive", roaster: "Other Roaster", name: "Reserve", country: "Kenya", processing: "Washed", archived: true }
@@ -12,6 +15,7 @@ async function mockBags(page: Page, sourcePhoto?: string) {
       extras: { otherApp: { tag: "keep" }, workflowSkin: { name: "Original Halo", photo: sourcePhoto } } },
     { id: "bag-archive", beanId: "bean-archive", archived: true, extras: { workflowSkin: { name: "Archived Reserve", photo: "data:image/jpeg;base64,YQ==" } } }
   ];
+  const profiles: ProfileRecord[] = [];
   const grinds: Record<string, GrindEntry[]> = {};
   const historyOffsets: number[] = [];
   const shots: ShotRecord[] = [
@@ -41,6 +45,10 @@ async function mockBags(page: Page, sourcePhoto?: string) {
       } else {
         body = beans.filter((bean) => url.searchParams.get("includeArchived") === "true" || !bean.archived);
       }
+    } else if (/\/beans\/[^/]+$/.test(path) && method === "PUT") {
+      const bean = beans.find(({ id }) => id === path.split("/").pop())!;
+      Object.assign(bean, request.postDataJSON());
+      body = bean;
     } else if (/\/beans\/[^/]+\/batches$/.test(path)) {
       const beanId = path.split("/")[4];
       if (method === "POST") {
@@ -52,10 +60,21 @@ async function mockBags(page: Page, sourcePhoto?: string) {
       const batch = batches.find(({ id }) => id === path.split("/").pop())!;
       Object.assign(batch, request.postDataJSON());
       body = batch;
-    } else if (path === "/api/v1/workflow") body = {
-      profile: { title: "Halo espresso" }, context: { beanBatchId: "bag-origin", targetYield: 0 }
-    };
-    else if (path === "/api/v1/store/workflow-skin/settings") body = { brewHome: { widgets: ["coffee-bag"] }, autoSleepMinutes: 0 };
+    } else if (path === "/api/v1/workflow") {
+      if (method === "PUT") {
+        const patch = request.postDataJSON();
+        const context = { ...workflow.context, ...patch.context };
+        for (const key of ["beanBatchId", "coffeeName", "coffeeRoaster"]) {
+          if (context[key] === null) delete context[key];
+        }
+        workflow = { ...workflow, ...patch, context };
+      }
+      body = workflow;
+    }
+    else if (path === "/api/v1/store/workflow-skin/settings") {
+      if (method !== "GET") settings = request.postDataJSON();
+      body = { brewHome: { widgets: ["coffee-bag"] }, ...settings };
+    }
     else if (path.startsWith("/api/v1/store/workflow-skin/bag-grinds-")) {
       const key = path.split("/").pop()!;
       if (method === "POST") grinds[key] = request.postDataJSON();
@@ -71,11 +90,200 @@ async function mockBags(page: Page, sourcePhoto?: string) {
     else if (path === "/api/v1/info") body = { version: "0.9.3" };
     else if (path === "/api/v1/settings") body = { gatewayMode: "tracking" };
     else if (path === "/api/v1/display") body = { brightness: 100 };
-    else if (["profiles", "devices", "grinders", "sensors", "steams", "plugins", "devices/scan"].some((part) => path === `/api/v1/${part}`)) body = [];
+    else if (path === "/api/v1/profiles") body = profiles;
+    else if (["devices", "grinders", "sensors", "steams", "plugins", "devices/scan"].some((part) => path === `/api/v1/${part}`)) body = [];
     await route.fulfill({ json: body });
   });
-  return { beans, batches, grinds, historyOffsets };
+  return { beans, batches, profiles, grinds, historyOffsets, get workflow() { return workflow; } };
 }
+
+test("assigns multiple bags to one Combo profile, groups them, and applies a Brew preset", async ({ page }, testInfo) => {
+  const photo = await page.evaluate(() => document.createElement("canvas").toDataURL("image/jpeg"));
+  const api = await mockBags(page, photo);
+  api.beans.push({ id: "bean-second", name: "Ecuador", roaster: "April" });
+  api.batches.push({ id: "bag-second", beanId: "bean-second", extras: { workflowSkin: { name: "Second bag", icon: "leaf" } } });
+  api.profiles.push({ id: "p-halo", profile: { title: "Halo espresso" } }, { id: "p-gentle", profile: { title: "Gentle" } });
+  const writes: Workflow[] = [];
+  const machineCommands: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (request.method() !== "PUT") return;
+    if (path === "/api/v1/workflow") writes.push(request.postDataJSON());
+    if (path.startsWith("/api/v1/machine/state/")) machineCommands.push(path);
+  });
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Workflow navigation" });
+  const combos = nav.getByRole("button", { name: "Combos", exact: true });
+  const brew = nav.getByRole("button", { name: "Brew", exact: true });
+  const presets = page.getByRole("region", { name: "Presets", exact: true });
+  await expect(presets.getByRole("button", { name: "Edit presets", exact: true })).toBeVisible();
+  await expect(presets.getByRole("button", { name: "Combos", exact: true })).toHaveCount(0);
+  await combos.click();
+  await page.getByRole("button", { name: "New Combo", exact: true }).click();
+  const editor = page.getByRole("dialog", { name: "New Combo" });
+  await editor.getByRole("textbox", { name: "Combo name" }).fill("Morning choices");
+  const add = editor.getByRole("button", { name: "Add pairing" });
+  const fillPair = async (index: number, { bags, profileId }: { bags?: string[]; profileId?: string }) => {
+    if (index > 1) await add.click();
+    const pair = editor.getByRole("group", { name: `Pairing ${index}` });
+    if (bags?.length) {
+      await pair.getByRole("button", { name: "Coffee bags: Keep current bag" }).click();
+      const bagPicker = editor.getByRole("dialog", { name: "Choose bags" });
+      for (const bag of bags) await bagPicker.getByText(bag, { exact: true }).click();
+      await bagPicker.getByRole("button", { name: `Use ${bags.length} ${bags.length === 1 ? "bag" : "bags"}`, exact: true }).click();
+      const selection = bags.length === 1 ? bags[0] : `${bags.length} bags selected`;
+      await expect(pair.getByRole("button", { name: `Coffee bags: ${selection}` })).toBeFocused();
+    }
+    if (profileId) await pair.getByRole("combobox", { name: "Profile" }).selectOption(profileId);
+  };
+  await fillPair(1, { bags: ["Original Halo", "Second bag"], profileId: "p-gentle" });
+  await fillPair(2, { profileId: "p-halo" });
+  await fillPair(3, { bags: ["Original Halo"] });
+  await editor.getByRole("button", { name: "Save Combo", exact: true }).click();
+  const savedCombo = page.getByRole("region", { name: "Morning choices", exact: true });
+  await expect(savedCombo.getByRole("heading", { name: "Morning choices" })).toBeVisible();
+  await page.getByRole("button", { name: "By profile", exact: true }).click();
+  const gentle = page.getByRole("region", { name: "Gentle", exact: true });
+  await expect(gentle.locator(".bag-list-text strong")).toHaveText(["Second bag", "Original Halo"]);
+  await expect(gentle.locator(".bag-list-row").filter({ hasText: "Original Halo" }).locator("img")).toHaveAttribute("src", photo);
+  await expect(gentle.locator(".bag-list-row").filter({ hasText: "Second bag" }).locator(".bag-artwork svg.lucide-leaf")).toBeVisible();
+  await expect(gentle.getByText("Morning choices", { exact: true })).toHaveCount(2);
+  await expect(page.getByRole("region", { name: "Current profile" }).getByText("Original Halo")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Halo espresso" }).getByText("Keep current bag")).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("combos-by-profile.png") });
+  await brew.click();
+
+  await page.getByRole("button", { name: "Edit Light", exact: true }).click();
+  await page.getByRole("tab", { name: "Combo", exact: true }).click();
+  await page.getByRole("button", { name: "Use Combo Morning choices" }).click();
+  const preset = page.getByRole("button", { name: "Light Morning choices" });
+  await expect(preset).toBeVisible();
+  expect(writes).toHaveLength(0);
+  await page.reload();
+
+  const picker = page.getByRole("dialog", { name: "Morning choices" });
+  const choose = async (choice: string) => {
+    await preset.click();
+    await picker.getByRole("button", { name: choice, exact: true }).click();
+    await expect(picker).toHaveCount(0);
+  };
+  await choose("Second bag Gentle");
+  expect(writes).toHaveLength(1);
+  expect(writes[0]).toMatchObject({ profile: { title: "Gentle" }, context: {
+    beanBatchId: "bag-second", coffeeName: "Ecuador", coffeeRoaster: "April"
+  } });
+  await expect(page.getByRole("button", { name: "Current bag: Second bag" })).toBeVisible();
+
+  await choose("Keep current bag Halo espresso");
+  expect(api.workflow).toMatchObject({ profile: { title: "Halo espresso" }, context: { beanBatchId: "bag-second" } });
+  await choose("Original Halo Keep current profile");
+  expect(api.workflow).toMatchObject({ profile: { title: "Halo espresso" }, context: { beanBatchId: "bag-origin" } });
+  await choose("Original Halo Gentle");
+  expect(api.workflow).toMatchObject({ profile: { title: "Gentle" }, context: { beanBatchId: "bag-origin" } });
+
+  await combos.click();
+  await savedCombo.getByRole("button", { name: "Edit Morning choices" }).click();
+  const edit = page.getByRole("dialog", { name: "Edit Combo" });
+  for (const index of [3, 2]) await edit.getByRole("button", { name: `Remove pairing ${index}` }).click();
+  const bulkSelection = edit.getByRole("button", { name: "Coffee bags: 2 bags selected" });
+  const editBagPicker = edit.getByRole("dialog", { name: "Choose bags" });
+  const secondBag = editBagPicker.getByRole("button", { name: /^Second bag/ });
+  await bulkSelection.click();
+  await expect(secondBag).toHaveAttribute("aria-pressed", "true");
+  await secondBag.click();
+  await page.keyboard.press("Escape");
+  await expect(bulkSelection).toBeFocused();
+  await bulkSelection.click();
+  await expect(secondBag).toHaveAttribute("aria-pressed", "true");
+  await secondBag.click();
+  await editBagPicker.getByRole("button", { name: "Use 1 bag", exact: true }).click();
+  await edit.getByRole("button", { name: "Save Combo", exact: true }).click();
+  await expect(edit).toHaveCount(0);
+  await brew.click();
+  await preset.click();
+  await expect.poll(() => writes.length).toBe(5);
+  await expect(page.getByText("Morning choices applied.", { exact: true })).toBeVisible();
+  await expect(picker).toHaveCount(0);
+
+  await combos.click();
+  await savedCombo.getByRole("button", { name: "Delete Morning choices" }).click();
+  await savedCombo.getByRole("button", { name: "Delete Combo", exact: true }).click();
+  await expect(savedCombo).toHaveCount(0);
+  await brew.click();
+  await expect(page.getByRole("button", { name: "Edit Light", exact: true })).toBeVisible();
+  expect(machineCommands).toEqual([]);
+});
+
+test("uses photo and icon rows with the saved sort order across bag menus", async ({ page }) => {
+  const api = await mockBags(page);
+  const photo = await page.evaluate(() => document.createElement("canvas").toDataURL("image/jpeg"));
+  api.beans.push(
+    { id: "bean-z", roaster: "zeta", name: "Cerrado" },
+    { id: "bean-a", roaster: "  april ", name: "Kivu" },
+    { id: "bean-unknown", roaster: "  ", name: "Unknown bean" }
+  );
+  api.batches.push(
+    { id: "bag-z", beanId: "bean-z", roastDate: "2026-11-24T00:00:00.000Z",
+      extras: { workflowSkin: { name: "Alpha", photo: "data:image/jpeg;base64,Yg==" } } },
+    { id: "bag-a10", beanId: "bean-a", extras: { workflowSkin: { name: "Reserve 10", icon: "leaf" } } },
+    { id: "bag-a2", beanId: "bean-a", roastDate: "2026-09-23",
+      extras: { workflowSkin: { name: "Reserve 2", photo } } },
+    { id: "bag-unknown", beanId: "bean-unknown", extras: { workflowSkin: { name: "A Bag Without a Roaster" } } }
+  );
+  await page.route("**/api/recommendations", (route) => route.fulfill({ json: { items: [] } }));
+  await page.goto("/");
+  const openMore = async (name: string) => {
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("button", { name, exact: true }).click();
+  };
+
+  const expectPicker = async (label: string, ordered: string[]) => {
+    await page.getByRole("button", { name: new RegExp(`^${label}:`) }).click();
+    const picker = page.getByRole("dialog", { name: label === "Coffee bags" ? "Choose bags" : "Choose a bag", exact: true });
+    await expect(picker.locator(".bag-list-text strong")).toHaveText(ordered);
+    await expect(picker.getByRole("button", { name: /^Reserve 2\b/ }).locator("img")).toHaveAttribute("src", photo);
+    await expect(picker.getByRole("button", { name: /^Reserve 10\b/ }).locator(".bag-artwork svg.lucide-leaf")).toBeVisible();
+    await picker.getByRole("button", { name: "Close bag picker" }).click();
+    await expect(picker).toHaveCount(0);
+  };
+
+  const expectBagOrder = async (ordered: string[], orderedPhotos: string[]) => {
+    await expectPicker("Current bag", ordered);
+    await page.getByRole("button", { name: "Combos", exact: true }).click();
+    await page.getByRole("button", { name: "New Combo", exact: true }).click();
+    await expectPicker("Coffee bags", ordered);
+    await page.getByRole("dialog", { name: "New Combo" }).getByRole("button", { name: "Close", exact: true }).click();
+
+    await openMore("Bags");
+    const library = page.getByRole("region", { name: "Bag library" });
+    await expect(library.locator(".bag-list-text strong")).toHaveText(ordered);
+    await page.getByRole("button", { name: "Add Bag" }).click();
+    await page.getByRole("button", { name: "Browse all photos" }).click();
+    await expect(page.getByRole("group", { name: "Saved photos" }).locator(".bag-list-text strong")).toHaveText(orderedPhotos);
+
+    await page.getByRole("button", { name: "Shots", exact: true }).click();
+    await expectPicker("Shot bag", ordered);
+    await openMore("Settings");
+    await page.getByRole("tab", { name: "Wife Mode" }).click();
+    await expectPicker("Startup bag", ordered);
+    await openMore("Community");
+    await page.getByRole("tab", { name: "Recommend Profile" }).click();
+    await expectPicker("Saved bag", ordered);
+  };
+
+  await expectBagOrder(["Reserve 2", "Reserve 10", "Original Halo", "Alpha", "A Bag Without a Roaster"],
+    ["Reserve 2", "Archived Reserve", "Alpha"]);
+  await openMore("Settings");
+  await page.getByRole("tab", { name: "Bags", exact: true }).click();
+  const sort = page.getByRole("combobox", { name: "Sort bag lists" });
+  await expect(sort).toHaveValue("roaster-asc");
+  await sort.selectOption("roast-date-desc");
+  await page.getByRole("button", { name: "Save settings", exact: true }).click();
+  await expect(page.getByText("Settings saved.", { exact: true })).toBeVisible();
+  await page.reload();
+  await expectBagOrder(["Alpha", "Original Halo", "Reserve 2", "A Bag Without a Roaster", "Reserve 10"],
+    ["Alpha", "Reserve 2", "Archived Reserve"]);
+});
 
 test("brings the bag editor into view every time Edit is pressed", async ({ page }) => {
   await page.setViewportSize({ width: 850, height: 480 });
@@ -99,8 +307,62 @@ test("brings the bag editor into view every time Edit is pressed", async ({ page
   await expect(field).toBeInViewport({ ratio: 1 });
 });
 
+test("saves an uploaded photo to an existing bag with incomplete details", async ({ page }) => {
+  const api = await mockBags(page);
+  delete api.beans[0].processing;
+  delete api.batches[0].roastDate;
+  const originalBean = structuredClone(api.beans[0]);
+  const beanUpdates: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "PUT" && request.url().endsWith("/api/v1/beans/bean-origin")) beanUpdates.push(request.url());
+  });
+  await page.addInitScript(() => {
+    const decode = HTMLImageElement.prototype.decode;
+    HTMLImageElement.prototype.decode = async function () {
+      if (this.src.startsWith("blob:")) {
+        await new Promise<void>((resolve) => {
+          window.addEventListener("finish-test-photo-decode", () => resolve(), { once: true });
+        });
+      }
+      await decode.call(this);
+    };
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("button", { name: "Bags", exact: true }).click();
+  await page.getByRole("button", { name: "Edit Original Halo" }).click();
+  const form = page.getByRole("form", { name: "Edit a bag" });
+  await expect(form.getByLabel("Process", { exact: true })).toHaveValue("");
+  await expect(form.getByLabel("Roast Date", { exact: true })).toHaveValue("");
+
+  const png = await page.evaluate(() => document.createElement("canvas").toDataURL("image/png").split(",")[1]);
+  await form.getByLabel("Choose photo", { exact: true }).setInputFiles({
+    name: "coffee-bag.png", mimeType: "image/png", buffer: Buffer.from(png, "base64")
+  });
+  const save = form.getByRole("button", { name: "Save", exact: true });
+  await expect(form.getByText("Preparing photo…")).toBeVisible();
+  await expect(save).toBeDisabled();
+  await page.evaluate(() => window.dispatchEvent(new Event("finish-test-photo-decode")));
+  const preview = form.locator(".bag-photo-editor > .bag-artwork-row img");
+  await expect(preview).toBeVisible();
+  const photo = await preview.getAttribute("src");
+  await save.click();
+  await expect(page.getByText("Bag updated", { exact: true })).toBeVisible();
+
+  expect(beanUpdates).toHaveLength(0);
+  expect(api.beans[0]).toEqual(originalBean);
+  expect(api.batches[0]).toMatchObject({ id: "bag-origin", beanId: "bean-origin", roastLevel: "Light", notes: "White peach",
+    extras: { otherApp: { tag: "keep" }, workflowSkin: { name: "Original Halo", photo } } });
+  expect(api.batches[0].roastDate).toBeUndefined();
+  await expect(page.getByRole("region", { name: "Bag library" }).locator(".bag-artwork img")).toHaveAttribute("src", photo!);
+  await page.reload();
+  await expect(page.getByRole("region", { name: "Current bag" }).locator(".bag-artwork img")).toHaveAttribute("src", photo!);
+});
+
 test("captures a front-camera bag photo, automatically reuses it by match, and keeps bag histories", async ({ page }, testInfo) => {
   const api = await mockBags(page);
+  api.batches[0].roastDate = "2026-11-01T00:00:00.000Z";
   await page.addInitScript(() => {
     Object.defineProperty(navigator.mediaDevices, "getUserMedia", { configurable: true, value: async (constraints: MediaStreamConstraints) => {
       if (constraints.audio !== false || typeof constraints.video !== "object" || constraints.video.facingMode !== "user") {
@@ -131,6 +393,7 @@ test("captures a front-camera bag photo, automatically reuses it by match, and k
   await expect(page.getByRole("region", { name: "Bag library" }).locator(".bag-artwork svg")).toHaveCount(1);
   await page.getByRole("button", { name: "Edit Original Halo" }).click();
   let form = page.getByRole("form", { name: "Edit a bag" });
+  await expect(form.getByLabel("Roast Date", { exact: true })).toHaveValue("2026-11-01");
   await form.getByRole("button", { name: "Take photo" }).click();
   await expect.poll(() => form.locator("video").evaluate((video: HTMLVideoElement) => video.videoWidth)).toBe(96);
   await form.getByRole("button", { name: "Capture photo" }).click();
@@ -140,6 +403,7 @@ test("captures a front-camera bag photo, automatically reuses it by match, and k
   await form.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Bag updated")).toBeVisible();
   expect(api.batches[0].extras).toMatchObject({ otherApp: { tag: "keep" }, workflowSkin: { photo } });
+  expect(api.batches[0].roastDate).toBe("2026-11-01T00:00:00.000Z");
   await page.getByRole("button", { name: "Brew", exact: true }).click();
   await expect(page.getByRole("region", { name: "Current bag" }).locator(".bag-artwork img")).toHaveAttribute("src", photo!);
   await expect(page.locator(".brew-widget .bag-artwork img")).toHaveAttribute("src", photo!);
@@ -175,7 +439,7 @@ test("captures a front-camera bag photo, automatically reuses it by match, and k
   const archivedMatch = suggested.getByRole("button", { name: "Use photo and details from Archived Reserve" });
   await expect(archivedMatch).toBeVisible();
   await expect(bagName).toBeFocused();
-  expect((await archivedMatch.locator(".bag-photo-option-title").boundingBox())!.width).toBeGreaterThan(100);
+  expect((await archivedMatch.locator(".bag-list-text").boundingBox())!.width).toBeGreaterThan(100);
   await expect(preview).toHaveCount(0);
   await form.getByLabel("Bag Name", { exact: true }).clear();
   await form.getByLabel("Bean", { exact: true }).fill("Ha");
@@ -269,12 +533,73 @@ test("copies bag details from a matched photo and keeps the new roast date", asy
   expect(api.batches[0].roastDate).toBe("2026-11-01");
 });
 
+test("scrolls the Brew bag picker by touch and selects a bag with artwork", async ({ page }, testInfo) => {
+  const touch = await page.context().newCDPSession(page);
+  await touch.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  const photo = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 48;
+    const context = canvas.getContext("2d")!;
+    context.fillStyle = "#c58662";
+    context.fillRect(0, 0, 48, 48);
+    context.fillStyle = "#2e2722";
+    context.fillRect(9, 14, 30, 20);
+    return canvas.toDataURL("image/jpeg");
+  });
+  const api = await mockBags(page, photo);
+  api.batches.push(...Array.from({ length: 14 }, (_, index) => ({
+    id: `reserve-${index + 1}`, beanId: "bean-origin",
+    extras: { workflowSkin: { name: `Reserve ${index + 1}`, ...(index % 2 ? { icon: "leaf" } : { photo }) } }
+  })));
+  await page.goto("/");
+  const trigger = page.getByRole("button", { name: "Current bag: Original Halo" });
+  await trigger.click();
+  const picker = page.getByRole("dialog", { name: "Choose a bag" });
+  const list = picker.getByRole("list", { name: "Coffee bags" });
+  const selected = list.getByRole("button", { name: /^Original Halo/ });
+  await expect(selected).toBeFocused();
+  await expect(selected).toHaveAttribute("aria-pressed", "true");
+  await expect(selected.locator("img")).toHaveAttribute("src", photo);
+  await expect(list.getByRole("button", { name: /^Reserve 2\b/ }).locator(".bag-artwork svg.lucide-leaf")).toBeVisible();
+  await picker.screenshot({ path: testInfo.outputPath("brew-bag-picker.png") });
+
+  const last = list.getByRole("button", { name: /^Reserve 14\b/ });
+  await expect(last).not.toBeInViewport();
+  const box = (await list.boundingBox())!;
+  const x = Math.round(box.x + box.width / 2);
+  const y = Math.round(box.y + box.height - 20);
+  for (let swipe = 0; swipe < 4; swipe++) {
+    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    for (let step = 1; step <= 5; step++) {
+      await touch.send("Input.dispatchTouchEvent", {
+        type: "touchMove", touchPoints: [{ x, y: Math.round(y - (box.height - 52) * step / 5) }]
+      });
+    }
+    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  }
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await expect(picker.getByRole("heading", { name: "Choose a bag" })).toBeInViewport();
+  await last.click();
+  await expect(picker).toHaveCount(0);
+  const updated = page.getByRole("button", { name: "Current bag: Reserve 14" });
+  await expect(updated).toBeFocused();
+  expect(api.workflow.context?.beanBatchId).toBe("reserve-14");
+  await updated.click();
+  await page.keyboard.press("Escape");
+  await expect(updated).toBeFocused();
+  await expect(picker).toHaveCount(0);
+  await updated.click();
+  await picker.getByRole("button", { name: "Clear selection" }).click();
+  await expect(page.getByRole("button", { name: "Current bag: No bag selected" })).toBeVisible();
+  expect(api.workflow.context).toEqual({ targetYield: 0 });
+});
+
 test("opens the current bag's brew and grind history from Brew", async ({ page }) => {
   const api = await mockBags(page);
   await page.setViewportSize({ width: 390, height: 640 });
   await page.goto("/");
   const card = page.getByRole("region", { name: "Current bag" });
-  await expect(card.getByLabel("Current bag")).toHaveValue("bag-origin");
+  await expect(card.getByRole("button", { name: "Current bag: Original Halo" })).toBeVisible();
   const history = card.getByRole("button", { name: "Bag history", exact: true });
   await expect(history).toHaveAttribute("aria-expanded", "false");
   expect(api.historyOffsets).toEqual([]);
@@ -296,6 +621,57 @@ test("opens the current bag's brew and grind history from Brew", async ({ page }
   await expect(grinds).toHaveCount(0);
 });
 
+test("saves one required-fields policy for both new and existing bags", async ({ page }) => {
+  const api = await mockBags(page);
+  delete api.batches[0].notes;
+  await page.goto("/");
+  const openPage = async (name: string) => {
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("button", { name, exact: true }).click();
+  };
+  await openPage("Settings");
+  await page.getByRole("tab", { name: "Bags", exact: true }).click();
+  const fields = page.getByRole("group", { name: "Required bag fields" });
+  await expect(fields.getByRole("checkbox", { name: "Roast Date" })).not.toBeChecked();
+  await fields.getByRole("checkbox", { name: "Country" }).uncheck();
+  await fields.getByRole("checkbox", { name: "Notes" }).check();
+  await page.getByRole("button", { name: "Save settings", exact: true }).click();
+  await expect(page.getByText("Settings saved.", { exact: true })).toBeVisible();
+  await page.reload();
+  await openPage("Bags");
+
+  await page.getByRole("button", { name: "Edit Original Halo" }).click();
+  const edit = page.getByRole("form", { name: "Edit a bag" });
+  await edit.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("Missing Notes.");
+  await edit.getByLabel("Notes", { exact: true }).fill("Jasmine");
+  await edit.getByLabel("Country", { exact: true }).clear();
+  await edit.getByLabel("Roast Date", { exact: true }).clear();
+  await edit.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Bag updated")).toBeVisible();
+  expect(api.batches[0].notes).toBe("Jasmine");
+  expect(api.batches[0].roastDate).toBeNull();
+  expect(api.beans[0].country).toBeNull();
+  await page.reload();
+  await openPage("Bags");
+  await page.getByRole("button", { name: "Edit Original Halo" }).click();
+  await expect(edit.getByLabel("Country", { exact: true })).toHaveValue("");
+  await expect(edit.getByLabel("Roast Date", { exact: true })).toHaveValue("");
+  await edit.getByRole("button", { name: "Cancel", exact: true }).click();
+
+  await page.getByRole("button", { name: "Add Bag" }).click();
+  const create = page.getByRole("form", { name: "Create a bag" });
+  await create.getByLabel("Roaster", { exact: true }).fill("New Roaster");
+  await create.getByLabel("Bean", { exact: true }).fill("New Beans");
+  await create.getByLabel("Process", { exact: true }).fill("Washed");
+  await create.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("Missing Notes.");
+  await create.getByLabel("Notes", { exact: true }).fill("Pear");
+  await create.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Bag saved", { exact: true })).toBeVisible();
+  expect(api.batches.at(-1)?.roastDate).toBeUndefined();
+});
+
 test("shows and focuses the bag validation error above the form", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 450 });
   await mockBags(page);
@@ -305,7 +681,7 @@ test("shows and focuses the bag validation error above the form", async ({ page 
   await page.getByRole("button", { name: "Add Bag" }).click();
   const form = page.getByRole("form", { name: "Create a bag" });
   await form.getByRole("button", { name: "Save", exact: true }).click();
-  const error = page.getByRole("alert").filter({ hasText: "fill all mandatory fields" });
+  const error = page.getByRole("alert").filter({ hasText: "Missing Roaster, Bean, Country, Process." });
   await expect(error).toBeFocused();
   await expect(error).toBeInViewport({ ratio: 0.98 });
   await expect(form).toBeVisible();

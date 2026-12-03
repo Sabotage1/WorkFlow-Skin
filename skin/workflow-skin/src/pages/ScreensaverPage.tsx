@@ -20,12 +20,14 @@ const screensaverPlacements = [
   { panelX: 4, panelY: 34, artPosition: "52% 84%" }
 ] as const;
 
-export function ScreensaverPage({ title, brightness = 8, sleepStatus = "unknown", onWake, onRetrySleep }: {
+export function ScreensaverPage({ title, brightness = 8, sleepStatus = "unknown", onWake, onRetrySleep, onBrowse }: {
   title: string;
   brightness?: number;
   sleepStatus?: "pending" | "confirmed" | "failed" | "unknown";
   onWake: () => void;
   onRetrySleep?: () => void;
+  /** Open the app underneath without waking the machine. */
+  onBrowse?: () => void;
 }) {
   const [artIndex, setArtIndex] = useState(() => Math.floor(Math.random() * screensaverArt.length));
   const art = screensaverArt[artIndex] ?? screensaverArt[0];
@@ -88,6 +90,18 @@ export function ScreensaverPage({ title, brightness = 8, sleepStatus = "unknown"
         >
           Tap the screen to wake
         </button>
+        {onBrowse && (
+          <button
+            type="button"
+            className="ghost-button"
+            onClick={(event) => {
+              event.stopPropagation();
+              onBrowse();
+            }}
+          >
+            Open app without waking machine
+          </button>
+        )}
       </div>
     </main>
   );

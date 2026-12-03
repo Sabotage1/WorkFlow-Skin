@@ -1,15 +1,18 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { ShotRecord } from "../src/api/types";
 import type { BagAppearance } from "../src/lib/bags";
-import type { SkinSettings } from "../src/state/skinSettings";
+import type { SkinSettings, SteamTimers } from "../src/state/skinSettings";
 
-async function mockStation(page: Page, { targetYield = 36, scale = true, workFlow = false, scaleAlerts, blockOnNoScale = false, bag, machineModel, shots = [] }: {
+async function mockStation(page: Page, { targetYield = 36, scale = true, workFlow = false, scaleAlerts, blockOnNoScale = false, bag, machineModel, shots = [],
+  steamTimers, steamStartPhase = "idle" }: {
   targetYield?: number | null; scale?: boolean; workFlow?: boolean; scaleAlerts?: boolean; blockOnNoScale?: boolean;
   bag?: BagAppearance; machineModel?: string; shots?: ShotRecord[];
+  steamTimers?: SteamTimers; steamStartPhase?: string;
 } = {}) {
   const profile = { title: "Morning espresso", target_weight: targetYield };
   const workflow = { profile, context: { targetDoseWeight: 18, targetYield, beanBatchId: bag ? "bag-1" : undefined } };
-  let settings: Partial<SkinSettings> = { showScaleDisconnectionAlerts: scaleAlerts };
+  let settings: Partial<SkinSettings> = { showScaleDisconnectionAlerts: scaleAlerts,
+    ...(steamTimers ? { profileWorkflows: { p1: { milkBased: true, steamTimers } } } : {}) };
   let mode = "idle";
   let phase = "idle";
   let polledPhase: string | undefined;
@@ -53,7 +56,7 @@ async function mockStation(page: Page, { targetYield = 36, scale = true, workFlo
     let body: unknown = {};
     if (/\/api\/v1\/(store|kv)\/workflow-skin\/settings$/.test(path)) {
       if (request.method() !== "GET") settings = request.postDataJSON();
-      body = { ...settings, presetSlots: [workFlow ? { label: "Morning", drinkWorkflowId: "wf1" } : { label: "Morning", profileId: "p1" }],
+      body = { ...settings, presetSlots: settings.presetSlots ?? [workFlow ? { label: "Morning", drinkWorkflowId: "wf1" } : { label: "Morning", profileId: "p1" }],
         ...(workFlow ? { drinkWorkflows: [{ id: "wf1", name: "No-scale test", steps: [{ type: "brew", id: "brew1", profileId: "p1" }] }] } : {}),
         shownProfileIds: ["p1"], autoSleepMinutes: 0 };
     } else if (path === "/api/v1/workflow") body = workflow;
@@ -74,7 +77,7 @@ async function mockStation(page: Page, { targetYield = 36, scale = true, workFlo
       return;
     } else if (request.method() === "PUT" && path.startsWith("/api/v1/machine/state/")) {
       mode = path.split("/").pop()!;
-      phase = mode === "espresso" ? "pouring" : "idle";
+      phase = mode === "espresso" ? "pouring" : mode === "steam" ? steamStartPhase : "idle";
       stateCommands.push(mode);
     }
     else if (path === "/api/v1/devices") body = [{ id: "de1", type: "machine", state: "connected" }];
@@ -116,7 +119,7 @@ test("keeps Brew compact and remembers widgets and the DE1 appearance", async ({
   await expect(station).toHaveAttribute("data-finish", "black");
   await expect(station).toHaveAttribute("data-chassis", "black");
   const nav = page.getByRole("navigation", { name: "Workflow navigation" });
-  await expect(nav.getByRole("button")).toHaveCount(5);
+  await expect(nav.locator(".nav-button")).toHaveText(["Brew", "Steam", "Shots", "Combos", "More"]);
   await expect(page.getByRole("heading", { name: "Last shot" })).toHaveCount(0);
   await expect(page.getByLabel("Edit recipe")).toContainText("18 g in → 36 g out");
   await page.screenshot({ path: testInfo.outputPath("brew-home.png") });
@@ -202,7 +205,7 @@ test("keeps the current bag and its guidance beneath the machine on a short tabl
   const station = page.getByRole("region", { name: "Shot station" });
   const bag = page.getByRole("region", { name: "Current bag", exact: true });
   const guidance = bag.getByRole("heading", { name: "Bag guidance", exact: true });
-  await expect(bag.getByLabel("Current bag", { exact: true })).toHaveValue("bag-1");
+  await expect(bag.getByRole("button", { name: "Current bag: Current Halo bag" })).toBeVisible();
   await expect(bag.locator(".bag-artwork svg.lucide-leaf")).toBeInViewport({ ratio: 1 });
   await expect(guidance).toBeInViewport({ ratio: 1 });
   await expect(bag.getByText("Suggested grind 3.4")).toBeInViewport({ ratio: 1 });
@@ -211,6 +214,72 @@ test("keeps the current bag and its guidance beneath the machine on a short tabl
   const bagBounds = (await bag.boundingBox())!;
   expect(bagBounds.x).toBeCloseTo(stationBounds.x, 0);
   expect(bagBounds.y).toBeGreaterThanOrEqual(stationBounds.y + stationBounds.height);
+});
+
+test("arranges main Brew cards by touch and saves added or removed cards", async ({ page, context }, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const api = await mockStation(page, { bag: { icon: "leaf" } });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Widgets", exact: true }).click();
+  await page.getByRole("checkbox", { name: "Bag guidance", exact: true }).check();
+  await page.getByRole("button", { name: "Save home" }).click();
+  const arrange = page.getByRole("button", { name: "Arrange widgets" });
+  await arrange.click();
+  const editor = page.getByRole("group", { name: "Arrange widgets" });
+  await expect(editor.getByRole("button", { name: "Main area" })).toHaveAttribute("aria-pressed", "true");
+  const board = editor.locator(".brew-main-area");
+  const recipe = board.locator('[data-main-card="recipe"]');
+  const right = board.locator('[data-side="right"]');
+  const rightBag = right.locator('[data-main-card="current-bag"]');
+  await expect(rightBag.getByText("Bag guidance", { exact: true })).toBeVisible();
+  await editor.getByRole("button", { name: "Remove Bag guidance" }).click();
+  await expect(rightBag.getByText("Bag guidance", { exact: true })).toHaveCount(0);
+  const touch = await context.newCDPSession(page);
+  await touch.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  const moveRecipe = editor.getByRole("button", { name: "Move Recipe", exact: true });
+  await moveRecipe.scrollIntoViewIfNeeded();
+  const source = (await moveRecipe.boundingBox())!;
+  const destination = (await rightBag.boundingBox())!;
+  await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: source.x + 20, y: source.y + 20 }] });
+  await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: destination.x + 70, y: destination.y + 8 }] });
+  await expect(recipe).toHaveAttribute("data-dragging", "true");
+  await expect(board.locator(".brew-main-drop")).toBeVisible();
+  await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await expect(right.locator('[data-main-card="recipe"]')).toBeAttached();
+
+  const add = editor.getByRole("combobox", { name: "Add to main area" });
+  await add.selectOption("last-shot");
+  await add.selectOption("bag-guide");
+  await expect(board.locator('[data-main-card="last-shot"]')).toBeVisible();
+  await expect(board.locator('[data-main-card="bag-guide"]')).toHaveCount(1);
+  await expect(rightBag.getByText("Bag guidance", { exact: true })).toHaveCount(0);
+  await page.setViewportSize({ width: 1280, height: 1130 });
+  await page.screenshot({ path: testInfo.outputPath("arrange-main-brew.png") });
+  await editor.getByRole("button", { name: "Remove Machine", exact: true }).click();
+  await editor.getByRole("button", { name: "Save home" }).click();
+  await expect.poll(() => api.home?.mainLayout).toEqual({
+    left: ["presets", "last-shot", "bag-guide"], right: ["recipe", "current-bag"]
+  });
+  await expect(page.getByRole("region", { name: "Shot station" })).toHaveCount(0);
+  await expect(arrange).toBeFocused();
+
+  await page.reload();
+  const main = page.locator(".brew-main-area");
+  await expect(main.locator('[data-side="right"] h2')).toHaveCount(0);
+  await expect(main.locator('[data-side="right"]').getByLabel("Edit recipe")).toBeVisible();
+  await expect(main.getByRole("heading", { name: "Last shot" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Home widgets", exact: true })).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 680 });
+  await expect(main.getByRole("region", { name: "Current bag" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
+  await arrange.click();
+  await add.selectOption("machine");
+  await editor.getByRole("button", { name: "Remove Last shot", exact: true }).click();
+  await editor.getByRole("button", { name: "Save home" }).click();
+  await expect(page.getByRole("region", { name: "Shot station" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Last shot" })).toHaveCount(0);
+  await expect.poll(() => api.home?.widgets).toEqual(["bag-guide"]);
 });
 
 test("moves and resizes widgets by touch, enforces size limits, and restores the layout", async ({ page, context }) => {
@@ -225,6 +294,7 @@ test("moves and resizes widgets by touch, enforces size limits, and restores the
   await page.getByRole("button", { name: "Arrange widgets" }).click();
 
   const editor = page.getByRole("group", { name: "Arrange widgets" });
+  await editor.getByRole("button", { name: "Home widgets", exact: true }).click();
   const lastShot = editor.locator('[data-widget="last-shot"]');
   const moveHandle = editor.getByRole("button", { name: "Move Last shot", exact: true });
   const resizeHandle = editor.getByRole("button", { name: "Resize Last shot", exact: true });
@@ -440,21 +510,64 @@ test("edits menu placement and order, then restores the layout on reload", async
   await page.getByLabel("Steam placement").selectOption("hidden");
   await page.getByRole("button", { name: "Move Profiles up" }).click();
   await page.getByRole("button", { name: "Move Profiles up" }).click();
+  await page.getByRole("button", { name: "Move Profiles up" }).click();
   await page.getByRole("button", { name: "Move Settings up" }).click();
   await expect(page.getByLabel("Settings placement").getByRole("option", { name: "Hidden" })).toHaveCount(0);
   await page.getByRole("button", { name: "Save settings", exact: true }).click();
   await expect.poll(() => api.menuLayout).toEqual({
-    main: ["profiles", "brew", "review"],
+    main: ["profiles", "brew", "review", "combos"],
     more: ["workflows", "bags", "grinders", "settings", "community"]
   });
 
   await page.reload();
   await expect(nav.getByRole("button", { name: "Profiles" })).toBeVisible();
-  await expect(nav.locator(".nav-button")).toHaveText(["Profiles", "Brew", "Shots", "More"]);
+  await expect(nav.locator(".nav-button")).toHaveText(["Profiles", "Brew", "Shots", "Combos", "More"]);
   await nav.getByRole("button", { name: "More" }).click();
   const more = page.getByRole("region", { name: "More destinations" });
   await expect(more.getByRole("button")).toHaveText(["Work Flows", "Bags", "Grinders", "Settings", "Community"]);
   await expect(page.getByRole("button", { name: "Steam", exact: true })).toHaveCount(0);
+});
+
+test("sets the Brew preset count with a slider and replaces a generated title", async ({ page }, testInfo) => {
+  await mockStation(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("tab", { name: "Skin settings" }).click();
+  const count = page.getByRole("slider", { name: "Preset cards on main page" });
+  await expect(count).toHaveValue("4");
+  if (testInfo.project.name === "tablet") {
+    const touch = await page.context().newCDPSession(page);
+    await touch.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+    await count.evaluate((input) => input.scrollIntoView({ block: "center" }));
+    await count.click({ trial: true });
+    const bounds = (await count.boundingBox())!;
+    const y = bounds.y + bounds.height / 2;
+    const startX = bounds.x + 11 + (bounds.width - 22) * 3 / 7;
+    const endX = bounds.x + bounds.width - 11;
+    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: startX, y }] });
+    for (let i = 1; i <= 5; i += 1) {
+      await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: startX + (endX - startX) * i / 5, y }] });
+    }
+    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await touch.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+  } else {
+    await count.press("End");
+  }
+  await expect(count).toHaveValue("8");
+  const title = page.getByRole("textbox", { name: "Preset 5 title" });
+  await expect(title).toHaveValue("Preset 5");
+  await title.clear();
+  await expect(title).toHaveValue("");
+  await title.pressSequentially("Weekend espresso");
+  await expect(title).toHaveValue("Weekend espresso");
+  await page.getByRole("button", { name: "Save settings", exact: true }).click();
+  await expect(page.getByText("Settings saved.", { exact: true })).toBeVisible();
+
+  await page.reload();
+  const presets = page.getByRole("region", { name: "Presets" });
+  await expect(presets.locator(".preset-button")).toHaveCount(8);
+  await expect(presets.getByText("Weekend espresso", { exact: true })).toBeVisible();
 });
 
 test("keeps the gradient when changing or resetting the background color", async ({ page }) => {
@@ -786,6 +899,102 @@ const steamAppearances = [
   { model: "bengle", finish: "silver", x: 0.857, y: 0.698, angle: -7 },
   { model: "bengle", finish: "gold", x: 0.848, y: 0.698, angle: -7 }
 ] as const;
+
+test("shows a draggable Steam popup with shared presets and waits for actual steam flow", async ({ page }, testInfo) => {
+  const api = await mockStation(page, { steamTimers: { cortado: 18, medium: 32, large: 44 }, steamStartPhase: "heating" });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Customize home" }).click();
+  await page.getByLabel("Machine model").selectOption("bengle");
+  await page.getByLabel("Bengle panels").selectOption("silver");
+  await page.getByRole("button", { name: "Save home" }).click();
+
+  const popup = page.getByRole("complementary", { name: "Floating steam panel" });
+  const brewClock = popup.getByRole("timer", { name: "Steam elapsed time" });
+  const countdown = page.getByRole("timer", { name: "Preset countdown" });
+  await expect(popup).toHaveCount(0);
+  api.setMode("steam", "preparingForShot");
+  await expect(brewClock).toHaveText("0:00");
+  await expect(popup.locator(".steam-spray")).toHaveCount(0);
+  const presets = popup.getByRole("group", { name: "Steam timer presets" });
+  await expect(presets.getByRole("button")).toHaveCount(3);
+  await expect(presets.getByRole("button", { name: "Cortado 18s" })).toBeVisible();
+  await expect(presets.getByRole("button", { name: "Medium jug 32s" })).toBeVisible();
+  await expect(presets.getByRole("button", { name: "Large jug 44s" })).toBeVisible();
+
+  const grip = popup.getByRole("button", { name: "Move steam panel" });
+  const before = (await popup.boundingBox())!;
+  const handle = (await grip.boundingBox())!;
+  const x = Math.round(handle.x + handle.width / 2);
+  const y = Math.round(handle.y + handle.height / 2);
+  const touch = testInfo.project.name === "tablet" ? await page.context().newCDPSession(page) : undefined;
+  if (touch) {
+    await touch.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x - 130, y: y - 80 }] });
+  } else {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - 130, y - 80, { steps: 8 });
+  }
+  await expect.poll(async () => (await popup.boundingBox())!.x).toBeLessThan(before.x - 110);
+  if (touch) {
+    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await touch.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+  } else await page.mouse.up();
+  const moved = (await popup.boundingBox())!;
+  expect(moved.y).toBeGreaterThanOrEqual(8);
+  expect(moved.x).toBeGreaterThanOrEqual(8);
+
+  await presets.getByRole("button", { name: "Cortado 18s" }).click();
+  await expect(countdown).toHaveText("0:18");
+  api.setMode("steam", "pouring");
+  await expect(popup.locator(".steam-spray")).toBeVisible();
+  await expect(brewClock).not.toHaveText("0:00");
+
+  api.setMode("steam", "pausedSteam");
+  await expect(popup.locator(".steam-spray")).toHaveCount(0);
+  const pausedAt = await brewClock.textContent();
+  const countdownAtPause = await countdown.textContent();
+  await popup.getByRole("button", { name: "Open Steam" }).click();
+  await expect(popup).toHaveCount(0);
+  const steamStation = page.getByRole("region", { name: "Steam station" });
+  const steamClock = steamStation.getByRole("timer", { name: "Steam elapsed time" });
+  await expect(steamStation).toHaveAttribute("data-bengle-panel", "silver");
+  await expect(steamClock).toHaveText(pausedAt!);
+  await expect(countdown).toHaveText(countdownAtPause!);
+  await page.waitForTimeout(1100);
+  await expect(steamClock).toHaveText(pausedAt!);
+
+  api.setMode("steam", "pouring");
+  await expect(steamStation.locator(".steam-spray")).toBeVisible();
+  await expect(steamClock).not.toHaveText(pausedAt!);
+  await expect(steamClock).toBeInViewport();
+  await expect(steamStation.locator(".steam-spray")).toBeInViewport();
+  await page.locator(".steam-workspace").screenshot({ path: testInfo.outputPath("steam-workspace.png"), animations: "disabled" });
+  await page.getByRole("button", { name: "Brew", exact: true }).click();
+  await expect(popup).toBeVisible();
+  expect((await popup.boundingBox())!.x).toBeCloseTo(moved.x, 0);
+  await popup.screenshot({ path: testInfo.outputPath("steam-popup.png"), animations: "disabled" });
+  api.setMode("idle", "idle");
+  await expect(popup).toHaveCount(0);
+  await page.getByRole("button", { name: "Steam", exact: true }).click();
+  await expect(steamClock).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await expect.poll(() => api.stateCommands).toEqual(["steam"]);
+  await expect(steamClock).toHaveText("0:00");
+  await expect(page.getByText("Waiting for steam flow")).toBeVisible();
+  await page.waitForTimeout(1100);
+  await expect(countdown).toHaveText("0:18");
+  await expect(steamClock).toHaveText("0:00");
+  await expect(steamStation.locator(".steam-spray")).toHaveCount(0);
+  api.setMode("steam", "pouring");
+  await expect(steamStation.locator(".steam-spray")).toBeVisible();
+  await expect(countdown).not.toHaveText("0:18");
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await expect.poll(() => api.stateCommands).toEqual(["steam", "idle"]);
+  await expect(steamClock).toHaveCount(0);
+});
 
 for (const { model, finish, x, y, angle } of steamAppearances) {
   test(`shows steam only while flowing at the ${model} ${finish} wand`, async ({ page }, testInfo) => {
