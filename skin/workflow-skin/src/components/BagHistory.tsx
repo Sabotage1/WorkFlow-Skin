@@ -98,11 +98,15 @@ export function BagHistory({ bag, loadBrews, loadGrinds, addGrind, openShot }: {
       {!loading && brews.length === 0 && <p className="muted">No brews recorded for this bag.</p>}
       {brews.map((shot) => {
         const { finalYield, durationSeconds } = shotStats(shot);
+        const dose = shot.annotations?.actualDoseWeight ?? shotContext(shot)?.targetDoseWeight;
+        const grind = grindSizeFromShot(shot);
+        const ratio = `${dose ? `${dose} g` : "— g"} → ${finalYield !== null ? `${finalYield} g` : "— g"}`;
+        const time = durationSeconds !== null ? ` (${durationSeconds.toFixed(1)} s)` : "";
         return <div className="list-row bag-history-entry" key={shot.id}>
           <div>
             <strong>{shot.workflow?.profile?.title ?? "Espresso"}</strong>
-            <span className="muted">{[displayDate(shot.timestamp), finalYield !== null ? `${finalYield} g` : null,
-              durationSeconds !== null ? `${durationSeconds} s` : null].filter(Boolean).join(" · ")}</span>
+            <span>Grind {grind?.trim() || "—"} · {ratio}{time}</span>
+            <small className="muted">{displayDate(shot.timestamp)}</small>
           </div>
           {openShot && <button type="button" className="ghost-button compact-button" onClick={() => openShot(shot)}>Review shot</button>}
         </div>;
