@@ -1,16 +1,18 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { BagPicker } from "../components/BagPicker";
 import { MenuLayoutEditor } from "../components/MenuLayoutEditor";
+import { PluginsPanel } from "../components/PluginsPanel";
 import type {
   De1AdvancedMachineSettings,
   De1MachineSettings,
   DisplayState,
   Grinder,
+  PluginManifest,
   ProfileRecord,
   SensorListItem,
   UpdateDe1MachineSettings
 } from "../api/types";
 import { BAG_FIELDS, BAG_FIELD_LABELS, BAG_SORT_OPTIONS, DEFAULT_REQUIRED_BAG_FIELDS, normalizeBagSort, type Bag } from "../lib/bags";
-import { BagPicker } from "../components/BagPicker";
 import {
   DEFAULT_COMMUNITY_API_BASE_URL,
   DEFAULT_NOTIFICATION_COLOR,
@@ -42,7 +44,7 @@ import {
   topStatusIndicatorIdsForSettings
 } from "../state/skinSettings";
 
-type SettingsSection = "machine" | "skin" | "bags" | "wife-mode" | "updates";
+type SettingsSection = "machine" | "skin" | "bags" | "wife-mode" | "plugins" | "updates";
 
 const themeColorFields: Array<{ key: keyof Omit<SkinThemePalette, "name">; label: string }> = [
   { key: "background", label: "Background" },
@@ -179,6 +181,7 @@ export function SettingsPage({
   onSaveMachineSettings,
   onResetMachineSettings,
   updatesPanel,
+  listPlugins,
   initialSection = "machine"
 }: {
   settings: SkinSettings;
@@ -199,6 +202,7 @@ export function SettingsPage({
   ) => Promise<void> | void;
   onResetMachineSettings?: () => Promise<void> | void;
   updatesPanel?: ReactNode;
+  listPlugins?: () => Promise<PluginManifest[]>;
   initialSection?: SettingsSection;
 }) {
   const [activeSection, setActiveSection] = useState<SettingsSection>(initialSection);
@@ -307,6 +311,7 @@ export function SettingsPage({
           ["skin", "Skin settings"],
           ["bags", "Bags"],
           ["wife-mode", "Wife Mode"],
+          ["plugins", "Plugins"],
           ["updates", "Updates"]
         ].map(([section, label]) => (
           <button
@@ -892,7 +897,11 @@ export function SettingsPage({
 
       {activeSection === "updates" && <section className="settings-section" role="tabpanel" aria-label="Updates">{updatesPanel}</section>}
 
-      {activeSection !== "updates" && <div className="settings-save-actions">
+      {activeSection === "plugins" && <section className="settings-section" role="tabpanel" aria-label="Plugins">
+        {listPlugins ? <PluginsPanel listPlugins={listPlugins} /> : null}
+      </section>}
+
+      {activeSection !== "updates" && activeSection !== "plugins" && <div className="settings-save-actions">
         <button type="button" className="primary-button settings-save-button" disabled={!settingsChanged} onClick={saveSettings}>
           Save settings
         </button>

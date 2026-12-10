@@ -3696,6 +3696,22 @@ describe("App shell", () => {
     expect(await screen.findByLabelText("Grinder")).toHaveValue("g1");
   });
 
+  it("opens the Plugins tab from Settings without hiding the Bags tab", async () => {
+    mockReaFetch(initialSettings, {
+      plugins: [{ id: "example.reaplugin", name: "Example plugin", loaded: true, api: [{ id: "ui", type: "http" }] }]
+    });
+    render(<App />);
+
+    openMore();
+    await userEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    expect(screen.getByRole("tab", { name: "Bags" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("tab", { name: "Plugins" }));
+    const panel = screen.getByRole("tabpanel", { name: "Plugins" });
+    expect(await within(panel).findByRole("link", { name: "Open page" }))
+      .toHaveAttribute("href", expect.stringMatching(/:8080\/api\/v1\/plugins\/example\.reaplugin\/ui$/));
+    expect(screen.queryByRole("button", { name: "Save settings" })).toBeNull();
+  });
+
   it("saves Beanie machine settings through native machine endpoints", async () => {
     const fetchState = mockReaFetch(initialSettings, {
       machineSettings: {
