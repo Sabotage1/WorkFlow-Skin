@@ -1,10 +1,10 @@
 import { Plus } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BagForm } from "../components/BagForm";
-import { BagArtwork } from "../components/BagArtwork";
+import { BagListItem } from "../components/BagListItem";
 import { BagHistory, type BagShotPage } from "../components/BagHistory";
 import type { ShotRecord } from "../api/types";
-import { bagTitle, filterBags, isValidBag, type Bag, type BagFilters, type GrindEntry } from "../lib/bags";
+import { BAG_FIELD_LABELS, DEFAULT_BAG_SORT, DEFAULT_REQUIRED_BAG_FIELDS, bagTitle, filterBags, missingBagFields, type Bag, type BagFilters, type BagSort, type GrindEntry, type RequiredBagField } from "../lib/bags";
 
 const emptyBag: Bag = {
   id: "draft",
@@ -22,6 +22,8 @@ const emptyBag: Bag = {
 
 export function BagsPage({
   bags,
+  bagSort = DEFAULT_BAG_SORT,
+  requiredBagFields,
   onSaveBag,
   onUpdateBag,
   onArchiveBag,
@@ -33,6 +35,8 @@ export function BagsPage({
   shots
 }: {
   bags: Bag[];
+  bagSort?: BagSort;
+  requiredBagFields?: readonly RequiredBagField[];
   onSaveBag: (bag: Bag) => Promise<void> | void;
   onUpdateBag?: (bag: Bag) => Promise<void> | void;
   onArchiveBag?: (bag: Bag) => Promise<void> | void;
@@ -55,6 +59,10 @@ export function BagsPage({
   const bagForm = useRef<HTMLFormElement>(null);
   const visibleBags = useMemo(() => filterBags(bags, filters), [bags, filters]);
   const editingBag = editingBagId ? bags.find((bag) => bag.id === editingBagId) : undefined;
+  // Existing bags can still be updated with their original incomplete details until requirements are configured.
+  const requiredFields = requiredBagFields ?? (editingBag
+    ? DEFAULT_REQUIRED_BAG_FIELDS.filter((field) => editingBag[field]?.trim())
+    : DEFAULT_REQUIRED_BAG_FIELDS);
   const formOpen = showBagForm || Boolean(editingBag);
   const photoLibrary = useMemo(() => [...bags, ...savedPhotos.filter((photo) => !bags.some(({ id }) => id === photo.id))], [bags, savedPhotos]);
 
@@ -85,8 +93,9 @@ export function BagsPage({
   };
 
   const saveDraft = async (bag: Bag) => {
-    if (!isValidBag(bag)) {
-      setStatus({ type: "error", message: "to consider this a bag for suggestions and future features fill all mandatory fields" });
+    const missing = missingBagFields(bag, requiredFields);
+    if (missing.length > 0) {
+      setStatus({ type: "error", message: `Complete the required fields to save this bag. Missing ${missing.map((field) => BAG_FIELD_LABELS[field]).join(", ")}.` });
       return;
     }
 
@@ -136,6 +145,8 @@ export function BagsPage({
               key={editingBag?.id ?? `new-${bagFormOpenVersion}`}
               ref={bagForm}
               value={draft}
+              bagSort={bagSort}
+              requiredFields={requiredFields}
               onChange={setDraft}
               savedPhotos={photoLibrary}
               shots={shots}
@@ -186,39 +197,35 @@ export function BagsPage({
           </label>
         </div>
       </section>
-      <section className="panel wide" aria-label="Bag library">
+      <section className="panel wide bag-library" aria-label="Bag library">
         {visibleBags.map((bag) => (
-          <div className="list-row" key={bag.id}>
-            <div className="bag-artwork-row">
-              <BagArtwork bag={bag} />
-              <div className="bag-identity">
-                <strong>{bagTitle(bag)}</strong>
-                <span className="muted">{[bag.country, bag.process, bag.roastLevel].filter(Boolean).join(" · ")}</span>
-              </div>
-            </div>
-            <div className="row-actions">
-              <button type="button" className="ghost-button compact-button" aria-expanded={historyBagId === bag.id}
-                aria-label={`History for ${bagTitle(bag)}`} onClick={() => setHistoryBagId(historyBagId === bag.id ? null : bag.id)}>
-                History
-              </button>
-              <button
-                type="button"
-                className="ghost-button compact-button"
-                onClick={() => {
-                  setDraft(bag);
-                  setEditingBagId(bag.id);
-                  setShowBagForm(true);
-                  setBagFormOpenVersion((version) => version + 1);
-                  setStatus(null);
-                }}
-              >
-                Edit {bagTitle(bag)}
-              </button>
-              {onArchiveBag && (
-                <button type="button" className="ghost-button compact-button" onClick={() => void archiveBag(bag)}>
-                  Archive
+          <div className="bag-library-entry" key={bag.id}>
+            <div className="bag-list-row bag-library-row">
+              <BagListItem bag={bag} detail={[bag.country, bag.process, bag.roastLevel].filter(Boolean).join(" · ")} />
+              <div className="row-actions">
+                <button type="button" className="ghost-button compact-button" aria-expanded={historyBagId === bag.id}
+                  aria-label={`History for ${bagTitle(bag)}`} onClick={() => setHistoryBagId(historyBagId === bag.id ? null : bag.id)}>
+                  History
                 </button>
-              )}
+                <button
+                  type="button"
+                  className="ghost-button compact-button"
+                  onClick={() => {
+                    setDraft(bag);
+                    setEditingBagId(bag.id);
+                    setShowBagForm(true);
+                    setBagFormOpenVersion((version) => version + 1);
+                    setStatus(null);
+                  }}
+                >
+                  Edit {bagTitle(bag)}
+                </button>
+                {onArchiveBag && (
+                  <button type="button" className="ghost-button compact-button" onClick={() => void archiveBag(bag)}>
+                    Archive
+                  </button>
+                )}
+              </div>
             </div>
             {historyBagId === bag.id && <BagHistory key={bag.id} bag={bag} loadBrews={loadBrews} loadGrinds={loadGrinds} addGrind={addGrind} openShot={openShot} />}
           </div>

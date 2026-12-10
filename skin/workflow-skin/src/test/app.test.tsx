@@ -305,7 +305,12 @@ function mockReaFetch(
       const nextWorkflow = JSON.parse(String(init.body));
       const updateWorkflow = () => {
         if (workflowUpdateCount > (options.workflowUpdateStaleCount ?? 0)) {
-          workflow = nextWorkflow.profile ? nextWorkflow : { ...(workflow as Workflow), ...nextWorkflow };
+          const currentWorkflow = workflow as Workflow;
+          workflow = nextWorkflow.profile ? nextWorkflow : {
+            ...currentWorkflow,
+            ...nextWorkflow,
+            ...(nextWorkflow.context ? { context: { ...currentWorkflow?.context, ...nextWorkflow.context } } : {})
+          };
         }
         return responseJson(workflow);
       };
@@ -1081,7 +1086,8 @@ describe("App shell", () => {
     openMore();
     await userEvent.click(await screen.findByRole("button", { name: "Community" }));
     await userEvent.click(await screen.findByRole("tab", { name: "Recommend Profile" }));
-    await userEvent.selectOptions(await screen.findByLabelText("Saved bag"), "batch-1");
+    await userEvent.click(await screen.findByRole("button", { name: "Saved bag: Select saved bag" }));
+    await userEvent.click(within(screen.getByRole("dialog", { name: "Choose a bag" })).getByRole("button", { name: /^Halo/ }));
     await userEvent.selectOptions(screen.getByLabelText("Profile"), "p1");
     await userEvent.selectOptions(screen.getByLabelText("Grinder"), "g1");
     await userEvent.type(screen.getByLabelText("Grind setting"), "4.2");
@@ -1173,7 +1179,8 @@ describe("App shell", () => {
     openMore();
     await userEvent.click(await screen.findByRole("button", { name: "Community" }));
     await userEvent.click(await screen.findByRole("tab", { name: "Recommend Profile" }));
-    await userEvent.selectOptions(await screen.findByLabelText("Saved bag"), "batch-1");
+    await userEvent.click(await screen.findByRole("button", { name: "Saved bag: Select saved bag" }));
+    await userEvent.click(within(screen.getByRole("dialog", { name: "Choose a bag" })).getByRole("button", { name: /^Halo/ }));
     await userEvent.selectOptions(screen.getByLabelText("Profile"), "p1");
     await userEvent.selectOptions(screen.getByLabelText("Grinder"), "g1");
     await userEvent.type(screen.getByLabelText("Grind setting"), "4.2");
@@ -1300,7 +1307,7 @@ describe("App shell", () => {
     const navigation = await screen.findByRole("navigation", { name: "Workflow navigation" });
     const labels = Array.from(navigation.querySelectorAll(".nav-button")).map((button) => button.getAttribute("aria-label"));
 
-    expect(labels).toEqual(["Brew", "Steam", "Shots", "More"]);
+    expect(labels).toEqual(["Brew", "Steam", "Shots", "Combos", "More"]);
     openMore();
     const destinations = within(screen.getByRole("region", { name: "More destinations" })).getAllByRole("button").map((button) => button.textContent);
     expect(destinations.indexOf("Profiles")).toBeLessThan(destinations.indexOf("Grinders"));
@@ -1516,10 +1523,40 @@ describe("App shell", () => {
     });
   });
 
+  it("waits for shot history before recalling grind and clears it when switching to an unused bag", async () => {
+    const fetchState = mockReaFetch({ ...initialSettings, rememberGrindPerBagProfile: true }, {
+      workflow: { profile: profiles[0].profile, context: { beanBatchId: "batch-1", grinderSetting: "old", targetYield: 40 } },
+      beans: [{ id: "bean-1", roaster: "Pilot", name: "Halo" }, { id: "bean-2", roaster: "Pilot", name: "Nova" }],
+      batchesByBeanId: { "bean-1": [{ id: "batch-1", beanId: "bean-1" }], "bean-2": [{ id: "batch-2", beanId: "bean-2" }] },
+      shots: [{
+        id: "shot-1", timestamp: "2026-11-19T10:00:00Z", measurements: [],
+        workflow: { profile: profiles[0].profile, context: { beanBatchId: "batch-1", grinderSetting: "5.2" } }
+      }]
+    });
+    const originalFetch = fetchState.fetchMock.getMockImplementation()!;
+    let releaseHistory!: () => void;
+    const historyPending = new Promise<void>((resolve) => { releaseHistory = resolve; });
+    fetchState.fetchMock.mockImplementation((input, init) =>
+      new URL(String(input)).pathname === "/api/v1/shots"
+        ? historyPending.then(() => originalFetch(input, init))
+        : originalFetch(input, init));
+
+    render(<App />);
+    expect(await screen.findByRole("textbox", { name: "Current grind" })).toHaveValue("old");
+    expect(fetchState.workflowUpdateCount).toBe(0);
+
+    releaseHistory();
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Current grind" })).toHaveValue("5.2"));
+    await userEvent.click(screen.getByRole("button", { name: "Current bag: Pilot Halo" }));
+    await userEvent.click(within(screen.getByRole("dialog", { name: "Choose a bag" })).getByRole("button", { name: "Pilot Nova" }));
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Current grind" })).toHaveValue(""));
+    expect(fetchState.workflow).toMatchObject({ context: { beanBatchId: "batch-2", grinderSetting: "", targetYield: 40 } });
+  });
+
   it("applies the Wife Mode profile, coffee recipe, and display defaults on boot", async () => {
     const fetchState = mockReaFetch({
       ...initialSettings,
-      wifeMode: { enabled: true, profileId: "p2", bagId: "batch-1", grinderId: "g1", grindSetting: "4.2",
+      wifeMode: { enabled: true, buttonLabel: "Milk Bar", profileId: "p2", bagId: "batch-1", grinderId: "g1", grindSetting: "4.2",
         dose: 19, yield: 0, awakeBrightness: 68, openingScreen: "steam" }
     }, {
       workflow: { profile: profiles[0].profile, context: { baristaName: "Home", targetDoseWeight: 18, targetYield: 36 } },
@@ -1536,6 +1573,16 @@ describe("App shell", () => {
     }));
     expect(await screen.findByRole("heading", { name: "Steam", level: 1 })).toBeInTheDocument();
     expect(fetchState.displayState.brightness).toBe(68);
+
+    await userEvent.click(screen.getByRole("button", { name: "Brew" }));
+    fetchState.setWorkflow({ profile: profiles[0].profile, context: { baristaName: "Home", targetDoseWeight: 18, targetYield: 36 } });
+    await userEvent.click(within(screen.getByLabelText("Machine status bar")).getByRole("button", { name: "Milk Bar" }));
+    await screen.findByText("Wife Mode applied.");
+    expect(fetchState.workflow).toMatchObject({
+      profile: { title: "Classic" },
+      context: { beanBatchId: "batch-1", grinderId: "g1", grinderSetting: "4.2", targetDoseWeight: 19, targetYield: 0 }
+    });
+    expect(await screen.findByRole("heading", { name: "Steam", level: 1 })).toBeInTheDocument();
 
     openMore();
     await userEvent.click(await screen.findByRole("button", { name: "Settings" }));
@@ -1559,11 +1606,13 @@ describe("App shell", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Settings" }));
     await userEvent.click(screen.getByRole("tab", { name: "Wife Mode" }));
     await userEvent.click(screen.getByRole("checkbox", { name: "Enable Wife Mode" }));
-    await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Startup bag" }), "batch-1");
+    await userEvent.click(await screen.findByRole("button", { name: "Startup bag: Keep current bag" }));
+    await userEvent.click(within(screen.getByRole("dialog", { name: "Choose a bag" })).getByRole("button", { name: "Pilot Halo" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Brew button label" }), { target: { value: "Morning coffee" } });
     fireEvent.change(screen.getByRole("spinbutton", { name: "Yield (g)" }), { target: { value: "42" } });
     fireEvent.change(screen.getByRole("spinbutton", { name: "Awake brightness (%)" }), { target: { value: "72" } });
     await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
-    await waitFor(() => expect(fetchState.savedSettings.wifeMode).toEqual({ enabled: true, bagId: "batch-1", yield: 42, awakeBrightness: 72 }));
+    await waitFor(() => expect(fetchState.savedSettings.wifeMode).toEqual({ enabled: true, buttonLabel: "Morning coffee", bagId: "batch-1", yield: 42, awakeBrightness: 72 }));
     expect(fetchState.workflowUpdateCount).toBe(0);
 
     await userEvent.click(screen.getByRole("button", { name: "Sleep machine" }));
@@ -1573,7 +1622,8 @@ describe("App shell", () => {
       profile: { title: "Blooming" },
       context: { beanBatchId: "batch-1", targetDoseWeight: 18, targetYield: 42 }
     }));
-    expect(await screen.findByRole("combobox", { name: "Current bag" })).toHaveValue("batch-1");
+    expect(await screen.findByRole("button", { name: "Current bag: Pilot Halo" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Morning coffee" })).toBeInTheDocument();
     expect(fetchState.displayState.brightness).toBe(72);
 
     openMore();
@@ -2464,8 +2514,8 @@ describe("App shell", () => {
     render(<App />);
 
     await userEvent.click(await screen.findByRole("button", { name: "Shots" }));
-    expect(await screen.findByLabelText("Shot bag")).toHaveValue("batch-1");
-    await userEvent.selectOptions(screen.getByLabelText("Shot bag"), "batch-2");
+    await userEvent.click(await screen.findByRole("button", { name: "Shot bag: Pilot Halo" }));
+    await userEvent.click(within(screen.getByRole("dialog", { name: "Choose a bag" })).getByRole("button", { name: /^Correct bag/ }));
     await userEvent.click(screen.getByRole("button", { name: "Save Review" }));
 
     await waitFor(() =>
@@ -2770,10 +2820,18 @@ describe("App shell", () => {
 
     expect(fetchState.fetchMock).toHaveBeenCalledWith("http://localhost:8080/api/v1/machine/state/steam", expect.objectContaining({ method: "PUT" }));
 
+    const countdown = screen.getByRole("timer", { name: "Preset countdown" });
     await act(async () => {
-      vi.advanceTimersByTime(2_000);
-      await Promise.resolve();
-      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(3_000);
+    });
+    expect(countdown).toHaveTextContent("0:02");
+    expect(fetchState.fetchMock).not.toHaveBeenCalledWith("http://localhost:8080/api/v1/machine/state/idle", expect.objectContaining({ method: "PUT" }));
+    fetchState.setMachineState({ connected: true, state: { state: "steam", substate: "pouring" } });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000);
     });
 
     expect(fetchState.fetchMock).toHaveBeenCalledWith("http://localhost:8080/api/v1/machine/state/idle", expect.objectContaining({ method: "PUT" }));
@@ -2876,6 +2934,16 @@ describe("App shell", () => {
     });
   });
 
+  it("persists Steam presets when no coffee profile is selected", async () => {
+    const fetchState = mockReaFetch(initialSettings, { workflow: {} });
+    render(<App />);
+    await userEvent.click(await screen.findByRole("button", { name: "Steam" }));
+    fireEvent.change(screen.getByLabelText("Timer seconds Medium jug"), { target: { value: "34" } });
+    await waitFor(() => {
+      expect(fetchState.savedSettings.defaultSteamTimers).toEqual({ small: 20, medium: 34, large: 40 });
+    });
+  });
+
   it("starts the steam timer for GHC steam-like native state names", async () => {
     vi.useFakeTimers();
     const fetchState = mockReaFetch(
@@ -2895,7 +2963,8 @@ describe("App shell", () => {
       await Promise.resolve();
     });
     fireEvent.click(screen.getByRole("button", { name: "Steam" }));
-    expect(screen.getByText("0:02")).toBeInTheDocument();
+    const countdown = screen.getByRole("timer", { name: "Preset countdown" });
+    expect(countdown).toHaveTextContent("0:02");
 
     fetchState.fetchMock.mockClear();
     fetchState.setMachineState({ connected: true, state: { state: "steamRinse", substate: "steaming" } });
@@ -2906,11 +2975,13 @@ describe("App shell", () => {
     });
 
     expect(screen.getByRole("button", { name: "Pause" })).toBeInTheDocument();
+    const elapsed = screen.getByRole("timer", { name: "Steam elapsed time" });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1_000);
       await Promise.resolve();
     });
-    expect(screen.getByText("0:01")).toBeInTheDocument();
+    expect(countdown).toHaveTextContent("0:01");
+    expect(elapsed).toHaveTextContent("0:01");
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1_000);
       await Promise.resolve();
@@ -3523,7 +3594,7 @@ describe("App shell", () => {
 
     expect(await screen.findByRole("heading", { name: "Community" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Recommend Profile" })).toHaveAttribute("aria-selected", "true");
-    expect(await screen.findByLabelText("Saved bag")).toHaveValue("batch-1");
+    expect(await screen.findByRole("button", { name: "Saved bag: Halo" })).toBeInTheDocument();
     expect(screen.getByLabelText("Profile")).toHaveValue("p1");
     expect(screen.getByLabelText("Grinder")).toHaveValue("g1");
     expect(screen.getByLabelText("Grind setting")).toHaveValue("4.4");

@@ -10,17 +10,15 @@ import type {
   DeviceInfo,
   DisplayState,
   Grinder,
-  JsonMap,
   MachineState,
   PluginManifest,
   ProfileRecord,
   SensorListItem,
   ShotRecord,
   SteamRecord,
-  VisualizerStatus,
   Workflow
 } from "../api/types";
-import { buildBag, type Bag } from "../lib/bags";
+import { buildBag, compareBags, type Bag } from "../lib/bags";
 import { defaultSkinSettings, loadSkinSettings, saveSkinSettings, type SkinSettings } from "./skinSettings";
 
 const FULL_REFRESH_INTERVAL_MS = 30000;
@@ -79,14 +77,13 @@ export function useReaData(api: ReaPrimeApi) {
   const [devices, setDevices] = useState<DeviceInfo[]>([]);
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
   const [plugins, setPlugins] = useState<PluginManifest[]>([]);
-  const [visualizerSettings, setVisualizerSettings] = useState<JsonMap | null>(null);
-  const [visualizerStatus, setVisualizerStatus] = useState<VisualizerStatus | null>(null);
   const [displayState, setDisplayState] = useState<DisplayState | null>(null);
   const [machineSettings, setMachineSettings] = useState<De1MachineSettings | null>(null);
   const [advancedMachineSettings, setAdvancedMachineSettings] = useState<De1AdvancedMachineSettings | null>(null);
   const [machineCalibration, setMachineCalibration] = useState<De1MachineCalibration | null>(null);
   const [machineState, setMachineState] = useState<MachineState | null>(null);
   const [shots, setShots] = useState<ShotRecord[]>([]);
+  const [shotsLoaded, setShotsLoaded] = useState(false);
   const [steams, setSteams] = useState<SteamRecord[]>([]);
   const [settings, setSettings] = useState<SkinSettings>(defaultSkinSettings);
   const settingsRevisionRef = useRef(0);
@@ -124,27 +121,16 @@ export function useReaData(api: ReaPrimeApi) {
         api.listPlugins().catch(() => [] as PluginManifest[])
       ]);
     const batchLists = await Promise.all(beanList.map((bean) => api.listBatches(bean.id)));
-    const visualizerPlugin = pluginList.find((plugin) => plugin.id === "visualizer.reaplugin");
-    const [pluginSettings, status, lastUpload, backSyncStatus, forwardSyncStatus] = visualizerPlugin
-      ? await Promise.all([
-          api.getPluginSettings<JsonMap>("visualizer.reaplugin").catch(() => null),
-          api.callPluginEndpoint<JsonMap>("visualizer.reaplugin", "status").catch(() => null),
-          api.callPluginEndpoint<JsonMap>("visualizer.reaplugin", "lastUpload").catch(() => null),
-          api.callPluginEndpoint<JsonMap>("visualizer.reaplugin", "backSyncStatus").catch(() => null),
-          api.callPluginEndpoint<JsonMap>("visualizer.reaplugin", "forwardSyncStatus").catch(() => null)
-        ])
-      : [null, null, null, null, null];
     setBeans(beanList);
     setBatches(batchLists.flat());
     setGrinders(grinderList);
     setShots(shotResult.items);
+    setShotsLoaded(true);
     setSteams(steamList);
     setMachineSettings(de1Settings);
     setAdvancedMachineSettings(de1AdvancedSettings);
     setMachineCalibration(de1Calibration);
     setPlugins(pluginList);
-    setVisualizerSettings(pluginSettings);
-    setVisualizerStatus(visualizerPlugin ? { status, lastUpload, backSyncStatus, forwardSyncStatus } : null);
     setError(shotResult.error);
   }, [api]);
 
@@ -219,16 +205,6 @@ export function useReaData(api: ReaPrimeApi) {
         api.listPlugins().catch(() => [] as PluginManifest[])
       ]);
       const batchLists = await Promise.all(beanList.map((bean) => api.listBatches(bean.id)));
-      const visualizerPlugin = pluginList.find((plugin) => plugin.id === "visualizer.reaplugin");
-      const [pluginSettings, status, lastUpload, backSyncStatus, forwardSyncStatus] = visualizerPlugin
-        ? await Promise.all([
-            api.getPluginSettings<JsonMap>("visualizer.reaplugin").catch(() => null),
-            api.callPluginEndpoint<JsonMap>("visualizer.reaplugin", "status").catch(() => null),
-            api.callPluginEndpoint<JsonMap>("visualizer.reaplugin", "lastUpload").catch(() => null),
-            api.callPluginEndpoint<JsonMap>("visualizer.reaplugin", "backSyncStatus").catch(() => null),
-            api.callPluginEndpoint<JsonMap>("visualizer.reaplugin", "forwardSyncStatus").catch(() => null)
-          ])
-        : [null, null, null, null, null];
       if (profileRevisionRef.current === profileRevision) setProfiles(profileList);
       if (workflowRevisionRef.current === revision) setWorkflow(workflowData);
       setBeans(beanList);
@@ -238,14 +214,13 @@ export function useReaData(api: ReaPrimeApi) {
       setDevices(deviceList);
       setAppInfo(info);
       setPlugins(pluginList);
-      setVisualizerSettings(pluginSettings);
-      setVisualizerStatus(visualizerPlugin ? { status, lastUpload, backSyncStatus, forwardSyncStatus } : null);
       setDisplayState(display);
       setMachineSettings(de1Settings);
       setAdvancedMachineSettings(de1AdvancedSettings);
       setMachineCalibration(de1Calibration);
       setMachineState(state);
       setShots(shotResult.items);
+      setShotsLoaded(true);
       setSteams(steamList);
       if (settingsRevisionRef.current === settingsRevision) setSettings(savedSettings);
       setError(shotResult.error);
@@ -257,7 +232,8 @@ export function useReaData(api: ReaPrimeApi) {
   }, [api]);
 
   const refreshInFlight = useRef<Promise<void> | null>(null);
-  const refresh = useCallback(() => {
+  const refresh = useCallback(async ({ afterWrite = false } = {}) => {
+    if (afterWrite) await refreshInFlight.current;
     if (refreshInFlight.current) return refreshInFlight.current;
     const request = refreshAll().finally(() => {
       if (refreshInFlight.current === request) refreshInFlight.current = null;
@@ -311,8 +287,8 @@ export function useReaData(api: ReaPrimeApi) {
     return batches.flatMap((batch) => {
       const bean = beanById.get(batch.beanId);
       return bean ? [buildBag(bean, batch)] : [];
-    });
-  }, [beans, batches]);
+    }).sort((a, b) => compareBags(a, b, settings.bagSort));
+  }, [beans, batches, settings.bagSort]);
 
   const persistSettings = useCallback(
     async (next: SkinSettings) => {
@@ -356,8 +332,6 @@ export function useReaData(api: ReaPrimeApi) {
     devices,
     appInfo,
     plugins,
-    visualizerSettings,
-    visualizerStatus,
     displayState,
     machineSettings,
     advancedMachineSettings,
@@ -368,6 +342,7 @@ export function useReaData(api: ReaPrimeApi) {
     settings,
     error,
     loaded,
+    shotsLoaded,
     refresh,
     refreshConnectivity,
     refreshWorkflow,

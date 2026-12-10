@@ -115,6 +115,31 @@ describe("useReaData", () => {
     expect(result.current.profiles[0].id).toBe("new");
   });
 
+  it("fetches the saved bag after a foreground refresh reads the old batch", async () => {
+    const api = createApi();
+    const batch = { id: "bag-1", beanId: "bean-1" };
+    const photo = "data:image/jpeg;base64,YQ==";
+    api.listBeans.mockResolvedValue([{ id: "bean-1", name: "Halo", roaster: "Pilot" }]);
+    api.listBatches.mockResolvedValue([batch]);
+    const { result } = renderHook(() => useReaData(api as never));
+    await waitFor(() => expect(result.current.bags).toHaveLength(1));
+
+    let releaseBatch!: () => void;
+    api.listBatches.mockImplementationOnce(() => new Promise((resolve) => {
+      releaseBatch = () => resolve([batch]);
+    }));
+    act(() => { window.dispatchEvent(new Event("focus")); });
+    await waitFor(() => expect(releaseBatch).toBeDefined());
+    api.listBatches.mockResolvedValue([{ ...batch, extras: { workflowSkin: { photo } } }]);
+
+    await act(async () => {
+      const refresh = result.current.refresh({ afterWrite: true });
+      releaseBatch();
+      await refresh;
+    });
+    expect(result.current.bags[0].photo).toBe(photo);
+  });
+
   it("makes profiles and presets available before slow history data finishes loading", async () => {
     const api = createApi();
     let releaseBeans: (() => void) | undefined;

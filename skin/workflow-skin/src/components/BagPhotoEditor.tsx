@@ -1,7 +1,8 @@
 import { Check } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
-import { BAG_ICONS, MAX_BAG_PHOTO_LENGTH, bagTitle, type Bag, type BagAppearance, type bagPhotoMatches } from "../lib/bags";
+import { BAG_ICONS, MAX_BAG_PHOTO_LENGTH, bagTitle, compareBags, type Bag, type BagAppearance, type BagSort, type bagPhotoMatches } from "../lib/bags";
 import { BagArtwork } from "./BagArtwork";
+import { BagListItem } from "./BagListItem";
 
 function bagPhoto(source: CanvasImageSource, width: number, height: number): string {
   if (width < 1 || height < 1) throw new Error("The photo is not ready yet.");
@@ -18,10 +19,13 @@ function bagPhoto(source: CanvasImageSource, width: number, height: number): str
   return image;
 }
 
-export function BagPhotoEditor({ value, onChange, onUseMatch, matches }: {
+export function BagPhotoEditor({ value, bagSort, onChange, onUseMatch, importing, onImportingChange, matches }: {
   value: Bag;
+  bagSort: BagSort;
   onChange: (patch: BagAppearance) => void;
   onUseMatch: (bag: Bag) => void;
+  importing: boolean;
+  onImportingChange: (importing: boolean) => void;
   matches: ReturnType<typeof bagPhotoMatches>;
 }) {
   const [stream, setStream] = useState<MediaStream | null>(null);
@@ -29,7 +33,7 @@ export function BagPhotoEditor({ value, onChange, onUseMatch, matches }: {
   const [error, setError] = useState("");
   const [showAll, setShowAll] = useState(false);
   const matchingPhotos = matches.filter(({ score }) => score > 0);
-  const visiblePhotos = showAll ? matches : matchingPhotos;
+  const visiblePhotos = (showAll ? [...matches] : matchingPhotos).sort((a, b) => compareBags(a.bag, b.bag, bagSort));
   const galleryId = useId();
   const galleryTitle = showAll ? "Saved photos" : "Matching photos";
   const camera = useRef<MediaStream | null>(null);
@@ -54,6 +58,7 @@ export function BagPhotoEditor({ value, onChange, onUseMatch, matches }: {
     camera.current = null;
     setStream(null);
     setPending(false);
+    onImportingChange(false);
   };
 
   const startCamera = async () => {
@@ -83,9 +88,11 @@ export function BagPhotoEditor({ value, onChange, onUseMatch, matches }: {
     if (!file) return;
     closeCamera();
     const request = generation.current;
-    const url = URL.createObjectURL(file);
+    onImportingChange(true);
+    let url: string | undefined;
     setError("");
     try {
+      url = URL.createObjectURL(file);
       const image = new Image();
       image.src = url;
       await image.decode();
@@ -94,7 +101,8 @@ export function BagPhotoEditor({ value, onChange, onUseMatch, matches }: {
     } catch {
       if (request === generation.current) setError("Could not read that photo. Choose a valid image.");
     } finally {
-      URL.revokeObjectURL(url);
+      if (url) URL.revokeObjectURL(url);
+      if (request === generation.current) onImportingChange(false);
     }
   };
 
@@ -125,16 +133,15 @@ export function BagPhotoEditor({ value, onChange, onUseMatch, matches }: {
         {visiblePhotos.map(({ bag, photo }) => {
           const selected = photo === value.photo;
           const title = bagTitle(bag);
-          return <button type="button" key={bag.id} className="ghost-button bag-photo-option"
+          return <button type="button" key={bag.id} className="bag-list-row"
             aria-label={showAll ? `Use photo from ${title}` : `Use photo and details from ${title}`} aria-pressed={selected}
             onClick={() => {
               closeCamera();
               if (showAll) onChange({ photo });
               else onUseMatch(bag);
             }}>
-            <BagArtwork bag={bag} />
-            <span className="bag-photo-option-title">{title}</span>
-            {selected && <Check className="bag-photo-selected" size={17} aria-hidden="true" />}
+            <BagListItem bag={bag} />
+            {selected && <Check size={19} aria-hidden="true" />}
           </button>;
         })}
       </div>}
@@ -144,14 +151,17 @@ export function BagPhotoEditor({ value, onChange, onUseMatch, matches }: {
       <label className="settings-field">Bag icon
         <select value={value.icon ?? "bean"} onChange={(event) => {
           const icon = BAG_ICONS.find((option) => option === event.target.value);
-          if (icon) onChange({ icon, photo: undefined });
+          if (icon) {
+            closeCamera();
+            onChange({ icon, photo: undefined });
+          }
         }}>
           {BAG_ICONS.map((icon) => <option value={icon} key={icon}>{icon[0].toUpperCase() + icon.slice(1)}</option>)}
         </select>
       </label>
     </div>
     <div className="row-actions">
-      {!stream && !pending && <button type="button" className="ghost-button compact-button" onClick={() => void startCamera()}>Take photo</button>}
+      {!stream && !pending && <button type="button" className="ghost-button compact-button" disabled={importing} onClick={() => void startCamera()}>Take photo</button>}
       {(stream || pending) && <button type="button" className="ghost-button compact-button" onClick={closeCamera}>Cancel camera</button>}
       <label className="ghost-button compact-button bag-photo-upload">Choose photo
         <input type="file" className="visually-hidden" accept="image/*" onChange={(event) => {
@@ -163,8 +173,12 @@ export function BagPhotoEditor({ value, onChange, onUseMatch, matches }: {
         void importPhoto(event.currentTarget.files?.[0]);
         event.currentTarget.value = "";
       }} />
-      {value.photo && <button type="button" className="ghost-button compact-button" onClick={() => onChange({ photo: undefined })}>Use icon instead</button>}
+      {value.photo && <button type="button" className="ghost-button compact-button" onClick={() => {
+        closeCamera();
+        onChange({ photo: undefined });
+      }}>Use icon instead</button>}
     </div>
+    {importing && <p role="status">Preparing photo…</p>}
     {stream && <div className="bag-camera-preview">
       <video ref={video} autoPlay playsInline muted aria-label="Front camera preview" />
       <button type="button" className="primary-button compact-button" onClick={takePhoto}>Capture photo</button>

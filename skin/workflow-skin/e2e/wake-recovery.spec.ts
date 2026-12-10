@@ -34,7 +34,8 @@ for (const { name, blockedPeripherals, externalWake, externalSleep, wifeMode } o
     let settings = { startupProfileId: wifeMode ? "p1" : "p2", presetSlots: [{ label: "Light", profileId: "p1" }, { label: "Sweet", profileId: "p2" }],
       shownProfileIds: ["p1", "p2"], defaultReviewEnabled: true, autoSleepMinutes: 0,
       ...(wifeMode ? { wifeMode: { enabled: true, profileId: "p2", bagId: "batch-1", dose: 19, yield: 42, awakeBrightness: 70 } } : {}) };
-    const batches = [{ id: "batch-1", beanId: "bean-1" }, { id: "batch-2", beanId: "bean-1" }];
+    const batches = ["First Halo", "Second Halo"].map((name, index) =>
+      ({ id: `batch-${index + 1}`, beanId: "bean-1", extras: { workflowSkin: { name } } }));
 
     await page.routeWebSocket("**/ws/v1/**", (socket) => {
       let timer: ReturnType<typeof setInterval> | undefined;
@@ -101,16 +102,24 @@ for (const { name, blockedPeripherals, externalWake, externalSleep, wifeMode } o
       await expect(page.getByRole("button", { name: "Sweet Sweet", exact: true })).toHaveAttribute("aria-current", "true");
       await expect.poll(() => workflow.context.extras.workflowSkin.selectedProfileId).toBe("p2");
       if (wifeMode) {
-        await expect(page.getByRole("combobox", { name: "Current bag" })).toHaveValue("batch-1");
+        await expect(page.getByRole("button", { name: "Current bag: First Halo" })).toBeVisible();
         await expect.poll(() => brightness).toBe(70);
       }
       await page.getByRole("button", { name: "Light Light", exact: true }).click();
       await expect.poll(() => workflow.context.extras.workflowSkin.selectedProfileId).toBe("p1");
       if (wifeMode) {
-        await page.getByRole("combobox", { name: "Current bag" }).selectOption("batch-2");
+        await page.getByRole("button", { name: "Current bag: First Halo" }).click();
+        await page.getByRole("dialog", { name: "Choose a bag" }).getByRole("button", { name: /^Second Halo/ }).click();
         await expect.poll(() => workflow.context.beanBatchId).toBe("batch-2");
         await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-        await expect(page.getByRole("combobox", { name: "Current bag" })).toHaveValue("batch-2");
+        await expect(page.getByRole("button", { name: "Current bag: Second Halo" })).toBeVisible();
+        await page.getByRole("button", { name: "Wifey", exact: true }).click();
+        await expect(page.getByText("Wife Mode applied.", { exact: true })).toBeVisible();
+        await expect(page.getByRole("button", { name: "Current bag: First Halo" })).toBeVisible();
+        expect(workflow.context).toMatchObject({ beanBatchId: "batch-1", targetDoseWeight: 19, targetYield: 42 });
+        expect(workflow.context.extras.workflowSkin.selectedProfileId).toBe("p2");
+        await page.getByRole("button", { name: "Light Light", exact: true }).click();
+        await expect.poll(() => workflow.context.extras.workflowSkin.selectedProfileId).toBe("p1");
       }
       if (externalSleep) {
         await page.getByRole("button", { name: "More", exact: true }).click();
@@ -147,7 +156,7 @@ for (const { name, blockedPeripherals, externalWake, externalSleep, wifeMode } o
       expect(workflow.context.targetYield).toBe(wifeMode ? 42 : 36);
       if (wifeMode) {
         expect(workflow.context.targetDoseWeight).toBe(19);
-        await expect(page.getByRole("combobox", { name: "Current bag" })).toHaveValue("batch-1");
+        await expect(page.getByRole("button", { name: "Current bag: First Halo" })).toBeVisible();
       }
       expect(workflow.steamSettings.targetTemperature).toBe(150);
       await page.screenshot({ path: testInfo.outputPath("wake-recovered.png"), fullPage: true });

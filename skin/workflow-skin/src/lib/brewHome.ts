@@ -52,6 +52,40 @@ export const LIVE_BAG_FIELDS = {
 } as const;
 
 export type HomeWidget = keyof typeof HOME_WIDGETS;
+export const BREW_MAIN_CARDS = {
+  presets: "Presets",
+  recipe: "Recipe",
+  machine: "Machine",
+  "current-bag": "Current bag",
+  ...HOME_WIDGETS
+} as const;
+export const BREW_HOME_COLUMNS = ["left", "right"] as const;
+export type BrewMainSide = (typeof BREW_HOME_COLUMNS)[number];
+export type BrewMainCard = keyof typeof BREW_MAIN_CARDS;
+export type BrewMainLayout = Record<BrewMainSide, BrewMainCard[]>;
+export const DEFAULT_BREW_MAIN_LAYOUT: BrewMainLayout = {
+  left: ["presets", "recipe"],
+  right: ["machine", "current-bag"]
+};
+
+export function isHomeWidget(card: BrewMainCard): card is HomeWidget {
+  return Object.prototype.hasOwnProperty.call(HOME_WIDGETS, card);
+}
+
+function normalizeBrewMainLayout(value: unknown, widgets: HomeWidget[]): BrewMainLayout | undefined {
+  if (!value || typeof value !== "object") return;
+  const { left, right } = value as Partial<BrewMainLayout>;
+  if (!Array.isArray(left) || !Array.isArray(right)) return;
+  const seen = new Set<BrewMainCard>();
+  const valid = (card: BrewMainCard) => {
+    if (typeof card !== "string" || !Object.prototype.hasOwnProperty.call(BREW_MAIN_CARDS, card) ||
+        seen.has(card) || (isHomeWidget(card) && !widgets.includes(card))) return false;
+    seen.add(card);
+    return true;
+  };
+  return { left: left.filter(valid), right: right.filter(valid) };
+}
+
 export type LiveBagField = keyof typeof LIVE_BAG_FIELDS;
 export type MachineModel = "de1" | "bengle";
 export type MachineFinish = keyof typeof MACHINE_FINISHES;
@@ -62,6 +96,7 @@ export type BrewHomeSettings = {
   liveWidgets: BrewGauge[];
   gaugeRanges: BrewGaugeRanges;
   bagGuidanceDocked?: boolean;
+  mainLayout?: BrewMainLayout;
   widgetLayouts?: { home?: WidgetLayouts<HomeWidget>; live?: WidgetLayouts<BrewGauge> };
   liveBagFields: LiveBagField[];
   model: MachineModel;
@@ -119,7 +154,9 @@ export function normalizeBrewHome(value: unknown, gaugeModel?: MachineModel): Br
   const layouts = home.widgetLayouts as BrewHomeSettings["widgetLayouts"];
   const homeLayout = normalizeWidgetLayouts(layouts?.home, Object.keys(HOME_WIDGETS) as HomeWidget[], (id) => HOME_WIDGET_SIZES[id]);
   const liveLayout = normalizeWidgetLayouts(layouts?.live, BREW_GAUGE_IDS, () => GAUGE_WIDGET_SIZE);
+  const mainLayout = normalizeBrewMainLayout(home.mainLayout, widgets);
   return { widgets, liveBagFields, ...normalizeBrewGauges(home.liveWidgets, home.gaugeRanges, gaugeModel),
+    ...(mainLayout ? { mainLayout } : {}),
     ...(home.bagGuidanceDocked === false ? { bagGuidanceDocked: false } : {}),
     ...(homeLayout || liveLayout ? { widgetLayouts: { home: homeLayout, live: liveLayout } } : {}),
     model: home.model === "bengle" ? "bengle" : "de1", finish, benglePanel,

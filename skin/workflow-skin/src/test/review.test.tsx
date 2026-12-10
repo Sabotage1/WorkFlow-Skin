@@ -145,8 +145,8 @@ describe("ReviewPage", () => {
       />
     );
 
-    expect(screen.getByLabelText("Shot bag")).toHaveValue("batch-1");
-    await userEvent.selectOptions(screen.getByLabelText("Shot bag"), "batch-2");
+    await userEvent.click(screen.getByRole("button", { name: "Shot bag: Pilot Halo" }));
+    await userEvent.click(within(screen.getByRole("dialog", { name: "Choose a bag" })).getByRole("button", { name: /^Correct bag/ }));
     await userEvent.click(screen.getByRole("button", { name: /Save Review/i }));
 
     expect(onSaveShotBag).toHaveBeenCalledWith("s1", "batch-2");
