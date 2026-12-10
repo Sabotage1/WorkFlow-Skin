@@ -136,15 +136,26 @@ for (const processOnLabel of [false, true]) test(
   await page.addInitScript(() => {
     const testWindow = window as typeof window & { setBagSide?: () => void; bagTestCameraTrack?: MediaStreamTrack };
     Object.defineProperty(navigator.mediaDevices, "getUserMedia", { configurable: true, value: async (constraints: MediaStreamConstraints) => {
-      if (constraints.audio !== false || typeof constraints.video !== "object" || constraints.video.facingMode !== "user") {
-        throw new Error("Expected the front-facing camera");
-      }
+      const facingMode = typeof constraints.video === "object" ? constraints.video.facingMode : undefined;
+      const rear = typeof facingMode === "object" && !Array.isArray(facingMode) && facingMode.exact === "environment";
+      if (constraints.audio !== false || (facingMode !== "user" && !rear)) throw new Error("Unexpected camera request");
+      if (testWindow.bagTestCameraTrack?.readyState === "live") throw new Error("Previous camera was not released");
       const canvas = document.createElement("canvas");
       canvas.width = 192;
       canvas.height = 144;
       const context = canvas.getContext("2d")!;
       const stream = canvas.captureStream(20);
       const track = stream.getVideoTracks()[0];
+      let torch = false;
+      Object.defineProperties(track, {
+        getCapabilities: { value: () => ({ torch: rear }) },
+        getSettings: { value: () => ({ torch }) },
+        applyConstraints: { value: async (options: { advanced?: Array<{ torch?: boolean }> }) => {
+          const next = options.advanced?.[0]?.torch;
+          if (!rear || typeof next !== "boolean") throw new Error("Unexpected flash constraint");
+          torch = next;
+        } }
+      });
       let back = false;
       testWindow.setBagSide = () => { back = true; };
       testWindow.bagTestCameraTrack = track;
@@ -154,6 +165,8 @@ for (const processOnLabel of [false, true]) test(
         context.fillRect(0, 0, 192, 144);
         context.fillStyle = back ? "#0000ff" : "#ff0000";
         context.fillRect(48, 36, 96, 72);
+        context.fillStyle = "#ff00ff";
+        context.fillRect(16, 18, 16, 16);
       }, 25);
       return stream;
     } });
@@ -194,10 +207,34 @@ for (const processOnLabel of [false, true]) test(
   const scan = page.getByRole("dialog", { name: "Scan bag", exact: true });
   await scan.getByRole("button", { name: "Use front camera" }).click();
   const video = scan.locator("video");
+  const mirror = scan.getByRole("button", { name: "Mirror preview" });
+  await expect(mirror).toHaveAttribute("aria-pressed", "true");
+  await expect(video).toHaveCSS("transform", "matrix(-1, 0, 0, 1, 0, 0)");
+  await expect(scan.getByRole("button", { name: "Flash unavailable on this camera" })).toBeDisabled();
+  if (!processOnLabel) {
+    await mirror.click();
+    await expect(video).toHaveCSS("transform", "none");
+    await scan.getByRole("button", { name: "Cancel scan" }).click();
+    await form.getByRole("button", { name: "Scan bag", exact: true }).click();
+    await scan.getByRole("button", { name: "Use front camera" }).click();
+    await expect(mirror).toHaveAttribute("aria-pressed", "false");
+  }
   await expect.poll(() => video.evaluate((element: HTMLVideoElement) => element.videoWidth)).toBe(192);
   await scan.getByRole("button", { name: "Capture front" }).click();
   await expect(scan.getByRole("button", { name: "Read both sides" })).toHaveCount(0);
   expect(requests).toHaveLength(0);
+  if (processOnLabel) {
+    await scan.getByRole("button", { name: "Switch to rear camera" }).click();
+    await expect(video).toHaveAttribute("aria-label", "Rear-facing camera preview");
+    await expect(mirror).toHaveAttribute("aria-pressed", "false");
+    await expect(video).toHaveCSS("transform", "none");
+    await expect(scan.getByAltText("Captured front of the bag")).toBeVisible();
+    const flash = scan.getByRole("button", { name: "Flash", exact: true });
+    await flash.click();
+    await expect(flash).toHaveAttribute("aria-pressed", "true");
+    await flash.click();
+    await expect(flash).toHaveAttribute("aria-pressed", "false");
+  }
   await page.evaluate(() => (window as typeof window & { setBagSide: () => void }).setBagSide());
   await expect.poll(() => video.evaluate((element: HTMLVideoElement) => {
     const canvas = document.createElement("canvas");
@@ -220,6 +257,19 @@ for (const processOnLabel of [false, true]) test(
   expect(pictures).toHaveLength(2);
   expect(pictures[0]).not.toBe(pictures[1]);
   expect(requests).toHaveLength(processOnLabel ? 1 : 2);
+  const leftAndRightPixels = await page.evaluate(async (photos) => Promise.all(photos.map(async (photo) => {
+    const image = new Image();
+    image.src = `data:image/jpeg;base64,${photo}`;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d")!;
+    context.drawImage(image, 0, 0);
+    return [context.getImageData(24, 26, 1, 1).data[0], context.getImageData(168, 26, 1, 1).data[0]];
+  })), pictures);
+  for (const [left, right] of leftAndRightPixels) {
+    expect(left).toBeGreaterThan(200);
+    expect(right).toBeLessThan(50);
+  }
 
   const cropped = await form.locator(".bag-artwork img").evaluate(async (image: HTMLImageElement) => {
     await image.decode();

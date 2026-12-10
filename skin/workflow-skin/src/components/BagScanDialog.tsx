@@ -1,8 +1,9 @@
+import { Camera, Flashlight, FlashlightOff, FlipHorizontal2, ScanFace, SwitchCamera } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { automaticRoasterFields, canFillFromRoaster, fillMissingBagFields, lookUpRoasterBag, readBagLabels, type ScannedBagFields } from "../api/geminiBagScan";
 import { cropFrontLabel, readBagImage, scanPhoto } from "../lib/bagPhotos";
 import type { RequiredBagField } from "../lib/bags";
-import { useFrontCamera } from "../state/useFrontCamera";
+import { useBagCamera, type CameraFacing } from "../state/useBagCamera";
 
 export type BagScanResult = {
   fields: ScannedBagFields;
@@ -13,6 +14,8 @@ export type BagScanResult = {
 };
 
 type BagSide = "front" | "back";
+const MIRRORED_PREVIEW_KEY = "workflow-skin:bag-scan-mirror-preview";
+const defaultMirroring: Record<CameraFacing, boolean> = { user: true, environment: false };
 
 export function BagScanDialog({ apiKey, draft, requiredFields, onCancel, onApply }: {
   apiKey: string;
@@ -31,7 +34,26 @@ export function BagScanDialog({ apiKey, draft, requiredFields, onCancel, onApply
   const [importing, setImporting] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
-  const camera = useFrontCamera();
+  const [mirroring, setMirroring] = useState(() => {
+    try {
+      return {
+        user: localStorage.getItem(`${MIRRORED_PREVIEW_KEY}:user`) !== "false",
+        environment: localStorage.getItem(`${MIRRORED_PREVIEW_KEY}:environment`) === "true"
+      };
+    } catch {
+      return defaultMirroring;
+    }
+  });
+  const [facing, setFacing] = useState<CameraFacing>("user");
+  const [flashOn, setFlashOn] = useState(false);
+  const [settingFlash, setSettingFlash] = useState(false);
+  const camera = useBagCamera();
+  const track = camera.stream?.getVideoTracks()[0];
+  const capabilities = track?.getCapabilities?.() as (MediaTrackCapabilities & { torch?: boolean }) | undefined;
+  const supportsFlash = capabilities?.torch === true;
+  const switchLabel = facing === "user" ? "Switch to rear camera" : "Switch to front camera";
+  const flashLabel = supportsFlash ? "Flash" : "Flash unavailable on this camera";
+  const mirrored = mirroring[facing];
   const ready = Boolean(front && back);
 
   useEffect(() => {
@@ -60,14 +82,49 @@ export function BagScanDialog({ apiKey, draft, requiredFields, onCancel, onApply
     setError("");
   }
 
-  async function openCamera() {
+  async function openCamera(next: CameraFacing) {
     setError("");
     if (!navigator.mediaDevices?.getUserMedia) {
+      cameraInput.current?.setAttribute("capture", next);
       cameraInput.current?.click();
       return;
     }
-    try { await camera.start(); }
-    catch { setError("Camera unavailable. Check camera access or choose a photo."); }
+    setFacing(next);
+    setFlashOn(false);
+    setSettingFlash(false);
+    try { await camera.start(next); }
+    catch {
+      setError(next === "user"
+        ? "Front camera unavailable. Check camera access or choose a photo."
+        : "Rear camera unavailable. Try the front camera or choose a photo.");
+    }
+  }
+
+  function togglePreviewMirror() {
+    const next = !mirrored;
+    setMirroring({ ...mirroring, [facing]: next });
+    try { localStorage.setItem(`${MIRRORED_PREVIEW_KEY}:${facing}`, String(next)); }
+    catch { /* Keep the current scan usable when storage is unavailable. */ }
+  }
+
+  async function toggleFlash() {
+    if (!track || !supportsFlash || settingFlash) return;
+    const generation = camera.generation.current;
+    const next = !flashOn;
+    const constraint: MediaTrackConstraintSet & { torch: boolean } = { torch: next };
+    setError("");
+    setSettingFlash(true);
+    try {
+      await track.applyConstraints({ advanced: [constraint] });
+      if (generation !== camera.generation.current) return;
+      const actual = track.getSettings().torch;
+      if (typeof actual === "boolean" && actual !== next) throw new Error("Flash did not change.");
+      setFlashOn(next);
+    } catch {
+      if (generation === camera.generation.current) setError("Could not change the flash on this camera.");
+    } finally {
+      if (generation === camera.generation.current) setSettingFlash(false);
+    }
   }
 
   function capture() {
@@ -146,12 +203,31 @@ export function BagScanDialog({ apiKey, draft, requiredFields, onCancel, onApply
         </div>}
         {!ready && <>
           {camera.stream && <div className="bag-scan-camera">
-            <video ref={camera.video} autoPlay playsInline muted aria-label="Front-facing camera preview" />
-            <button type="button" className="primary-button compact-button" onClick={capture}>Capture {side}</button>
+            <video ref={camera.video} autoPlay playsInline muted className={mirrored ? "is-mirrored" : undefined}
+              aria-label={facing === "user" ? "Front-facing camera preview" : "Rear-facing camera preview"} />
+            <div className="row-actions">
+              <button type="button" className="primary-button compact-button" onClick={capture}><Camera size={18} aria-hidden="true" /> Capture {side}</button>
+              <button type="button" className="ghost-button bag-camera-icon" aria-label="Mirror preview" title="Mirror preview"
+                aria-pressed={mirrored} onClick={togglePreviewMirror}><FlipHorizontal2 size={20} aria-hidden="true" /></button>
+              <button type="button" className="ghost-button bag-camera-icon" aria-label={switchLabel} title={switchLabel}
+                onClick={() => void openCamera(facing === "user" ? "environment" : "user")}><SwitchCamera size={20} aria-hidden="true" /></button>
+              <button type="button" className="ghost-button bag-camera-icon" aria-label={flashLabel} title={flashLabel}
+                aria-pressed={flashOn} disabled={!supportsFlash || settingFlash} onClick={() => void toggleFlash()}>
+                {flashOn ? <Flashlight size={20} aria-hidden="true" /> : <FlashlightOff size={20} aria-hidden="true" />}
+              </button>
+            </div>
           </div>}
           <div className="row-actions">
-            {!camera.stream && <button type="button" className="primary-button compact-button" disabled={camera.pending || importing}
-              onClick={() => void openCamera()}>{camera.pending ? "Opening camera…" : "Use front camera"}</button>}
+            {!camera.stream && <>
+              <button type="button" className="primary-button compact-button" aria-label="Use front camera"
+                disabled={camera.pending || importing} onClick={() => void openCamera("user")}>
+                <ScanFace size={18} aria-hidden="true" /> Front
+              </button>
+              <button type="button" className="ghost-button compact-button" aria-label="Use rear camera"
+                disabled={camera.pending || importing} onClick={() => void openCamera("environment")}>
+                <Camera size={18} aria-hidden="true" /> Rear
+              </button>
+            </>}
             <label className="ghost-button compact-button bag-photo-upload">Choose {side} photo
               <input type="file" accept="image/*" className="visually-hidden" disabled={importing}
                 onChange={(event) => {
@@ -166,6 +242,7 @@ export function BagScanDialog({ apiKey, draft, requiredFields, onCancel, onApply
               }} />
           </div>
         </>}
+        {camera.pending && <p role="status">Opening camera…</p>}
         {importing && <p role="status">Preparing photo…</p>}
         {status && <p role="status">{status}</p>}
         {error && <p role="alert">{error}</p>}

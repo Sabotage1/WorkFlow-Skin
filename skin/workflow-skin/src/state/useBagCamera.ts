@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-export function useFrontCamera() {
+export type CameraFacing = "user" | "environment";
+
+export function useBagCamera() {
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [pending, setPending] = useState(false);
   const camera = useRef<MediaStream | null>(null);
@@ -24,12 +26,14 @@ export function useFrontCamera() {
     setPending(false);
   };
 
-  const start = async () => {
+  const start = async (facing: CameraFacing = "user") => {
     release();
     const request = generation.current;
+    setStream(null);
     setPending(true);
     try {
-      const next = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false });
+      const facingMode = facing === "environment" ? { exact: facing } : facing;
+      const next = await navigator.mediaDevices.getUserMedia({ video: { facingMode }, audio: false });
       if (request !== generation.current) {
         next.getTracks().forEach((track) => track.stop());
         return;

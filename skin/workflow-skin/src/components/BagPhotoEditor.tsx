@@ -2,7 +2,7 @@ import { Check } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { BAG_ICONS, bagTitle, compareBags, type Bag, type BagAppearance, type BagSort, type bagPhotoMatches } from "../lib/bags";
 import { bagPhoto, readBagImage } from "../lib/bagPhotos";
-import { useFrontCamera } from "../state/useFrontCamera";
+import { useBagCamera } from "../state/useBagCamera";
 import { BagArtwork } from "./BagArtwork";
 import { BagListItem } from "./BagListItem";
 
@@ -15,7 +15,7 @@ export function BagPhotoEditor({ value, bagSort, onChange, onUseMatch, importing
   onImportingChange: (importing: boolean) => void;
   matches: ReturnType<typeof bagPhotoMatches>;
 }) {
-  const { stream, pending, video, generation, start, stop } = useFrontCamera();
+  const { stream, pending, video, generation, start, stop } = useBagCamera();
   const [error, setError] = useState("");
   const [showAll, setShowAll] = useState(false);
   const matchingPhotos = matches.filter(({ score }) => score > 0);

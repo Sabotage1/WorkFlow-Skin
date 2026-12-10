@@ -3862,6 +3862,9 @@ button.bag-list-row:active:not(:disabled) { border-color: var(--skin-accent); }
   object-fit: contain;
   background: #101216;
 }
+.bag-scan-camera video.is-mirrored { transform: scaleX(-1); }
+.bag-scan-camera .bag-camera-icon { display: inline-grid; place-items: center; width: 44px; padding: 0; }
+.bag-scan-camera button[aria-pressed="true"] { border-color: var(--skin-accent); }
 .bag-scan-dialog button, .bag-scan-dialog .bag-photo-upload { min-height: 44px; }
 .review-bag-content .bag-form { border: 0; }
 .review-bag-controls, .bag-roaster-lookup { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }

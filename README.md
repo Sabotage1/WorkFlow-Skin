@@ -6,7 +6,7 @@ This repository is the public home for the WorkFlow Skin release asset and the c
 
 ## WorkFlow Skin 0.6
 
-- [WorkFlow Skin v0.6.15 release and installable ZIP](https://github.com/Sabotage1/WorkFlow-Skin/releases/tag/v0.6.15)
+- [WorkFlow Skin v0.6.16 release and installable ZIP](https://github.com/Sabotage1/WorkFlow-Skin/releases/tag/v0.6.16)
 - [WorkFlow 0.6 feature overview, setup paths, and screenshots](docs/releases/workflow-0.6.0.md)
 - Community API at `https://workflow-skin-community.sabotage1.workers.dev`
 
@@ -15,8 +15,9 @@ illustrations, configurable live gauges, bag photos and history, a flow
 calibration wizard, and optional startup defaults. The machine illustration and
 the full live graph share the Brew screen during extraction.
 
-Version 0.6.15 adds two-sided coffee bag scanning with automatic front-label
-cropping and lets you add a new bag directly from Shot Review.
+WorkFlow supports two-sided coffee bag scanning with automatic front-label
+cropping and lets you add a new bag directly from Shot Review. Version 0.6.16
+adds front and rear camera selection, a mirror toggle, and flash control.
 
 Open **Combos** in the main menu to create and edit bag and profile pairings.
 Select several coffee bags in one pairing to assign them the same profile. Use
@@ -163,7 +164,9 @@ For grinder choices, open **Profiles → Grinder dose** next to the recipe, choo
 
 ### Bag Tracking
 
-In **More → Settings → Skin settings**, use **Paste Gemini key** and **Save Gemini key** with your own [Google AI Studio key](https://aistudio.google.com/apikey). Then open **More → Bags → Add bag → Scan bag**. Capture the front and back with the front-facing camera or choose a photo for each side. Select **Read both sides** to send the photos to Google Gemini 3.5 Flash-Lite. Review the filled fields and the cropped front label before saving the bag.
+In **More → Settings → Skin settings**, use **Paste Gemini key** and **Save Gemini key** with your own [Google AI Studio key](https://aistudio.google.com/apikey). Then open **More → Bags → Add bag → Scan bag**. Choose the front or rear camera and capture both sides, or choose a photo for each side. Select **Read both sides** to send the photos to Google Gemini 3.5 Flash-Lite. Review the filled fields and the cropped front label before saving the bag.
+
+The front-camera preview is mirrored by default. Use the mirror icon to change the preview. WorkFlow remembers your choice for each camera and keeps captured text readable. Use the camera switch icon to change cameras during a scan and the flash icon to light up the bag on supported cameras.
 
 WorkFlow checks the roaster’s site automatically only when critical coffee details such as origin country or process are missing. You can paste a product link for a manual lookup. In **Shot Review**, choose **Add new bag** to create and select a bag, then **Save Review** to attach it to the shot.
 
