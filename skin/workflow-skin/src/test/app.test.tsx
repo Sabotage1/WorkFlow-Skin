@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { webcrypto } from "node:crypto";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import skinManifest from "../../skin-manifest.json";
@@ -6,6 +7,7 @@ import { App } from "../App";
 import type { AppInfo, Bean, BeanBatch, DecentAccountStatus, DeviceInfo, Grinder, MachineState, ProfileRecord, ReaPrimeSettings, SensorListItem, ShotRecord, Workflow } from "../api/types";
 import type { CommunityDownloadPayload, CommunityRecommendation } from "../community/types";
 import { defaultSkinSettings, type SkinSettings } from "../state/skinSettings";
+import { monthlyUsageToken, USAGE_REPORTING_SETTINGS_KEY, USAGE_REPORTING_URL } from "../lib/usageReporting";
 
 let profiles: ProfileRecord[] = [
   { id: "p1", profile: { title: "Blooming" } },
@@ -3694,6 +3696,57 @@ describe("App shell", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Recommend profile from History espresso" }));
 
     expect(await screen.findByLabelText("Grinder")).toHaveValue("g1");
+  });
+
+  it("reports only after saving opt-in and sends a rotating token without the local seed", async () => {
+    vi.stubGlobal("crypto", webcrypto);
+    try {
+      const state = mockReaFetch(initialSettings);
+      const captured = vi.fn<(init?: RequestInit) => void>();
+      const baseFetch = state.fetchMock.getMockImplementation()!;
+      const path = `/api/v1/store/workflow-skin/${USAGE_REPORTING_SETTINGS_KEY}`;
+      state.communityStore.set(path, null);
+      let acceptPreference!: () => void;
+      const waitingForSave = new Promise<void>((resolve) => { acceptPreference = resolve; });
+      state.fetchMock.mockImplementation((input, init) => {
+        if (new URL(String(input)).pathname === path && init?.method === "POST") {
+          return waitingForSave.then(() => baseFetch(input, init));
+        }
+        if (String(input) !== USAGE_REPORTING_URL) return baseFetch(input, init);
+        captured(init);
+        return Promise.resolve(new Response(null, { status: 204 }));
+      });
+      render(<App />);
+      openMore();
+      await userEvent.click(await screen.findByRole("button", { name: "Settings" }));
+      await userEvent.click(screen.getByRole("tab", { name: "Skin settings" }));
+      const optIn = screen.getByRole("checkbox", { name: "Share anonymous usage counts" });
+
+      expect(optIn).not.toBeChecked();
+      expect(state.communityStore.get(path)).toBeNull();
+      await waitFor(() => expect(optIn).toBeEnabled());
+      await userEvent.click(optIn);
+      expect(captured).not.toHaveBeenCalled();
+      acceptPreference();
+      await waitFor(() => expect(captured).toHaveBeenCalledTimes(1));
+
+      const sent = captured.mock.calls[0][0]!;
+      const body = JSON.parse(String(sent.body));
+      expect(body).toEqual({ month: new Date().toISOString().slice(0, 7), token: expect.stringMatching(/^[a-f0-9]{64}$/) });
+      const { seed } = state.communityStore.get(path) as { seed: string };
+      expect(seed).toMatch(/^[a-f0-9]{64}$/);
+      expect(body.token).not.toBe(seed);
+      expect(body.token).toBe(await monthlyUsageToken(seed, body.month));
+      expect(await monthlyUsageToken(seed, "2000-01")).not.toBe(await monthlyUsageToken(seed, "2000-02"));
+      expect(sent).toMatchObject({ credentials: "omit", referrerPolicy: "no-referrer" });
+
+      await waitFor(() => expect(optIn).toBeEnabled());
+      await userEvent.click(optIn);
+      await waitFor(() => expect(state.communityStore.get(path)).toEqual({ enabled: false, seed }));
+      await waitFor(() => expect(sent.signal?.aborted).toBe(true));
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("opens the Plugins tab from Settings without hiding the Bags tab", async () => {

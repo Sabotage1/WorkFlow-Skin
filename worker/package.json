@@ -9,7 +9,9 @@
     "check": "wrangler deploy --dry-run",
     "generate-types": "wrangler types src/worker-configuration.d.ts",
     "typecheck": "npm run generate-types && tsc --noEmit",
-    "test": "npm run generate-types && vitest run"
+    "test": "npm run generate-types && vitest run",
+    "check:usage": "mkdir -p usage/.wrangler && wrangler types -c usage/wrangler.jsonc usage/.wrangler/worker-configuration.d.ts && tsc -p usage/tsconfig.json",
+    "test:usage": "vitest run --config usage/vitest.config.ts"
   },
   "devDependencies": {
     "@cloudflare/vitest-pool-workers": "latest",

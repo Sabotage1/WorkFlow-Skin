@@ -1,0 +1,18 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "workflow-skin-usage",
+  "main": "index.ts",
+  "compatibility_date": "2026-06-18",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "durable_objects": {
+    "bindings": [{ "name": "ACTIVE_INSTALLS", "class_name": "ActiveInstalls" }]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["ActiveInstalls"] }
+  ],
+  "secrets": {
+    "required": ["USAGE_REPORT_TOKEN"]
+  }
+}

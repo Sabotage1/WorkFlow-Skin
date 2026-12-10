@@ -133,6 +133,7 @@ import {
 } from "./state/communityStorage";
 import { useLiveTelemetry } from "./state/useLiveTelemetry";
 import { useReaData } from "./state/useReaData";
+import { useUsageReporting } from "./state/useUsageReporting";
 import { useSteamTiming } from "./state/useSteamTiming";
 import { useSteamCountdown } from "./state/useSteamCountdown";
 import { useScaleShotFallback } from "./state/useScaleShotFallback";
@@ -846,6 +847,7 @@ export function App() {
   const flowCalibration = useMemo(() => new FlowCalibration(api, SKIN_NAMESPACE), [api]);
   const [loadedFlowTest, setLoadedFlowTest] = useState(readFlowTestSession);
   const data = useReaData(api);
+  const usageReporting = useUsageReporting(api);
   const notificationDurationSeconds = data.settings.notificationDurationSeconds;
   useEffect(() => {
     if (!status) return;
@@ -4335,6 +4337,7 @@ export function App() {
         )}
         {page === "settings" && (
           <SettingsPage
+            usageReporting={usageReporting}
             updatesPanel={<UpdatesPanel updates={softwareUpdates} />}
             listPlugins={listInstalledPlugins}
             initialSection={softwareUpdates.firmwareBusy ? "updates" : "machine"}
