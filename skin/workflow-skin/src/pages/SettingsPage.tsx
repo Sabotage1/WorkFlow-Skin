@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import type { useUsageReporting } from "../state/useUsageReporting";
 import { BagPicker } from "../components/BagPicker";
 import { MenuLayoutEditor } from "../components/MenuLayoutEditor";
 import { PluginsPanel } from "../components/PluginsPanel";
@@ -172,6 +173,7 @@ export function SettingsPage({
   grinders = [],
   r2Sensor,
   onUpdateSettings,
+  usageReporting,
   displayState,
   r2RefreshBusy = false,
   onRefreshR2,
@@ -185,6 +187,7 @@ export function SettingsPage({
   initialSection = "machine"
 }: {
   settings: SkinSettings;
+  usageReporting?: ReturnType<typeof useUsageReporting>;
   profiles?: ProfileRecord[];
   bags?: Bag[];
   grinders?: Grinder[];
@@ -594,6 +597,22 @@ export function SettingsPage({
             />
             Collapse the sidebar while a shot is pulling
           </label>
+          {usageReporting && <div>
+            <label className="inline-toggle">
+              <input type="checkbox"
+                checked={usageReporting.enabled}
+                disabled={usageReporting.disabled}
+                aria-describedby="usage-reporting-description"
+                onChange={(event) => void usageReporting.setEnabled(event.target.checked)}
+              />
+              Share anonymous usage counts
+            </label>
+            <small id="usage-reporting-description" className="muted">
+              WorkFlow counts this installation once per month using a random code that changes each month. It sends no account,
+              machine, or brew data.
+            </small>
+            {usageReporting.error && <small role="alert">{usageReporting.error}</small>}
+          </div>}
           <div className="list-row settings-update-row">
             <strong>DiFluid R2 status</strong>
             <span>{r2Configured ? `Configured sensor: ${draftSettings.r2SensorId}` : "R2 status is hidden until setup."}</span>

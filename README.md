@@ -363,6 +363,8 @@ https://workflow-skin-community.sabotage1.workers.dev
 
 ## Privacy And Safety
 
+**Anonymous usage counts are off by default.** To opt in or out, use **Settings → Skin settings → Share anonymous usage counts**. WorkFlow counts an opted-in installation when it opens the skin during the UTC calendar month. The code sent to the counter changes every month. The service stores no account, device, shot, or IP information in the count and deletes the monthly codes at month-end, retaining the totals. Opting out stops future reports.
+
 The community system is intentionally narrow.
 
 - The Worker can only write community profile data under `Profiles/index.json`, `Profiles/recommendations/`, `Profiles/profiles/`, `Profiles/evidence/`, `Profiles/history/`, and `Profiles/ratings/`.
@@ -431,6 +433,8 @@ The Worker test suite covers:
 - Validation of required recommendation fields.
 - Safe filename handling.
 - GitHub path allowlist protection.
+
+Maintainers can view the current opted-in installation count with `node worker/usage/report.mjs`. Pass a UTC calendar month in `YYYY-MM` format for a previous total. The command uses the private `USAGE_REPORT_TOKEN` from the environment or `~/.config/workflow-skin-usage/secrets.json`.
 
 ## Release Model
 
