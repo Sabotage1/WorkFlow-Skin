@@ -118,6 +118,7 @@ export function BrewPage({
   onEditSlot,
   onUpdateRecipe,
   onSelectBag,
+  grindSetting,
   bagHistory,
   onSaveHome,
   onHomeEditorError,
@@ -142,6 +143,7 @@ export function BrewPage({
   onEditSlot: (index: number) => void;
   onUpdateRecipe?: (recipe: { dose?: number; yield?: number }) => Promise<void> | void;
   onSelectBag?: (bagId: string) => Promise<void> | void;
+  grindSetting?: { value: string; onChange: (grind: string) => void };
   bagHistory?: Omit<ComponentProps<typeof BagHistory>, "bag" | "openShot">;
   onSaveHome?: (home: BrewHomeSettings) => Promise<void>;
   onHomeEditorError?: (message: string | null) => void;
@@ -372,6 +374,23 @@ export function BrewPage({
         onClick={() => setShowBagHistory((open) => !open)}>
         History
       </button>}
+      {grindSetting && <label className="brew-current-grind">
+        Grind
+        <input
+          key={JSON.stringify([selectedBag?.id, selectedProfileId, grindSetting.value])}
+          aria-label="Current grind"
+          defaultValue={grindSetting.value}
+          disabled={applyingCombo}
+          maxLength={80}
+          onBlur={(event) => {
+            const grind = event.currentTarget.value.trim();
+            if (grind !== grindSetting.value) grindSetting.onChange(grind);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") event.currentTarget.blur();
+          }}
+        />
+      </label>}
     </div>
     {dockedGuidance && renderWidget("bag-guide", false, true)}
     {bagHistory && historyOpen && selectedBag && <div id={bagHistoryId}>

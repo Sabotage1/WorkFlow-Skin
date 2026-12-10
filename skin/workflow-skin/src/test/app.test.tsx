@@ -305,7 +305,12 @@ function mockReaFetch(
       const nextWorkflow = JSON.parse(String(init.body));
       const updateWorkflow = () => {
         if (workflowUpdateCount > (options.workflowUpdateStaleCount ?? 0)) {
-          workflow = nextWorkflow.profile ? nextWorkflow : { ...(workflow as Workflow), ...nextWorkflow };
+          const currentWorkflow = workflow as Workflow;
+          workflow = nextWorkflow.profile ? nextWorkflow : {
+            ...currentWorkflow,
+            ...nextWorkflow,
+            ...(nextWorkflow.context ? { context: { ...currentWorkflow?.context, ...nextWorkflow.context } } : {})
+          };
         }
         return responseJson(workflow);
       };
@@ -1516,6 +1521,36 @@ describe("App shell", () => {
         })
       );
     });
+  });
+
+  it("waits for shot history before recalling grind and clears it when switching to an unused bag", async () => {
+    const fetchState = mockReaFetch({ ...initialSettings, rememberGrindPerBagProfile: true }, {
+      workflow: { profile: profiles[0].profile, context: { beanBatchId: "batch-1", grinderSetting: "old", targetYield: 40 } },
+      beans: [{ id: "bean-1", roaster: "Pilot", name: "Halo" }, { id: "bean-2", roaster: "Pilot", name: "Nova" }],
+      batchesByBeanId: { "bean-1": [{ id: "batch-1", beanId: "bean-1" }], "bean-2": [{ id: "batch-2", beanId: "bean-2" }] },
+      shots: [{
+        id: "shot-1", timestamp: "2026-11-19T10:00:00Z", measurements: [],
+        workflow: { profile: profiles[0].profile, context: { beanBatchId: "batch-1", grinderSetting: "5.2" } }
+      }]
+    });
+    const originalFetch = fetchState.fetchMock.getMockImplementation()!;
+    let releaseHistory!: () => void;
+    const historyPending = new Promise<void>((resolve) => { releaseHistory = resolve; });
+    fetchState.fetchMock.mockImplementation((input, init) =>
+      new URL(String(input)).pathname === "/api/v1/shots"
+        ? historyPending.then(() => originalFetch(input, init))
+        : originalFetch(input, init));
+
+    render(<App />);
+    expect(await screen.findByRole("textbox", { name: "Current grind" })).toHaveValue("old");
+    expect(fetchState.workflowUpdateCount).toBe(0);
+
+    releaseHistory();
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Current grind" })).toHaveValue("5.2"));
+    await userEvent.click(screen.getByRole("button", { name: "Current bag: Pilot Halo" }));
+    await userEvent.click(within(screen.getByRole("dialog", { name: "Choose a bag" })).getByRole("button", { name: "Pilot Nova" }));
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Current grind" })).toHaveValue(""));
+    expect(fetchState.workflow).toMatchObject({ context: { beanBatchId: "batch-2", grinderSetting: "", targetYield: 40 } });
   });
 
   it("applies the Wife Mode profile, coffee recipe, and display defaults on boot", async () => {

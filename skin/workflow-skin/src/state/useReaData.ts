@@ -83,6 +83,7 @@ export function useReaData(api: ReaPrimeApi) {
   const [machineCalibration, setMachineCalibration] = useState<De1MachineCalibration | null>(null);
   const [machineState, setMachineState] = useState<MachineState | null>(null);
   const [shots, setShots] = useState<ShotRecord[]>([]);
+  const [shotsLoaded, setShotsLoaded] = useState(false);
   const [steams, setSteams] = useState<SteamRecord[]>([]);
   const [settings, setSettings] = useState<SkinSettings>(defaultSkinSettings);
   const settingsRevisionRef = useRef(0);
@@ -124,6 +125,7 @@ export function useReaData(api: ReaPrimeApi) {
     setBatches(batchLists.flat());
     setGrinders(grinderList);
     setShots(shotResult.items);
+    setShotsLoaded(true);
     setSteams(steamList);
     setMachineSettings(de1Settings);
     setAdvancedMachineSettings(de1AdvancedSettings);
@@ -218,6 +220,7 @@ export function useReaData(api: ReaPrimeApi) {
       setMachineCalibration(de1Calibration);
       setMachineState(state);
       setShots(shotResult.items);
+      setShotsLoaded(true);
       setSteams(steamList);
       if (settingsRevisionRef.current === settingsRevision) setSettings(savedSettings);
       setError(shotResult.error);
@@ -339,6 +342,7 @@ export function useReaData(api: ReaPrimeApi) {
     settings,
     error,
     loaded,
+    shotsLoaded,
     refresh,
     refreshConnectivity,
     refreshWorkflow,

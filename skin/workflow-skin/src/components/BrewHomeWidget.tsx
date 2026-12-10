@@ -1,3 +1,4 @@
+import { grindSizeFromShot } from "../lib/shotStats";
 import type { ShotRecord } from "../api/types";
 import { bagRoastDate, bagTitle, type Bag } from "../lib/bags";
 import { HOME_WIDGETS, type HomeWidget } from "../lib/brewHome";
@@ -61,7 +62,7 @@ export function BrewHomeWidget({ widget, data = example, selectedProfileId, onAp
     )) : <p className="muted">No recommendations for this bag yet.</p>)}
     {widget === "last-shot" && (latestShot ? <div className="brew-widget-last-shot">
       <strong>{latestShot.workflow?.profile?.title ?? "Espresso"}</strong>
-      <span>{formatRecipeValue(latestStats?.finalYield ?? null)} g · {formatRecipeValue(latestStats?.durationSeconds ?? null)} s</span>
+      <span>{formatRecipeValue(latestStats?.finalYield ?? null)} g · {formatRecipeValue(latestStats?.durationSeconds ?? null)} s · grind {grindSizeFromShot(latestShot) ?? "—"}</span>
       <button type="button" disabled={!onOpenShot} className="ghost-button compact-button" onClick={() => onOpenShot?.(latestShot)}>Review last shot</button>
     </div> : <p className="muted">Your last shot will appear here.</p>)}
     {widget === "coffee-bag" && (selectedBag ? <div className="brew-widget-last-shot">

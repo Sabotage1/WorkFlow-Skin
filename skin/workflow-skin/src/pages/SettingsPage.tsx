@@ -572,6 +572,14 @@ export function SettingsPage({
 
       {activeSection === "skin" && (
         <section className="settings-section" role="tabpanel" aria-label="Skin settings">
+          <label className="inline-toggle">
+            <input
+              type="checkbox"
+              checked={draftSettings.rememberGrindPerBagProfile === true}
+              onChange={(event) => updateDraftSettings({ rememberGrindPerBagProfile: event.target.checked })}
+            />
+            Remember grind per bag and profile
+          </label>
           <MenuLayoutEditor value={draftSettings.menuLayout} onChange={(menuLayout) => updateDraftSettings({ menuLayout })} />
           <div className="list-row settings-update-row">
             <strong>DiFluid R2 status</strong>

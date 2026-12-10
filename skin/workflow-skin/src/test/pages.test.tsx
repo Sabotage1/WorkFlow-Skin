@@ -1416,6 +1416,38 @@ describe("BrewPage workflow controls", () => {
   });
 });
 
+describe("BrewPage grind field", () => {
+  const profiles = [{ id: "p1", profile: { title: "Espresso" } }] as any;
+  const renderBrew = (props: Partial<React.ComponentProps<typeof BrewPage>>) => render(
+    <BrewPage
+      workflow={{ context: { beanBatchId: "bag-1", grinderSetting: "5.2" } }}
+      profiles={profiles}
+      bags={[{ id: "bag-1", beanId: "bag-1", roaster: "Nahat", bean: "Caturra" } as any]}
+      shots={[]}
+      settings={{ ...defaultSkinSettings, shownProfileIds: ["p1"] }}
+      onApplyProfile={vi.fn()}
+      onEditSlot={vi.fn()}
+      {...props}
+    />
+  );
+
+  it("shows the current grind next to the bag and sends an edited value", () => {
+    const onChange = vi.fn();
+    renderBrew({ grindSetting: { value: "5.2", onChange } });
+
+    const grind = screen.getByLabelText("Current grind");
+    expect(grind).toHaveValue("5.2");
+    fireEvent.change(grind, { target: { value: "5.6" } });
+    fireEvent.blur(grind);
+    expect(onChange).toHaveBeenCalledWith("5.6");
+  });
+
+  it("hides the grind field when the setting is off", () => {
+    renderBrew({});
+    expect(screen.queryByLabelText("Current grind")).toBeNull();
+  });
+});
+
 describe("GrindersPage", () => {
   it("requires burrs type before saving grinder setup", async () => {
     const onCreateGrinder = vi.fn().mockResolvedValue(undefined);

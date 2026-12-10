@@ -80,6 +80,7 @@ import {
 } from "./lib/machineMode";
 import { isActiveShotLifecycle, isFinishedShotLifecycle } from "./lib/shotLifecycle";
 import { grindSizeFromShot, shotStats } from "./lib/shotStats";
+import { lastGrindForBagAndProfile, profileKeyForWorkflow } from "./lib/grindMemory";
 import { resolveDisplayedProfileId, selectedProfileIdFromWorkflow } from "./lib/workflowRouting";
 import { wifeModeRecipeSnapshot, withWifeModeRecipeSnapshot, workflowForSelectedProfile, workflowNeedsScale } from "./lib/profileWorkflow";
 import { BagsPage } from "./pages/BagsPage";
@@ -3845,6 +3846,41 @@ export function App() {
     return () => window.removeEventListener("resize", placePanel);
   }, [moreOpen, moreMenuIds.length]);
 
+  const grindMemoryEnabled = data.settings.rememberGrindPerBagProfile === true;
+  const grindBagId = displayWorkflow.context?.beanBatchId;
+  const grindProfileKey = profileKeyForWorkflow(displayWorkflow, data.profiles);
+  const grindHistoryRef = useRef({ shots: data.shots, profiles: data.profiles });
+  grindHistoryRef.current = { shots: data.shots, profiles: data.profiles };
+  const grindEditRevisionRef = useRef(0);
+  useEffect(() => {
+    if (!grindMemoryEnabled || !data.shotsLoaded) return;
+    let cancelled = false;
+    const editRevision = grindEditRevisionRef.current;
+    const isCurrent = () => !cancelled && editRevision === grindEditRevisionRef.current;
+    const restoreGrind = async () => {
+      // Wait for optimistic profile selection and bag changes to reach Decaid.
+      await Promise.all([brewProfileWriteRef.current, bagWorkflowWriteRef.current, startupWorkflowWriteRef.current]);
+      if (!isCurrent()) return;
+      const workflow = await api.getWorkflow();
+      const { shots, profiles } = grindHistoryRef.current;
+      if (!isCurrent() || workflow.context?.beanBatchId !== grindBagId ||
+        profileKeyForWorkflow(workflow, profiles) !== grindProfileKey) return;
+      const remembered = lastGrindForBagAndProfile(shots, grindBagId, grindProfileKey) ?? "";
+      if ((workflow.context?.grinderSetting ?? "") === remembered) return;
+      const updated = await api.updateWorkflow({ context: { grinderSetting: remembered } });
+      if (isCurrent()) data.setWorkflow(updated);
+    };
+    void restoreGrind().catch((error) => {
+      if (isCurrent()) setStatus({ type: "error", message: `Could not set grind: ${errorMessage(error)}` });
+    });
+    return () => { cancelled = true; };
+  }, [api, data.setWorkflow, data.shotsLoaded, grindMemoryEnabled, grindBagId, grindProfileKey]);
+  const changeGrind = async (grinderSetting: string) => {
+    grindEditRevisionRef.current += 1;
+    const updated = await api.updateWorkflow({ context: { grinderSetting } });
+    data.setWorkflow(updated);
+  };
+
   if (sleepOverlayOpen) {
     return (
       <ScreensaverPage
@@ -4077,6 +4113,10 @@ export function App() {
             bags={data.bags}
             shots={data.shots}
             settings={data.settings}
+            grindSetting={grindMemoryEnabled ? {
+              value: displayWorkflow.context?.grinderSetting ?? "",
+              onChange: (grind) => void changeGrind(grind).catch((error) => setStatus({ type: "error", message: `Could not set grind: ${errorMessage(error)}` }))
+            } : undefined}
             steamFlowing={steamFlowing}
             gaugeModel={brewGaugeModel}
             drinkWorkflows={data.settings.drinkWorkflows}
