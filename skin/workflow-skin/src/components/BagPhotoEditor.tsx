@@ -1,23 +1,10 @@
 import { Check } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
-import { BAG_ICONS, MAX_BAG_PHOTO_LENGTH, bagTitle, compareBags, type Bag, type BagAppearance, type BagSort, type bagPhotoMatches } from "../lib/bags";
+import { useId, useRef, useState } from "react";
+import { BAG_ICONS, bagTitle, compareBags, type Bag, type BagAppearance, type BagSort, type bagPhotoMatches } from "../lib/bags";
+import { bagPhoto, readBagImage } from "../lib/bagPhotos";
+import { useFrontCamera } from "../state/useFrontCamera";
 import { BagArtwork } from "./BagArtwork";
 import { BagListItem } from "./BagListItem";
-
-function bagPhoto(source: CanvasImageSource, width: number, height: number): string {
-  if (width < 1 || height < 1) throw new Error("The photo is not ready yet.");
-  const size = Math.min(width, height);
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = Math.min(size, 320);
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("This browser cannot create a bag photo.");
-  context.fillStyle = "#ffffff";
-  context.fillRect(0, 0, canvas.width, canvas.height);
-  context.drawImage(source, (width - size) / 2, (height - size) / 2, size, size, 0, 0, canvas.width, canvas.height);
-  const image = canvas.toDataURL("image/jpeg", 0.78);
-  if (image.length > MAX_BAG_PHOTO_LENGTH || !image.startsWith("data:image/jpeg;base64,")) throw new Error("Could not save that photo.");
-  return image;
-}
 
 export function BagPhotoEditor({ value, bagSort, onChange, onUseMatch, importing, onImportingChange, matches }: {
   value: Bag;
@@ -28,36 +15,19 @@ export function BagPhotoEditor({ value, bagSort, onChange, onUseMatch, importing
   onImportingChange: (importing: boolean) => void;
   matches: ReturnType<typeof bagPhotoMatches>;
 }) {
-  const [stream, setStream] = useState<MediaStream | null>(null);
-  const [pending, setPending] = useState(false);
+  const { stream, pending, video, generation, start, stop } = useFrontCamera();
   const [error, setError] = useState("");
   const [showAll, setShowAll] = useState(false);
   const matchingPhotos = matches.filter(({ score }) => score > 0);
   const visiblePhotos = (showAll ? [...matches] : matchingPhotos).sort((a, b) => compareBags(a.bag, b.bag, bagSort));
   const galleryId = useId();
   const galleryTitle = showAll ? "Saved photos" : "Matching photos";
-  const camera = useRef<MediaStream | null>(null);
-  const video = useRef<HTMLVideoElement>(null);
-  const generation = useRef(0);
   const captureInput = useRef<HTMLInputElement>(null);
   const update = useRef(onChange);
   update.current = onChange;
 
-  useEffect(() => () => {
-    generation.current += 1;
-    camera.current?.getTracks().forEach((track) => track.stop());
-  }, []);
-
-  useEffect(() => {
-    if (video.current && stream) video.current.srcObject = stream;
-  }, [stream]);
-
   const closeCamera = () => {
-    generation.current += 1;
-    camera.current?.getTracks().forEach((track) => track.stop());
-    camera.current = null;
-    setStream(null);
-    setPending(false);
+    stop();
     onImportingChange(false);
   };
 
@@ -67,20 +37,10 @@ export function BagPhotoEditor({ value, bagSort, onChange, onUseMatch, importing
       captureInput.current?.click();
       return;
     }
-    const request = ++generation.current;
-    setPending(true);
     try {
-      const next = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false });
-      if (request !== generation.current) {
-        next.getTracks().forEach((track) => track.stop());
-        return;
-      }
-      camera.current = next;
-      setStream(next);
+      await start();
     } catch {
-      if (request === generation.current) setError("Camera unavailable. Check camera access for this skin or choose a photo.");
-    } finally {
-      if (request === generation.current) setPending(false);
+      setError("Camera unavailable. Check camera access for this skin or choose a photo.");
     }
   };
 
@@ -89,19 +49,13 @@ export function BagPhotoEditor({ value, bagSort, onChange, onUseMatch, importing
     closeCamera();
     const request = generation.current;
     onImportingChange(true);
-    let url: string | undefined;
     setError("");
     try {
-      url = URL.createObjectURL(file);
-      const image = new Image();
-      image.src = url;
-      await image.decode();
-      const photo = bagPhoto(image, image.naturalWidth, image.naturalHeight);
+      const photo = await readBagImage(file, bagPhoto);
       if (request === generation.current) update.current({ photo });
     } catch {
       if (request === generation.current) setError("Could not read that photo. Choose a valid image.");
     } finally {
-      if (url) URL.revokeObjectURL(url);
       if (request === generation.current) onImportingChange(false);
     }
   };

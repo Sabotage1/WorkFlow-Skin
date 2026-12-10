@@ -6,7 +6,7 @@ This repository is the public home for the WorkFlow Skin release asset and the c
 
 ## WorkFlow Skin 0.6
 
-- [WorkFlow Skin v0.6.14 release and installable ZIP](https://github.com/Sabotage1/WorkFlow-Skin/releases/tag/v0.6.14)
+- [WorkFlow Skin v0.6.15 release and installable ZIP](https://github.com/Sabotage1/WorkFlow-Skin/releases/tag/v0.6.15)
 - [WorkFlow 0.6 feature overview, setup paths, and screenshots](docs/releases/workflow-0.6.0.md)
 - Community API at `https://workflow-skin-community.sabotage1.workers.dev`
 
@@ -14,6 +14,9 @@ The 0.6 release brings a redesigned Brew home, animated DE1 and Bengle
 illustrations, configurable live gauges, bag photos and history, a flow
 calibration wizard, and optional startup defaults. The machine illustration and
 the full live graph share the Brew screen during extraction.
+
+Version 0.6.15 adds two-sided coffee bag scanning with automatic front-label
+cropping and lets you add a new bag directly from Shot Review.
 
 Open **Combos** in the main menu to create and edit bag and profile pairings.
 Select several coffee bags in one pairing to assign them the same profile. Use
@@ -114,8 +117,8 @@ WorkFlow Skin turns the machine screen into a complete espresso workflow surface
 | Area | What it does |
 | --- | --- |
 | Brew | Fast profile preset access, current workflow context, and machine-aware navigation. |
-| Review | Post-shot graph review, dose/yield/TDS/EY tracking, taste score, notes, grinder correction, and optional R2 import. |
-| Bags | Saved bean/bag records with roaster, coffee name, origin, process, roast date, roast level, and notes. |
+| Review | Post-shot graph review, dose/yield/TDS/EY tracking, taste score, notes, grinder correction, new bag creation, and optional R2 import. |
+| Bags | Two-sided label scanning, cropped bag photos, and saved coffee details such as roaster, origin, process, roast date, and tasting notes. |
 | Grinders | Saved grinder records with model, setting type, burrs, and mandatory Burrs Type: Flat or Conical. |
 | Profiles | Profile visibility, startup profile, workflow settings, and preset assignment. |
 | History | Searchable shot history with bag/profile/grinder context and quick sharing to Community. |
@@ -159,6 +162,10 @@ The Profiles page lets users:
 For grinder choices, open **Profiles → Grinder dose** next to the recipe, choose a mode and save. This requires **Atom65 Profile Sync 0.1.1 or later**, connected through Decaid. Choices are stored by the driver per physical grinder and recipe, including across restarts. Editing an inactive recipe’s choice does not select it or send its dose; selecting an enabled recipe updates CUSTOM. A renamed or edited recipe requires a new opt-in. Fixed grinder weights leave the Brew dose unchanged. Driver pauses remain in effect.
 
 ### Bag Tracking
+
+In **More → Settings → Skin settings**, use **Paste Gemini key** and **Save Gemini key** with your own [Google AI Studio key](https://aistudio.google.com/apikey). Then open **More → Bags → Add bag → Scan bag**. Capture the front and back with the front-facing camera or choose a photo for each side. Select **Read both sides** to send the photos to Google Gemini 3.5 Flash-Lite. Review the filled fields and the cropped front label before saving the bag.
+
+WorkFlow checks the roaster’s site automatically only when critical coffee details such as origin country or process are missing. You can paste a product link for a manual lookup. In **Shot Review**, choose **Add new bag** to create and select a bag, then **Save Review** to attach it to the shot.
 
 The Bags page stores the coffee information that usually gets lost between shots:
 
@@ -362,6 +369,8 @@ https://workflow-skin-community.sabotage1.workers.dev
 ```
 
 ## Privacy And Safety
+
+Bag scanning sends both photos to Google Gemini after you select **Read both sides**. The Gemini key stays in the browser outside scan requests and can be removed in Skin settings. WorkFlow saves the cropped front label with the bag. Roaster lookup uses URL Context within your project’s Gemini quota. See [Gemini API pricing](https://aistudio.google.com/docs/pricing#gemini-3.5-flash-lite).
 
 **Anonymous usage counts are off by default.** To opt in or out, use **Settings → Skin settings → Share anonymous usage counts**. WorkFlow counts an opted-in installation when it opens the skin during the UTC calendar month. The code sent to the counter changes every month. The service stores no account, device, shot, or IP information in the count and deletes the monthly codes at month-end, retaining the totals. Opting out stops future reports.
 

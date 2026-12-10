@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import type { Bean, BeanBatch, ProfileRecord, ShotRecord, Workflow } from "../src/api/types";
 import type { GrindEntry } from "../src/lib/bags";
 import type { SkinSettings } from "../src/state/skinSettings";
+import { GEMINI_BAG_SCAN_URL } from "../src/api/geminiBagScan";
 
 async function mockBags(page: Page, sourcePhoto?: string) {
   let workflow: Workflow = { profile: { title: "Halo espresso" }, context: { beanBatchId: "bag-origin", targetYield: 0 } };
@@ -86,6 +87,11 @@ async function mockBags(page: Page, sourcePhoto?: string) {
         body = { items: offset === 0 ? shots.slice(0, 2) : shots.slice(2), total: 3, offset, limit: 2 };
       } else body = { items: shots, total: 3, limit: 100, offset: 0 };
     } else if (path === "/api/v1/shots/latest") body = shots[0];
+    else if (path.startsWith("/api/v1/shots/")) {
+      const shot = shots.find(({ id }) => id === path.split("/").at(-1));
+      if (shot && method === "PUT") Object.assign(shot, request.postDataJSON());
+      body = shot ?? null;
+    }
     else if (path === "/api/v1/machine/state") body = { connected: true, state: { state: "idle" } };
     else if (path === "/api/v1/info") body = { version: "0.9.3" };
     else if (path === "/api/v1/settings") body = { gatewayMode: "tracking" };
@@ -94,8 +100,147 @@ async function mockBags(page: Page, sourcePhoto?: string) {
     else if (["devices", "grinders", "sensors", "steams", "plugins", "devices/scan"].some((part) => path === `/api/v1/${part}`)) body = [];
     await route.fulfill({ json: body });
   });
-  return { beans, batches, profiles, grinds, historyOffsets, get workflow() { return workflow; } };
+  return { beans, batches, profiles, grinds, historyOffsets, shots, get workflow() { return workflow; } };
 }
+
+for (const processOnLabel of [false, true]) test(
+  `scans both sides, crops the front, and adds a review bag ${processOnLabel ? "without optional lookup" : "with critical lookup"}`,
+  async ({ page }) => {
+  const api = await mockBags(page);
+  api.shots[0].workflow.context = {};
+  const key = "AQ.example-auth-key-for-bag-scanning";
+  const productUrl = "https://pilot.example/products/ethiopia-halo";
+  const requests: Array<{ tools?: unknown; contents: Array<{ parts: Array<{ inlineData?: { data: string } }> }> }> = [];
+  await page.route(GEMINI_BAG_SCAN_URL, async (route) => {
+    const request = route.request();
+    if (request.method() === "OPTIONS") {
+      await route.fulfill({ status: 204, headers: { "access-control-allow-origin": "*",
+        "access-control-allow-headers": "content-type,x-goog-api-key", "access-control-allow-methods": "POST" } });
+      return;
+    }
+    expect(request.headers()["x-goog-api-key"]).toBe(key);
+    const body = request.postDataJSON();
+    requests.push(body);
+    if (body.tools) expect(body.tools).toEqual([{ url_context: {} }]);
+    const result = body.tools
+      ? { exactMatch: true, sourceUrl: productUrl, fields: { process: "Natural", country: "Kenya" } }
+      : { fields: { roaster: "Pilot", name: "Ethiopia Halo", bean: "Halo", country: "Ethiopia", roastDate: "2026-11-18",
+          ...(processOnLabel ? { process: "Natural" } : {}) },
+          frontLabelBox: [250, 250, 750, 750], printedUrl: productUrl };
+    await route.fulfill({ headers: { "access-control-allow-origin": "*" }, json: { candidates: [{
+      content: { parts: [{ text: JSON.stringify(result) }] },
+      ...(body.tools ? { urlContextMetadata: { urlMetadata: [{ retrievedUrl: productUrl,
+        urlRetrievalStatus: "URL_RETRIEVAL_STATUS_SUCCESS" }] } } : {})
+    }] } });
+  });
+  await page.addInitScript(() => {
+    const testWindow = window as typeof window & { setBagSide?: () => void; bagTestCameraTrack?: MediaStreamTrack };
+    Object.defineProperty(navigator.mediaDevices, "getUserMedia", { configurable: true, value: async (constraints: MediaStreamConstraints) => {
+      if (constraints.audio !== false || typeof constraints.video !== "object" || constraints.video.facingMode !== "user") {
+        throw new Error("Expected the front-facing camera");
+      }
+      const canvas = document.createElement("canvas");
+      canvas.width = 192;
+      canvas.height = 144;
+      const context = canvas.getContext("2d")!;
+      const stream = canvas.captureStream(20);
+      const track = stream.getVideoTracks()[0];
+      let back = false;
+      testWindow.setBagSide = () => { back = true; };
+      testWindow.bagTestCameraTrack = track;
+      const timer = window.setInterval(() => {
+        if (track.readyState === "ended") return window.clearInterval(timer);
+        context.fillStyle = "#00ff00";
+        context.fillRect(0, 0, 192, 144);
+        context.fillStyle = back ? "#0000ff" : "#ff0000";
+        context.fillRect(48, 36, 96, 72);
+      }, 25);
+      return stream;
+    } });
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("tab", { name: "Skin settings" }).click();
+  const keyInput = page.getByLabel("Gemini API key for bag scanning");
+  if (processOnLabel) {
+    await page.evaluate((sampleKey) => {
+      let pasteAttempts = 0;
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
+        readText: async () => {
+          if (pasteAttempts++ === 0) throw new DOMException("Paste dismissed", "NotAllowedError");
+          return `  ${sampleKey}\n`;
+        }
+      } });
+    }, key);
+    const pasteKey = page.getByRole("button", { name: "Paste Gemini key" });
+    await pasteKey.click();
+    await expect(page.getByText("Use the key field’s context menu and choose Paste.")).toBeVisible();
+    await pasteKey.click();
+    await expect(keyInput).toHaveValue(key);
+  } else {
+    await keyInput.fill(key);
+  }
+  await page.getByRole("button", { name: "Save Gemini key" }).click();
+  await expect(keyInput).toHaveValue("");
+  await expect(page.getByText("Gemini key saved on this device.")).toBeVisible();
+
+  await page.getByRole("button", { name: "Shots", exact: true }).click();
+  await page.getByRole("textbox", { name: "Tasting Notes" }).fill("Keep this unsaved review note");
+  await page.getByRole("button", { name: "Add new bag" }).click();
+  const form = page.getByRole("form", { name: "Create a bag" });
+  await form.getByRole("button", { name: "Scan bag", exact: true }).click();
+  const scan = page.getByRole("dialog", { name: "Scan bag", exact: true });
+  await scan.getByRole("button", { name: "Use front camera" }).click();
+  const video = scan.locator("video");
+  await expect.poll(() => video.evaluate((element: HTMLVideoElement) => element.videoWidth)).toBe(192);
+  await scan.getByRole("button", { name: "Capture front" }).click();
+  await expect(scan.getByRole("button", { name: "Read both sides" })).toHaveCount(0);
+  expect(requests).toHaveLength(0);
+  await page.evaluate(() => (window as typeof window & { setBagSide: () => void }).setBagSide());
+  await expect.poll(() => video.evaluate((element: HTMLVideoElement) => {
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d")!;
+    context.drawImage(element, 96, 72, 1, 1, 0, 0, 1, 1);
+    return context.getImageData(0, 0, 1, 1).data[2];
+  })).toBeGreaterThan(200);
+  await scan.getByRole("button", { name: "Capture back" }).click();
+  await expect.poll(() => page.evaluate(() => (window as typeof window & { bagTestCameraTrack: MediaStreamTrack }).bagTestCameraTrack.readyState))
+    .toBe("ended");
+  await scan.getByRole("button", { name: "Read both sides" }).click();
+
+  await expect(form.getByLabel("Process", { exact: true })).toHaveValue("Natural");
+  await expect(form.getByLabel("Country", { exact: true })).toHaveValue("Ethiopia");
+  const roasterSource = form.getByRole("link", { name: "Roaster product page" });
+  if (processOnLabel) await expect(roasterSource).toHaveCount(0);
+  else await expect(roasterSource).toHaveAttribute("href", productUrl);
+  await expect(form.getByLabel("Roast Date", { exact: true })).toHaveValue("2026-11-18");
+  const pictures = requests[0].contents[0].parts.flatMap(({ inlineData }) => inlineData ? [inlineData.data] : []);
+  expect(pictures).toHaveLength(2);
+  expect(pictures[0]).not.toBe(pictures[1]);
+  expect(requests).toHaveLength(processOnLabel ? 1 : 2);
+
+  const cropped = await form.locator(".bag-artwork img").evaluate(async (image: HTMLImageElement) => {
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d")!;
+    context.drawImage(image, 0, 0);
+    return { width: image.naturalWidth, height: image.naturalHeight, corner: [...context.getImageData(6, 6, 1, 1).data] };
+  });
+  expect(cropped).toMatchObject({ width: 96, height: 72 });
+  expect(cropped.corner[0]).toBeGreaterThan(200);
+  expect(cropped.corner[1]).toBeLessThan(50);
+  expect(cropped.corner[2]).toBeLessThan(50);
+  await form.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Shot bag: Ethiopia Halo" })).toBeVisible();
+  const bag = api.batches.at(-1)!;
+  expect(bag.extras?.workflowSkin).toMatchObject({ name: "Ethiopia Halo", photo: expect.stringMatching(/^data:image\/jpeg;base64,/) });
+  expect(api.shots[0].workflow.context?.beanBatchId).toBeUndefined();
+  await page.getByRole("button", { name: "Save Review", exact: true }).click();
+  await expect.poll(() => api.shots[0].workflow.context?.beanBatchId).toBe(bag.id);
+  await expect.poll(() => api.shots[0].annotations?.espressoNotes).toBe("Keep this unsaved review note");
+});
 
 test("assigns multiple bags to one Combo profile, groups them, and applies a Brew preset", async ({ page }, testInfo) => {
   const photo = await page.evaluate(() => document.createElement("canvas").toDataURL("image/jpeg"));

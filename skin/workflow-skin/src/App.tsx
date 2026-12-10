@@ -3138,13 +3138,15 @@ export function App() {
       notes: bag.notes?.trim() || undefined
     });
 
+    let saved: Bag;
     try {
-      await api.createBatch(bean.id, {
+      const batch = await api.createBatch(bean.id, {
         roastDate: dateOnlyToIsoDateTime(bag.roastDate),
         roastLevel: bag.roastLevel?.trim() || undefined,
         notes: bag.notes?.trim() || undefined,
         extras: bagBatchExtras(bag)
       });
+      saved = buildBag(bean, batch);
     } catch (error) {
       try {
         await api.deleteBean(bean.id);
@@ -3154,7 +3156,8 @@ export function App() {
       throw new Error(`Could not save bag: batch creation failed. ${errorMessage(error)}`);
     }
 
-    await data.refresh();
+    await data.refresh({ afterWrite: true });
+    return saved;
   };
 
   const updateBag = async (bag: Bag) => {
@@ -4236,6 +4239,9 @@ export function App() {
               grinders={data.grinders ?? []}
               defaultGrinderId={data.settings.defaultGrinderId ?? data.settings.lastGrinderId}
               bags={data.bags}
+              bagSort={data.settings.bagSort}
+              requiredBagFields={data.settings.requiredBagFields}
+              onCreateBag={saveBag}
               onLoadShot={reviewPending ? undefined : (shotId) => api.getShot(shotId)}
               onRecommendShot={recommendHistoryShot}
             />

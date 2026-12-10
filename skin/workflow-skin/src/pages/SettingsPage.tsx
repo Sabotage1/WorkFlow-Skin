@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { useUsageReporting } from "../state/useUsageReporting";
+import { GeminiBagSettings } from "../components/GeminiBagSettings";
 import { BagPicker } from "../components/BagPicker";
 import { MenuLayoutEditor } from "../components/MenuLayoutEditor";
 import { PluginsPanel } from "../components/PluginsPanel";
@@ -613,6 +614,7 @@ export function SettingsPage({
             </small>
             {usageReporting.error && <small role="alert">{usageReporting.error}</small>}
           </div>}
+          <GeminiBagSettings />
           <div className="list-row settings-update-row">
             <strong>DiFluid R2 status</strong>
             <span>{r2Configured ? `Configured sensor: ${draftSettings.r2SensorId}` : "R2 status is hidden until setup."}</span>

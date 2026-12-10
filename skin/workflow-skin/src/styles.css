@@ -3834,6 +3834,40 @@ button.bag-list-row:active:not(:disabled) { border-color: var(--skin-accent); }
 .bag-list-text { display: grid; flex: 1; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .bag-list-text small { color: var(--skin-muted); }
 .bag-picker-empty { padding: 8px 0 12px; }
+.bag-scan-dialog { max-width: 580px; }
+.review-bag-dialog { max-width: 760px; }
+.bag-scan-content, .review-bag-content { min-height: 0; }
+.bag-scan-body, .review-bag-content {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.bag-scan-body { padding: 4px 14px 14px; }
+.bag-scan-body p { margin: 8px 0 12px; }
+.bag-scan-dialog h2 { margin: 0; }
+.bag-scan-previews { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
+.bag-scan-previews figure { display: grid; gap: 6px; margin: 0; }
+.bag-scan-previews img {
+  width: 100px;
+  height: 68px;
+  object-fit: contain;
+  border-radius: 8px;
+  background: var(--skin-panel);
+}
+.bag-scan-camera { display: grid; gap: 8px; margin-bottom: 8px; }
+.bag-scan-camera video {
+  display: block;
+  width: 100%;
+  max-height: min(42vh, 320px);
+  border-radius: 10px;
+  object-fit: contain;
+  background: #101216;
+}
+.bag-scan-dialog button, .bag-scan-dialog .bag-photo-upload { min-height: 44px; }
+.review-bag-content .bag-form { border: 0; }
+.review-bag-controls, .bag-roaster-lookup { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.bag-roaster-lookup { margin: 10px 0 12px; }
+.bag-roaster-lookup label { min-width: min(14rem, 100%); flex: 1; }
+.bag-scan-settings .row-actions a { align-self: center; }
 .brew-recipe-editor summary {
   display: flex;
   align-items: center;

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { Share2, Workflow as WorkflowIcon } from "lucide-react";
+import { Plus, Share2, Workflow as WorkflowIcon } from "lucide-react";
 import type { Grinder, SensorListItem, ShotAnnotations, ShotRecord } from "../api/types";
 import { BagPicker } from "../components/BagPicker";
+import { ReviewBagDialog } from "../components/ReviewBagDialog";
 import { ShotGraph } from "../components/ShotGraph";
-import type { Bag } from "../lib/bags";
+import { DEFAULT_BAG_SORT, DEFAULT_REQUIRED_BAG_FIELDS, type Bag, type BagSort, type RequiredBagField } from "../lib/bags";
 import { drinkWorkflowDetailsFromShot, drinkWorkflowStepLabel, drinkWorkflowStepSummary } from "../lib/drinkWorkflows";
 import { calculateEy, cleanNumber } from "../lib/ey";
 import { tasteScoreLabel, tasteTone, tasteToneStyles } from "../lib/shotTaste";
@@ -93,6 +94,9 @@ export function ReviewPage({
   grinders = [],
   defaultGrinderId,
   bags = [],
+  bagSort = DEFAULT_BAG_SORT,
+  requiredBagFields = DEFAULT_REQUIRED_BAG_FIELDS,
+  onCreateBag,
   onSaveShotBag,
   onLoadShot,
   onRecommendShot
@@ -111,6 +115,9 @@ export function ReviewPage({
   grinders?: Grinder[];
   defaultGrinderId?: string;
   bags?: Bag[];
+  bagSort?: BagSort;
+  requiredBagFields?: readonly RequiredBagField[];
+  onCreateBag?: (bag: Bag) => Promise<Bag>;
   onLoadShot?: (shotId: string) => Promise<ShotRecord | null> | ShotRecord | null;
   onRecommendShot?: (shot: ShotRecord) => Promise<void> | void;
   onBackToGraph?: () => void;
@@ -136,6 +143,8 @@ export function ReviewPage({
   const [grindSize, setGrindSize] = useState(grindSizeFromShot(shot) ?? "");
   const [selectedGrinderId, setSelectedGrinderId] = useState(initialGrinderId);
   const [selectedBagId, setSelectedBagId] = useState(shotBagId);
+  const [creatingBag, setCreatingBag] = useState(false);
+  const [createdBags, setCreatedBags] = useState<Bag[]>([]);
   const [tasteRating, setTasteRating] = useState(shot.annotations?.enjoyment ?? 7);
   const [notes, setNotes] = useState(shot.annotations?.espressoNotes ?? "");
   const [r2Busy, setR2Busy] = useState(false);
@@ -157,7 +166,9 @@ export function ReviewPage({
     [doseText, yieldText, tdsText]
   );
 
-  const selectedBag = useMemo(() => bags.find((bag) => bag.id === selectedBagId), [bags, selectedBagId]);
+  const availableBags = useMemo(() => [...bags, ...createdBags.filter((created) => !bags.some((bag) => bag.id === created.id))],
+    [bags, createdBags]);
+  const selectedBag = availableBags.find((bag) => bag.id === selectedBagId);
   const sameBagShots = selectedBagId ? previousFiveForBag(previousShots, selectedBagId, shot.id) : [];
   const reviewShots = [shot, ...sameBagShots].map((item) => loadedShotsById[item.id] ?? item);
   const selectedShotIndex = Math.max(0, reviewShots.findIndex((item) => item.id === selectedShotId));
@@ -458,12 +469,26 @@ export function ReviewPage({
       )}
       <section className="panel">
         <h2>{selectedShotIsLatest ? "Last Shot Details" : "Selected Shot Details"}</h2>
-        {selectedShotIsLatest && bags.length > 0 && (
+        {selectedShotIsLatest && (availableBags.length > 0 || onCreateBag) && (
           <div className="settings-field">
             <span>Shot bag</span>
-            <BagPicker label="Shot bag" bags={bags} value={selectedBagId} onSelect={setSelectedBagId} />
+            <div className="review-bag-controls">
+              {availableBags.length > 0 && <BagPicker label="Shot bag" bags={availableBags} value={selectedBagId} onSelect={setSelectedBagId} />}
+              {onCreateBag && <button type="button" className="ghost-button compact-button" disabled={pending} onClick={() => setCreatingBag(true)}>
+                <Plus size={16} aria-hidden="true" /> Add new bag
+              </button>}
+            </div>
+            {selectedBagId !== shotBagId && createdBags.some(({ id }) => id === selectedBagId) &&
+              <small className="muted" role="status">New bag selected. Save the review to attach it to this shot.</small>}
           </div>
         )}
+        {creatingBag && onCreateBag && <ReviewBagDialog bagSort={bagSort} requiredFields={requiredBagFields}
+          bags={availableBags} shots={previousShots} onCreate={onCreateBag} onClose={() => setCreatingBag(false)}
+          onCreated={(bag) => {
+            setCreatedBags((current) => [...current, bag]);
+            setSelectedBagId(bag.id);
+            setCreatingBag(false);
+          }} />}
         <p>Duration: {formatStat(selectedStats.durationSeconds, "s")}</p>
         <p>Dose: {formatStat(selectedDose, " g")}</p>
         <p>Yield: {formatStat(selectedYield, " g")}</p>

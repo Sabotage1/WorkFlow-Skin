@@ -37,7 +37,7 @@ export function BagsPage({
   bags: Bag[];
   bagSort?: BagSort;
   requiredBagFields?: readonly RequiredBagField[];
-  onSaveBag: (bag: Bag) => Promise<void> | void;
+  onSaveBag: (bag: Bag) => Promise<Bag | void> | void;
   onUpdateBag?: (bag: Bag) => Promise<void> | void;
   onArchiveBag?: (bag: Bag) => Promise<void> | void;
   loadBrews?: (bagId: string, offset: number) => Promise<BagShotPage>;
