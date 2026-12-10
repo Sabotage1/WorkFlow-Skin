@@ -64,7 +64,11 @@ export function useSteamCountdown({ timers, timing, active, autoArm, onExpire }:
   const select = (key: string, startCountdown = false) => {
     setSelectedKey(key);
     const duration = timers[key];
-    if (duration !== undefined && (startCountdown || run)) arm(duration);
+    if (duration === undefined) return;
+    // A running countdown keeps the time already steamed; only the length changes.
+    if (run) setRun({ ...run, duration });
+    // Starting from the popup mid-steam counts the time already steamed, not just from now.
+    else if (startCountdown) setRun({ duration, offset: active ? 0 : steamElapsedMs(timing, performance.now()) });
   };
   const elapsed = Math.max(0, steamElapsedMs(timing, clock) - (run?.offset ?? 0));
   const remaining = run ? Math.max(0, Math.ceil(run.duration - elapsed / 1000)) : presetSeconds;
