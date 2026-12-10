@@ -78,6 +78,42 @@ export function bagTitle(bag: Bag): string {
   return bag.name?.trim() || [bag.roaster, bag.bean].filter(Boolean).join(" ") || "Unnamed bag";
 }
 
+export const BAG_SORT_OPTIONS = {
+  "roaster-asc": { label: "Roaster (A–Z)", field: "roaster", direction: 1 },
+  "roaster-desc": { label: "Roaster (Z–A)", field: "roaster", direction: -1 },
+  "name-asc": { label: "Bag name (A–Z)", field: "name", direction: 1 },
+  "name-desc": { label: "Bag name (Z–A)", field: "name", direction: -1 },
+  "bean-asc": { label: "Bean name (A–Z)", field: "bean", direction: 1 },
+  "bean-desc": { label: "Bean name (Z–A)", field: "bean", direction: -1 },
+  "roast-date-desc": { label: "Roast date (newest first)", field: "roastDate", direction: -1 },
+  "roast-date-asc": { label: "Roast date (oldest first)", field: "roastDate", direction: 1 }
+} as const;
+
+export type BagSort = keyof typeof BAG_SORT_OPTIONS;
+export const DEFAULT_BAG_SORT: BagSort = "roaster-asc";
+const bagNameCollator = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
+
+export function normalizeBagSort(value: unknown): BagSort {
+  return typeof value === "string" && Object.prototype.hasOwnProperty.call(BAG_SORT_OPTIONS, value)
+    ? value as BagSort : DEFAULT_BAG_SORT;
+}
+
+function bagSortValue(bag: Bag, field: (typeof BAG_SORT_OPTIONS)[BagSort]["field"]): string {
+  if (field === "name") return bagTitle(bag);
+  const value = bag[field]?.trim() ?? "";
+  if (field !== "roastDate") return value;
+  const date = value.slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date)) ? date : "";
+}
+
+export function compareBags(a: Bag, b: Bag, sort: BagSort = DEFAULT_BAG_SORT): number {
+  const { field, direction } = BAG_SORT_OPTIONS[sort];
+  const valueA = bagSortValue(a, field);
+  const valueB = bagSortValue(b, field);
+  if (Boolean(valueA) !== Boolean(valueB)) return valueA ? -1 : 1;
+  return direction * bagNameCollator.compare(valueA, valueB) || bagNameCollator.compare(bagTitle(a), bagTitle(b));
+}
+
 export function bagRoastDate(value?: string): string | undefined {
   if (!value) return;
   const date = new Date(`${value.slice(0, 10)}T00:00:00`);
@@ -122,8 +158,25 @@ export function bagPhotoMatches(draft: Pick<Bag, "roaster" | "name" | "bean">, b
   });
 }
 
-export function isValidBag(bag: Bag): boolean {
-  return Boolean(bag.roaster?.trim() && bag.bean?.trim() && bag.country?.trim() && bag.roastDate?.trim() && bag.process?.trim());
+export const BAG_FIELD_LABELS = {
+  roaster: "Roaster",
+  name: "Bag Name",
+  bean: "Bean",
+  country: "Country",
+  region: "Region",
+  process: "Process",
+  roastDate: "Roast Date",
+  roastLevel: "Roast Level",
+  notes: "Notes",
+  photo: "Bag Photo"
+} as const;
+
+export type RequiredBagField = keyof typeof BAG_FIELD_LABELS;
+export const BAG_FIELDS = Object.keys(BAG_FIELD_LABELS) as RequiredBagField[];
+export const DEFAULT_REQUIRED_BAG_FIELDS: readonly RequiredBagField[] = ["roaster", "bean", "country", "process"];
+
+export function missingBagFields(bag: Bag, fields: readonly RequiredBagField[] = DEFAULT_REQUIRED_BAG_FIELDS): RequiredBagField[] {
+  return fields.filter((field) => !bag[field]?.trim());
 }
 
 function normalizeFilter(filter: string | undefined): string | undefined {

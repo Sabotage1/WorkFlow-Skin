@@ -2,6 +2,7 @@ import { Download, RefreshCw, Trash2, Upload, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Grinder, ProfileRecord, ShotRecord, ShotSnapshot } from "../api/types";
+import { BagPicker } from "../components/BagPicker";
 import { ShotGraph } from "../components/ShotGraph";
 import { matchesCommunitySearch } from "../community/search";
 import type { CommunityDownloadPayload, CommunityRecommendation, CommunityShotEvidence, DownloadedCommunityProfile, UploadedCommunityProfile } from "../community/types";
@@ -78,10 +79,6 @@ const tabLabels: Array<{ id: CommunityTab; label: string }> = [
 
 function recommendationTitle(recommendation: CommunityRecommendation): string {
   return recommendation.profile.originalTitle.trim() || recommendation.profile.installedTitle.trim() || recommendation.id;
-}
-
-function bagTitle(bag: Bag): string {
-  return bag.name?.trim() || [bag.roaster, bag.bean].filter(Boolean).join(" ") || bag.id;
 }
 
 function profileTitle(profile: ProfileRecord): string {
@@ -505,17 +502,11 @@ export function CommunityPage({
 
   const draftFields = (currentDraft: UploadDraft, updateField: (field: keyof UploadDraft, value: string) => void) => (
     <>
-      <label className="settings-field">
+      <div className="settings-field">
         <span>Saved bag</span>
-        <select aria-label="Saved bag" value={currentDraft.bagId} onChange={(event) => updateField("bagId", event.target.value)}>
-          <option value="">Select saved bag</option>
-          {bags.map((bag) => (
-            <option key={bag.id} value={bag.id}>
-              {bagTitle(bag)}
-            </option>
-          ))}
-        </select>
-      </label>
+        <BagPicker label="Saved bag" emptyLabel="Select saved bag" bags={bags} value={currentDraft.bagId}
+          onSelect={(id) => updateField("bagId", id)} />
+      </div>
       <label className="settings-field">
         <span>Profile</span>
         <select aria-label="Profile" value={currentDraft.profileId} onChange={(event) => updateField("profileId", event.target.value)}>

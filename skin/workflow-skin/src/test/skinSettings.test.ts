@@ -12,12 +12,35 @@ import {
   isReviewEnabled,
   loadSkinSettings,
   mainMenuItemsForSettings,
+  normalizeSkinSettings,
   profileWorkflowFor,
   saveSkinSettings,
   visibleMainMenuItems
 } from "../state/skinSettings";
 
 describe("skin settings", () => {
+  it("adds Combos to the main menu on upgrade and respects later placement", () => {
+    const legacy = normalizeSkinSettings({
+      mainMenuItems: ["brew", "review", "settings"],
+      menuLayout: { main: ["brew", "review"], more: ["settings"] }
+    });
+    expect(legacy.menuLayout).toEqual({ main: ["brew", "review", "combos"], more: ["settings"] });
+    expect(normalizeSkinSettings({ ...legacy, menuLayout: { main: ["brew", "review"], more: ["settings", "combos"] } }).menuLayout)
+      .toEqual({ main: ["brew", "review"], more: ["settings", "combos"] });
+    expect(normalizeSkinSettings({ ...legacy, menuLayout: { main: ["brew", "review"], more: ["settings"] } }).menuLayout)
+      .toEqual({ main: ["brew", "review"], more: ["settings"] });
+  });
+
+  it("keeps main Brew layouts ordered, unique, and limited to available cards", () => {
+    const layout = normalizeBrewHome({
+      widgets: ["last-shot"],
+      mainLayout: { left: ["last-shot", "recipe", "coffee-bag", "unknown"], right: ["recipe", "machine", null] }
+    }).mainLayout;
+    expect(layout).toEqual({ left: ["last-shot", "recipe"], right: ["machine"] });
+    expect(normalizeBrewHome({ mainLayout: { left: [], right: [] } }).mainLayout).toEqual({ left: [], right: [] });
+    expect(normalizeBrewHome({ mainLayout: { left: [] } }).mainLayout).toBeUndefined();
+  });
+
   it("keeps custom gauge zones inside espresso limits and preserves an empty live bag display", () => {
     const legacy = { gaugeRanges: {
       groupTemperature: { min: 75, max: 105, zones: [{ from: 75, to: 89, color: "#72acf2" }, { from: 89, to: 105, color: "#70d5a4" }] },
@@ -132,7 +155,7 @@ describe("skin settings", () => {
     expect(settings.presetSlotCount).toBe(8);
     expect(settings.menuCollapsed).toBe(true);
     expect(settings.mainMenuItems.slice(0, 2)).toEqual(["profiles", "brew"]);
-    expect(settings.menuLayout.main).toEqual(["brew", "steam", "review"]);
+    expect(settings.menuLayout.main).toEqual(["brew", "steam", "review", "combos"]);
     expect(settings.menuLayout.more[0]).toBe("profiles");
     expect(settings.mainMenuItems[settings.mainMenuItems.length - 2]).toBe("community");
     expect(settings.mainMenuItems[settings.mainMenuItems.length - 1]).toBe("settings");

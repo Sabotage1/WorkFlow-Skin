@@ -1,5 +1,6 @@
 import { Pencil } from "lucide-react";
 import type { ProfileRecord } from "../api/types";
+import type { Combo } from "../lib/combos";
 import type { DrinkWorkflow } from "../lib/drinkWorkflows";
 import type { PresetSlot } from "../state/skinSettings";
 
@@ -11,20 +12,26 @@ export function ProfilePresetGrid({
   slots,
   profiles,
   drinkWorkflows = [],
+  combos = [],
   selectedProfileId,
   selectedDrinkWorkflowId,
+  selectedComboId,
   onApply,
   onSelectDrinkWorkflow = () => undefined,
+  onSelectCombo,
   onEditSlot,
   editing = true
 }: {
   slots: PresetSlot[];
   profiles: ProfileRecord[];
   drinkWorkflows?: DrinkWorkflow[];
+  combos?: Combo[];
   selectedProfileId?: string;
   selectedDrinkWorkflowId?: string;
+  selectedComboId?: string;
   onApply: (profile: ProfileRecord) => void;
   onSelectDrinkWorkflow?: (workflow: DrinkWorkflow) => void;
+  onSelectCombo?: (combo: Combo) => void;
   onEditSlot: (index: number) => void;
   editing?: boolean;
 }) {
@@ -33,11 +40,12 @@ export function ProfilePresetGrid({
       {slots.map((slot, index) => {
         const profile = profiles.find((item) => item.id === slot.profileId);
         const drinkWorkflow = drinkWorkflows.find((item) => item.id === slot.drinkWorkflowId);
-        const title = drinkWorkflow?.name ?? profileTitle(profile);
-        const isSelected = drinkWorkflow
+        const combo = combos.find((item) => item.id === slot.comboId);
+        const title = combo?.name ?? drinkWorkflow?.name ?? profileTitle(profile);
+        const isSelected = combo ? selectedComboId === combo.id : drinkWorkflow
           ? selectedDrinkWorkflowId === drinkWorkflow.id
-          : Boolean(profile && selectedProfileId && slot.profileId === selectedProfileId && !selectedDrinkWorkflowId);
-        const enabled = Boolean(profile || drinkWorkflow);
+          : Boolean(profile && selectedProfileId && slot.profileId === selectedProfileId && !selectedDrinkWorkflowId && !selectedComboId);
+        const enabled = Boolean(profile || drinkWorkflow || combo);
         return (
           <div className={["preset-button", drinkWorkflow ? "workflow-preset" : "", isSelected ? "selected" : ""].filter(Boolean).join(" ")} key={`${slot.label}-${index}`}>
             <button
@@ -46,7 +54,8 @@ export function ProfilePresetGrid({
               aria-current={isSelected ? "true" : undefined}
               disabled={!enabled && editing}
               onClick={() => {
-                if (drinkWorkflow) onSelectDrinkWorkflow(drinkWorkflow);
+                if (combo && onSelectCombo) onSelectCombo(combo);
+                else if (drinkWorkflow) onSelectDrinkWorkflow(drinkWorkflow);
                 else if (profile) onApply(profile);
                 else onEditSlot(index);
               }}
@@ -54,6 +63,7 @@ export function ProfilePresetGrid({
               <span>{slot.label}</span>
               <strong>{title}</strong>
               {drinkWorkflow && <small>Work Flow</small>}
+              {combo && <small>Combo</small>}
             </button>
             {editing && <button type="button" className="icon-button" aria-label={`Edit ${slot.label}`} onClick={() => onEditSlot(index)}>
               <Pencil size={18} />

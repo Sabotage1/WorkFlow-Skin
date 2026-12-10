@@ -1,23 +1,10 @@
 import { useMemo, useState, type Ref } from "react";
-import { bagPhotoMatches, type Bag } from "../lib/bags";
+import { BAG_FIELD_LABELS, bagPhotoMatches, type Bag, type BagSort, type RequiredBagField } from "../lib/bags";
 import { BagPhotoEditor } from "./BagPhotoEditor";
 import type { ShotRecord } from "../api/types";
 
-type BagField = { key: keyof Bag; label: string; type?: string; mandatory?: boolean };
-
-const identityFields: BagField[] = [
-  { key: "roaster", label: "Roaster", mandatory: true },
-  { key: "name", label: "Bag Name" },
-  { key: "bean", label: "Bean", mandatory: true }
-];
-
-const detailFields: BagField[] = [
-  { key: "country", label: "Country", mandatory: true },
-  { key: "region", label: "Region" },
-  { key: "process", label: "Process", mandatory: true },
-  { key: "roastDate", label: "Roast Date", type: "date", mandatory: true },
-  { key: "roastLevel", label: "Roast Level" }
-];
+const identityFields = ["roaster", "name", "bean"] as const;
+const detailFields = ["country", "region", "process", "roastDate", "roastLevel"] as const;
 
 const reusableBagFields = ["name", "roaster", "bean", "country", "region", "process", "roastLevel", "notes"] as const;
 const noPhotos: Bag[] = [];
@@ -26,6 +13,8 @@ const noShots: ShotRecord[] = [];
 export function BagForm({
   ref,
   value,
+  bagSort,
+  requiredFields,
   onChange,
   onCancel,
   onSave,
@@ -35,6 +24,8 @@ export function BagForm({
 }: {
   ref?: Ref<HTMLFormElement>;
   value: Bag;
+  bagSort: BagSort;
+  requiredFields: readonly RequiredBagField[];
   onChange: (value: Bag) => void;
   onCancel: () => void;
   onSave: (bag: Bag) => void;
@@ -43,6 +34,7 @@ export function BagForm({
   mode?: "create" | "edit";
 }) {
   const [appearanceChoice, setAppearanceChoice] = useState<"manual" | "match">();
+  const [importingPhoto, setImportingPhoto] = useState(false);
   const editing = mode === "edit";
   const { roaster, name, bean } = value;
   const matches = useMemo(() => bagPhotoMatches({ roaster, name, bean }, savedPhotos, shots),
@@ -61,16 +53,19 @@ export function BagForm({
     setAppearanceChoice("match");
     onChange(next);
   };
-  const renderField = (field: BagField) => (
-    <label key={field.key} className={field.mandatory ? "mandatory-field" : undefined}>
-      <span>{field.mandatory ? `${field.label} *` : field.label}</span>
+  const required = (field: RequiredBagField) => requiredFields.includes(field);
+  const fieldLabel = (field: RequiredBagField) => `${BAG_FIELD_LABELS[field]}${required(field) ? " *" : ""}`;
+  const renderField = (field: RequiredBagField) => (
+    <label key={field} className={required(field) ? "mandatory-field" : undefined}>
+      <span>{fieldLabel(field)}</span>
       <input
-        aria-label={field.label}
-        type={field.type ?? "text"}
-        value={(value[field.key] as string | undefined) ?? ""}
-        onChange={(event) => onChange({ ...value, [field.key]: event.target.value })}
+        aria-label={BAG_FIELD_LABELS[field]}
+        aria-required={required(field) || undefined}
+        type={field === "roastDate" ? "date" : "text"}
+        value={(field === "roastDate" ? value[field]?.slice(0, 10) : value[field]) ?? ""}
+        onChange={(event) => onChange({ ...value, [field]: event.target.value })}
       />
-      {field.key === "bean" && (
+      {field === "bean" && (
         <small className="bag-photo-match-note muted" role="status">{photoStatus}</small>
       )}
     </label>
@@ -84,7 +79,7 @@ export function BagForm({
       className="bag-form"
       onSubmit={(event) => {
         event.preventDefault();
-        onSave(bagWithPhoto);
+        if (!importingPhoto) onSave(bagWithPhoto);
       }}
     >
       <div className="form-header">
@@ -96,28 +91,35 @@ export function BagForm({
           <button type="button" className="ghost-button" onClick={onCancel}>
             Cancel
           </button>
-          <button type="submit" className="primary-button">
+          <button type="submit" className="primary-button" disabled={importingPhoto}>
             Save
           </button>
         </div>
       </div>
-      <p className="mandatory-help">Mandatory for bag suggestions: roaster, bean, country, process, and roast date.</p>
+      {requiredFields.length > 0 && <p className="mandatory-help">Fields marked * are required.</p>}
       <div className="form-grid">
         {identityFields.map(renderField)}
-        <BagPhotoEditor
-          value={bagWithPhoto}
-          matches={matches}
-          onUseMatch={useMatchedBag}
-          onChange={(patch) => {
-            setAppearanceChoice("manual");
-            onChange({ ...value, ...patch });
-          }}
-        />
+        <div className="bag-photo-field">
+          {required("photo") && <strong>{fieldLabel("photo")}</strong>}
+          <BagPhotoEditor
+            value={bagWithPhoto}
+            bagSort={bagSort}
+            matches={matches}
+            onUseMatch={useMatchedBag}
+            importing={importingPhoto}
+            onImportingChange={setImportingPhoto}
+            onChange={(patch) => {
+              setAppearanceChoice("manual");
+              onChange({ ...value, ...patch });
+            }}
+          />
+        </div>
         {detailFields.map(renderField)}
       </div>
       <label className="notes-field">
-        <span>Notes</span>
-        <textarea value={value.notes ?? ""} onChange={(event) => onChange({ ...value, notes: event.target.value })} />
+        <span>{fieldLabel("notes")}</span>
+        <textarea aria-label="Notes" aria-required={required("notes") || undefined} value={value.notes ?? ""}
+          onChange={(event) => onChange({ ...value, notes: event.target.value })} />
       </label>
     </form>
   );
