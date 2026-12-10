@@ -92,6 +92,8 @@ export interface SkinSettings {
   reviewEnabledByProfile: Record<string, boolean>;
   skinTitle: string;
   menuCollapsed: boolean;
+  /** Collapse the sidebar while a shot is pulling; it expands again when the shot ends. */
+  autoCollapseMenuWhenPulling?: boolean;
   mainMenuItems: MainMenuItemId[];
   hiddenMainMenuItemIds: MainMenuItemId[];
   menuLayout: MenuLayout;
@@ -222,6 +224,7 @@ export function createDefaultSkinSettings(): SkinSettings {
     reviewEnabledByProfile: {},
     skinTitle: "WorkFlow",
     menuCollapsed: false,
+    autoCollapseMenuWhenPulling: false,
     mainMenuItems: [...DEFAULT_MAIN_MENU_ITEMS],
     hiddenMainMenuItemIds: [],
     menuLayout: defaultMenuLayout([...DEFAULT_MAIN_MENU_ITEMS]),
@@ -491,6 +494,7 @@ export function normalizeSkinSettings(value: unknown): SkinSettings {
     reviewEnabledByProfile: normalizeReviewEnabledByProfile(value.reviewEnabledByProfile),
     skinTitle: typeof value.skinTitle === "string" && value.skinTitle.trim() ? value.skinTitle.trim() : "WorkFlow",
     menuCollapsed: typeof value.menuCollapsed === "boolean" ? value.menuCollapsed : false,
+    autoCollapseMenuWhenPulling: value.autoCollapseMenuWhenPulling === true,
     mainMenuItems,
     hiddenMainMenuItemIds,
     menuLayout: normalizeMenuLayout(value.menuLayout, visibleMainMenuItems({ mainMenuItems, hiddenMainMenuItemIds }),

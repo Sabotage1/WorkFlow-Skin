@@ -581,6 +581,14 @@ export function SettingsPage({
             Remember grind per bag and profile
           </label>
           <MenuLayoutEditor value={draftSettings.menuLayout} onChange={(menuLayout) => updateDraftSettings({ menuLayout })} />
+          <label className="inline-toggle">
+            <input
+              type="checkbox"
+              checked={draftSettings.autoCollapseMenuWhenPulling === true}
+              onChange={(event) => updateDraftSettings({ autoCollapseMenuWhenPulling: event.target.checked })}
+            />
+            Collapse the sidebar while a shot is pulling
+          </label>
           <div className="list-row settings-update-row">
             <strong>DiFluid R2 status</strong>
             <span>{r2Configured ? `Configured sensor: ${draftSettings.r2SensorId}` : "R2 status is hidden until setup."}</span>
