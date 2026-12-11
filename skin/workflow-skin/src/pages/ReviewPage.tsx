@@ -7,7 +7,7 @@ import { ShotGraph } from "../components/ShotGraph";
 import { DEFAULT_BAG_SORT, DEFAULT_REQUIRED_BAG_FIELDS, type Bag, type BagSort, type RequiredBagField } from "../lib/bags";
 import { drinkWorkflowDetailsFromShot, drinkWorkflowStepLabel, drinkWorkflowStepSummary } from "../lib/drinkWorkflows";
 import { calculateEy, cleanNumber } from "../lib/ey";
-import { tasteScoreLabel, tasteTone, tasteToneStyles } from "../lib/shotTaste";
+import { shotTasteRating, tasteScoreLabel, tasteTone, tasteToneStyles } from "../lib/shotTaste";
 import { grindSizeFromShot, previousFiveForBag, shotContext, shotStats } from "../lib/shotStats";
 import { DEFAULT_R2_MEASURE_DELAY_SECONDS } from "../state/skinSettings";
 import { skinLog } from "../lib/skinLog";
@@ -80,11 +80,17 @@ function preferShotForGraph(existing: ShotRecord | undefined, candidate: ShotRec
   };
 }
 
+interface ReviewChanges {
+  annotations: { [Field in keyof ShotAnnotations]?: ShotAnnotations[Field] | null };
+  bag?: Bag | null;
+}
+
 export function ReviewPage({
   shot,
   pending = false,
   previousShots,
   onSaveAnnotations,
+  onSaveReview,
   onUploadVisualizer,
   r2Sensor,
   r2Available = Boolean(r2Sensor),
@@ -99,14 +105,17 @@ export function ReviewPage({
   onCreateBag,
   onSaveShotBag,
   onLoadShot,
+  onLoadBagHistory,
+  deviceOnly = false,
   onRecommendShot
 }: {
   shot: ShotRecord;
   pending?: boolean;
   previousShots: ShotRecord[];
-  onSaveAnnotations: (shotId: string, annotations: ShotAnnotations) => Promise<void> | void;
+  onSaveAnnotations?: (shotId: string, annotations: ShotAnnotations) => Promise<void> | void;
   onSaveShotBag?: (shotId: string, bagId: string) => Promise<void> | void;
-  onUploadVisualizer: () => Promise<void> | void;
+  onSaveReview?: (changes: ReviewChanges) => Promise<void>;
+  onUploadVisualizer?: () => Promise<void> | void;
   r2Sensor: SensorListItem | null;
   r2Available?: boolean;
   onReadR2: () => Promise<number | null> | number | null;
@@ -119,6 +128,8 @@ export function ReviewPage({
   requiredBagFields?: readonly RequiredBagField[];
   onCreateBag?: (bag: Bag) => Promise<Bag>;
   onLoadShot?: (shotId: string) => Promise<ShotRecord | null> | ShotRecord | null;
+  onLoadBagHistory?: (bagId: string) => Promise<ShotRecord[]>;
+  deviceOnly?: boolean;
   onRecommendShot?: (shot: ShotRecord) => Promise<void> | void;
   onBackToGraph?: () => void;
 }) {
@@ -131,22 +142,49 @@ export function ReviewPage({
     return defaultGrinder ? [defaultGrinder, ...grinders.filter((grinder) => grinder.id !== defaultGrinder.id)] : grinders;
   }, [defaultGrinderId, grinderById, grinders]);
   const savedWorkflowSkin = workflowSkinExtras(shot.annotations);
-  const initialGrinderId =
-    (typeof savedWorkflowSkin.grinderId === "string" ? savedWorkflowSkin.grinderId : undefined) ??
-    context?.grinderId ??
-    (defaultGrinderId && grinderById.has(defaultGrinderId) ? defaultGrinderId : undefined) ??
-    "";
+  const savedGrinderId = "grinderId" in savedWorkflowSkin
+    ? typeof savedWorkflowSkin.grinderId === "string" ? savedWorkflowSkin.grinderId : ""
+    : context?.grinderId ?? (defaultGrinderId && grinderById.has(defaultGrinderId) ? defaultGrinderId : "");
+  const savedDetails = {
+    tds: String(shot.annotations?.drinkTds ?? ""),
+    dose: String(shot.annotations?.actualDoseWeight ?? context?.targetDoseWeight ?? ""),
+    yield: String(shot.annotations?.actualYield ?? stats.finalYield ?? ""),
+    grindSize: grindSizeFromShot(shot) ?? "",
+    grinderId: savedGrinderId,
+    bagId: shotBagId
+  };
+  type Detail = keyof typeof savedDetails;
+  const [details, setDetails] = useState<Partial<typeof savedDetails>>({});
+  const { tds: tdsText, dose: doseText, yield: yieldText, grindSize, grinderId: selectedGrinderId, bagId: selectedBagId } =
+    { ...savedDetails, ...details };
   const [selectedShotId, setSelectedShotId] = useState(shot.id);
-  const [tdsText, setTdsText] = useState(String(shot.annotations?.drinkTds ?? ""));
-  const [doseText, setDoseText] = useState(String(shot.annotations?.actualDoseWeight ?? context?.targetDoseWeight ?? ""));
-  const [yieldText, setYieldText] = useState(String(shot.annotations?.actualYield ?? stats.finalYield ?? ""));
-  const [grindSize, setGrindSize] = useState(grindSizeFromShot(shot) ?? "");
-  const [selectedGrinderId, setSelectedGrinderId] = useState(initialGrinderId);
-  const [selectedBagId, setSelectedBagId] = useState(shotBagId);
   const [creatingBag, setCreatingBag] = useState(false);
   const [createdBags, setCreatedBags] = useState<Bag[]>([]);
-  const [tasteRating, setTasteRating] = useState(shot.annotations?.enjoyment ?? 7);
-  const [notes, setNotes] = useState(shot.annotations?.espressoNotes ?? "");
+  const [tasteDraft, setTasteRating] = useState<number>();
+  const [notesDraft, setNotes] = useState<string>();
+  const savedTaste = shotTasteRating(shot) ?? 7;
+  const savedNotes = shot.annotations?.espressoNotes ?? shot.shotNotes ?? "";
+  const tasteRating = tasteDraft ?? savedTaste;
+  const notes = notesDraft ?? savedNotes;
+
+  function changeDetail(field: Detail, value: string) {
+    setDetails((draft) => {
+      const next = { ...draft };
+      if (value === savedDetails[field]) delete next[field];
+      else next[field] = value;
+      return next;
+    });
+  }
+
+  useEffect(() => {
+    setTasteRating((current) => current === savedTaste ? undefined : current);
+    setNotes((current) => current === savedNotes ? undefined : current);
+  }, [savedNotes, savedTaste]);
+  const [saving, setSaving] = useState(false);
+  const [saveFeedback, setSaveFeedback] = useState<{ message: string; error?: boolean }>();
+  const [r2Feedback, setR2Feedback] = useState("");
+  const savePendingRef = useRef(false);
+  const [bagHistory, setBagHistory] = useState<ShotRecord[]>([]);
   const [r2Busy, setR2Busy] = useState(false);
   const [loadedShotsById, setLoadedShotsById] = useState<Record<string, ShotRecord>>({});
   const [loadingGraphShotIds, setLoadingGraphShotIds] = useState<Record<string, boolean>>({});
@@ -169,7 +207,16 @@ export function ReviewPage({
   const availableBags = useMemo(() => [...bags, ...createdBags.filter((created) => !bags.some((bag) => bag.id === created.id))],
     [bags, createdBags]);
   const selectedBag = availableBags.find((bag) => bag.id === selectedBagId);
-  const sameBagShots = selectedBagId ? previousFiveForBag(previousShots, selectedBagId, shot.id) : [];
+  useEffect(() => {
+    if (!onLoadBagHistory || !selectedBagId) return;
+    let active = true;
+    void onLoadBagHistory(selectedBagId).then((items) => {
+      if (active) setBagHistory(items);
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [onLoadBagHistory, selectedBagId]);
+
+  const sameBagShots = selectedBagId ? previousFiveForBag(onLoadBagHistory ? bagHistory : previousShots, selectedBagId, shot.id) : [];
   const reviewShots = [shot, ...sameBagShots].map((item) => loadedShotsById[item.id] ?? item);
   const selectedShotIndex = Math.max(0, reviewShots.findIndex((item) => item.id === selectedShotId));
   const selectedShot = reviewShots[selectedShotIndex] ?? shot;
@@ -208,7 +255,7 @@ export function ReviewPage({
   const selectedGraphLoading =
     Boolean(loadingGraphShotIds[selectedShot.id]) ||
     Boolean(onLoadShot && selectedShot.id && !selectedShotHasGraph && !failedGraphShotIds[selectedShot.id]);
-  const sourceShotsById = useMemo(() => new Map([shot, ...previousShots].map((item) => [item.id, item])), [previousShots, shot]);
+  const sourceShotsById = useMemo(() => new Map([shot, ...previousShots, ...bagHistory].map((item) => [item.id, item])), [bagHistory, previousShots, shot]);
 
   function shotWithSelectedBag(item: ShotRecord): ShotRecord {
     const nextContext = { ...(item.workflow.context ?? {}) };
@@ -310,9 +357,54 @@ export function ReviewPage({
   }
 
   async function save() {
-    await saveSelectedBagIfChanged();
-    await onSaveAnnotations(shot.id, reviewAnnotations());
-    await loadShotGraph(shot.id, { force: true });
+    if (!onSaveReview) {
+      await saveSelectedBagIfChanged();
+      await onSaveAnnotations?.(shot.id, reviewAnnotations());
+      await loadShotGraph(shot.id, { force: true });
+      return;
+    }
+
+    if (savePendingRef.current) return;
+    savePendingRef.current = true;
+    setSaving(true);
+    setSaveFeedback(undefined);
+    try {
+      for (const [label, value] of [["Dose", details.dose], ["Yield", details.yield], ["TDS", details.tds]] as const) {
+        if (value?.trim() && (cleanNumber(value) === null || Number(value) < 0)) {
+          throw new Error(`Enter a valid, nonnegative ${label.toLowerCase()}.`);
+        }
+      }
+      const measurementsChanged = details.dose !== undefined || details.yield !== undefined || details.tds !== undefined;
+      const extras = {
+        ...(details.grindSize !== undefined ? { grindSize } : {}),
+        ...(details.grinderId !== undefined ? {
+          grinderId: selectedGrinderId || null,
+          grinderModel: grinderById.get(selectedGrinderId)?.model ?? null
+        } : {}),
+        ...(tasteDraft !== undefined ? { goldenShot: tasteRating === 10 } : {})
+      };
+      const annotations: ReviewChanges["annotations"] = {
+        ...(details.dose !== undefined ? { actualDoseWeight: cleanNumber(doseText) } : {}),
+        ...(details.yield !== undefined ? { actualYield: cleanNumber(yieldText) } : {}),
+        ...(details.tds !== undefined ? { drinkTds: cleanNumber(tdsText) } : {}),
+        ...(measurementsChanged || (shot.annotations?.drinkEy == null && ey !== null) ? { drinkEy: ey } : {}),
+        ...(tasteDraft !== undefined || shot.annotations?.enjoyment == null ? { enjoyment: tasteRating } : {}),
+        ...(notesDraft !== undefined ? { espressoNotes: notes } : {}),
+        ...(Object.keys(extras).length > 0 ? { extras: { workflowSkin: extras } } : {})
+      };
+      if (selectedBagId !== shotBagId && selectedBagId && !selectedBag) throw new Error("This bag is no longer available.");
+      await onSaveReview({ annotations, ...(selectedBagId !== shotBagId ? { bag: selectedBag ?? null } : {}) });
+      setDetails({});
+      setTasteRating(undefined);
+      setNotes(undefined);
+      setLoadedShotsById({});
+      setSaveFeedback({ message: "Review saved on the tablet." });
+    } catch (error) {
+      setSaveFeedback({ message: error instanceof Error ? error.message : "Could not save the review.", error: true });
+    } finally {
+      savePendingRef.current = false;
+      setSaving(false);
+    }
   }
 
   async function recommendShot() {
@@ -325,7 +417,7 @@ export function ReviewPage({
 
     const annotations = reviewAnnotations();
     await saveSelectedBagIfChanged();
-    await onSaveAnnotations(shot.id, annotations);
+    await onSaveAnnotations?.(shot.id, annotations);
     const fullShot = (await loadShotGraph(shot.id, { force: true })) ?? shot;
     await onRecommendShot({ ...shotWithSelectedBag(fullShot), annotations });
   }
@@ -339,16 +431,19 @@ export function ReviewPage({
 
     r2ReadPendingRef.current = true;
     setR2Busy(true);
+    setR2Feedback("");
     skinLog("r2_read_started", { shotId: shot.id, automatic: options.automatic === true });
     try {
       const value = await onReadR2();
       if (typeof value === "number" && Number.isFinite(value)) {
-        setTdsText(String(value));
+        changeDetail("tds", String(value));
         skinLog("r2_read_succeeded", { shotId: shot.id, tds: value, automatic: options.automatic === true });
       } else {
+        if (deviceOnly) setR2Feedback("The R2 did not return a TDS reading.");
         skinLog("r2_read_empty", { shotId: shot.id });
       }
     } catch (error) {
+      if (deviceOnly) setR2Feedback(error instanceof Error ? error.message : "Could not read from the R2.");
       skinLog("r2_read_failed", { shotId: shot.id, error: error instanceof Error ? error.message : String(error) });
     } finally {
       r2ReadPendingRef.current = false;
@@ -381,7 +476,6 @@ export function ReviewPage({
 
   useEffect(() => {
     setSelectedShotId(shot.id);
-    setSelectedBagId(shotBagId);
     setLoadedShotsById({});
     setLoadingGraphShotIds({});
     setFailedGraphShotIds({});
@@ -401,7 +495,7 @@ export function ReviewPage({
   }, [failedGraphShotIds, loadShotGraph, onLoadShot, selectedShot.id, selectedShot.measurements?.length, selectedShotIsLatest]);
 
   return (
-    <fieldset className="workflow-grid review-fieldset" disabled={pending}>
+    <fieldset className="workflow-grid review-fieldset" disabled={pending || saving}>
       {pending && (
         <p className="panel wide" role="status">
           Waiting for the app to save this shot. Live data is shown below; editing becomes available when saving finishes.
@@ -473,7 +567,7 @@ export function ReviewPage({
           <div className="settings-field">
             <span>Shot bag</span>
             <div className="review-bag-controls">
-              {availableBags.length > 0 && <BagPicker label="Shot bag" bags={availableBags} value={selectedBagId} onSelect={setSelectedBagId} />}
+              {availableBags.length > 0 && <BagPicker label="Shot bag" bags={availableBags} value={selectedBagId} onSelect={(id) => changeDetail("bagId", id)} />}
               {onCreateBag && <button type="button" className="ghost-button compact-button" disabled={pending} onClick={() => setCreatingBag(true)}>
                 <Plus size={16} aria-hidden="true" /> Add new bag
               </button>}
@@ -482,11 +576,11 @@ export function ReviewPage({
               <small className="muted" role="status">New bag selected. Save the review to attach it to this shot.</small>}
           </div>
         )}
-        {creatingBag && onCreateBag && <ReviewBagDialog bagSort={bagSort} requiredFields={requiredBagFields}
+        {creatingBag && onCreateBag && <ReviewBagDialog deviceOnly={deviceOnly} bagSort={bagSort} requiredFields={requiredBagFields}
           bags={availableBags} shots={previousShots} onCreate={onCreateBag} onClose={() => setCreatingBag(false)}
           onCreated={(bag) => {
             setCreatedBags((current) => [...current, bag]);
-            setSelectedBagId(bag.id);
+            changeDetail("bagId", bag.id);
             setCreatingBag(false);
           }} />}
         <p>Duration: {formatStat(selectedStats.durationSeconds, "s")}</p>
@@ -509,7 +603,10 @@ export function ReviewPage({
               max={10}
               step={1}
               value={tasteRating}
-              onChange={(event) => setTasteRating(Number(event.currentTarget.value))}
+              onChange={(event) => {
+                const value = Number(event.currentTarget.value);
+                setTasteRating(value === savedTaste ? undefined : value);
+              }}
             />
           </div>
           <output className={`taste-score ${selectedTasteTone}`} aria-live="polite">
@@ -519,11 +616,13 @@ export function ReviewPage({
       </section>
       <section className="panel wide">
         <h2>Tasting Notes</h2>
-        <textarea aria-label="Tasting Notes" value={notes} onChange={(event) => setNotes(event.target.value)} />
+        <textarea aria-label="Tasting Notes" value={notes} onChange={(event) => setNotes(event.target.value === savedNotes ? undefined : event.target.value)} />
         <div className="form-actions review-actions">
-          <button type="button" className="primary-button" onClick={save}>
-            {reviewedDrinkWorkflow ? "Save Work Flow Review" : "Save Review"}
+          <button type="button" className="primary-button" onClick={() => void save()}>
+            {saving ? "Saving…" : reviewedDrinkWorkflow ? "Save Work Flow Review" : "Save Review"}
           </button>
+          {saveFeedback && <span className={saveFeedback.error ? "status-message error" : "status-message"}
+            role={saveFeedback.error ? "alert" : "status"}>{saveFeedback.message}</span>}
         </div>
       </section>
       <details className="panel review-form review-disclosure">
@@ -535,20 +634,22 @@ export function ReviewPage({
           </div>
           <label>
             Dose
-            <input value={doseText} onChange={(event) => setDoseText(event.target.value)} inputMode="decimal" />
+            <input value={doseText} onChange={(event) => changeDetail("dose", event.target.value)} inputMode="decimal" />
           </label>
           <label>
             Yield
-            <input value={yieldText} onChange={(event) => setYieldText(event.target.value)} inputMode="decimal" />
+            <input value={yieldText} onChange={(event) => changeDetail("yield", event.target.value)} inputMode="decimal" />
           </label>
           <label>
             TDS
-            <input aria-label="TDS" value={tdsText} onChange={(event) => setTdsText(event.target.value)} inputMode="decimal" />
+            <input aria-label="TDS" value={tdsText} onChange={(event) => changeDetail("tds", event.target.value)} inputMode="decimal" />
           </label>
           <p>EY: {ey ?? "—"}%</p>
-          <button type="button" className="ghost-button" disabled={r2Busy} onClick={() => void readR2()}>
+          <button type="button" className="ghost-button" disabled={r2Busy || (deviceOnly && !r2Available)} onClick={() => void readR2()}>
             {r2Busy ? "Reading R2" : "Read from R2"}
           </button>
+          {deviceOnly && !r2Available && <small className="muted">Connect the R2 in Decaid to read TDS.</small>}
+          {r2Feedback && <small role="alert">{r2Feedback}</small>}
         </div>
       </details>
       <details className="panel review-form review-disclosure">
@@ -558,7 +659,7 @@ export function ReviewPage({
           {grinders.length > 0 && (
             <label>
               Grinder
-              <select aria-label="Grinder" value={selectedGrinderId} onChange={(event) => setSelectedGrinderId(event.target.value)}>
+              <select aria-label="Grinder" value={selectedGrinderId} onChange={(event) => changeDetail("grinderId", event.target.value)}>
                 <option value="">No grinder selected</option>
                 {orderedGrinders.map((grinder) => (
                   <option key={grinder.id} value={grinder.id}>
@@ -570,7 +671,7 @@ export function ReviewPage({
           )}
           <label>
             Grind size
-            <input value={grindSize} onChange={(event) => setGrindSize(event.target.value)} />
+            <input value={grindSize} onChange={(event) => changeDetail("grindSize", event.target.value)} />
           </label>
           <p>Previous grind sizes: {sameBagShots.map(grindSizeFromShot).filter(Boolean).join(", ") || "—"}</p>
         </div>
@@ -603,12 +704,12 @@ export function ReviewPage({
           )}
         </div>
       </details>
-      <details className="panel wide review-disclosure">
+      {(onUploadVisualizer || onRecommendShot) && <details className="panel wide review-disclosure">
         <summary>Sharing</summary>
         <div className="form-actions review-disclosure-content">
-          <button type="button" className="ghost-button" onClick={onUploadVisualizer}>
+          {onUploadVisualizer && <button type="button" className="ghost-button" onClick={onUploadVisualizer}>
             Upload to Visualizer
-          </button>
+          </button>}
           {onRecommendShot && (
             <button type="button" className="ghost-button" onClick={() => void recommendShot()}>
               <Share2 aria-hidden="true" size={16} />
@@ -616,7 +717,7 @@ export function ReviewPage({
             </button>
           )}
         </div>
-      </details>
+      </details>}
     </fieldset>
   );
 }

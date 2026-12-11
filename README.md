@@ -4,6 +4,36 @@ WorkFlow Skin is a workflow-focused ReaPrime skin for Decent Espresso users who 
 
 This repository is the public home for the WorkFlow Skin release asset and the community recommendation backend. The skin itself is designed to run inside ReaPrime/Decent Espresso, while this repo stores the shared recommendation data under `Profiles/` and serves it through the Cloudflare Worker in `worker/`.
 
+## WorkFlow Skin 0.7
+
+WorkFlow Companion brings the shot planner, live extraction, shot reviews, coffee
+bags, and the visual profile editor to your phone. The web app runs from Decaid
+on your local Wi-Fi and requires no app store installation.
+
+- [WorkFlow Skin v0.7.0 release](https://github.com/Sabotage1/WorkFlow-Skin/releases/tag/v0.7.0)
+- [Download the installable skin ZIP](https://github.com/Sabotage1/WorkFlow-Skin/releases/download/v0.7.0/workflow-skin.zip)
+- [Companion setup, features, and screenshots](docs/releases/workflow-0.7.0.md)
+
+## WorkFlow Companion
+
+Update WorkFlow in Decaid using `Sabotage1/WorkFlow-Skin` or import the
+release ZIP. On the tablet, open **More → Settings → Companion** and scan
+the QR code with your phone on the same Wi-Fi. Open the link in Safari or
+Chrome and bookmark it or add it to your Home Screen. The saved link keeps
+working while the tablet address stays the same. The Companion reconnects
+automatically when the local connection returns.
+
+The app opens in **Planner**, where you can send a profile and bag, a Combo,
+or a Work Flow to the tablet. **Live** shows the machine status, temperature,
+shot graph, yield, and active target, then opens **Shot Review** after a completed
+extraction. Saved reviews, coffee bags, and profiles stay in Decaid and are
+shared with the tablet. From **Bags**, you can also photograph a label with your
+phone and use the Gemini key configured on the tablet to fill in the details.
+
+| Shot Planner | Shot Review | Visual profile editor |
+| --- | --- | --- |
+| <img src="docs/releases/workflow-0.7.0/shot-planner.jpg" alt="WorkFlow Companion Shot Planner" width="225"> | <img src="docs/releases/workflow-0.7.0/shot-review.jpg" alt="WorkFlow Companion Shot Review and graph" width="225"> | <img src="docs/releases/workflow-0.7.0/profile-editor.jpg" alt="WorkFlow Companion visual profile editor" width="225"> |
+
 ## WorkFlow Skin 0.6
 
 - [WorkFlow Skin v0.6.16 release and installable ZIP](https://github.com/Sabotage1/WorkFlow-Skin/releases/tag/v0.6.16)

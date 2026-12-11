@@ -142,12 +142,13 @@ function readProfileFile(file: File): Promise<Profile> {
   });
 }
 
-export function ProfileEditor({ record, onClose, onSave, onCreate, onLoadVersions }: {
+export function ProfileEditor({ record, onClose, onSave, onCreate, onLoadVersions, deviceOnly = false }: {
   record: ProfileRecord | null;
   onClose: () => void;
   onSave: (profileId: string, profile: Profile) => Promise<void> | void;
   onCreate?: (profile: Profile, parentId?: string) => Promise<void> | void;
   onLoadVersions?: (profileId: string) => Promise<ProfileRecord[]>;
+  deviceOnly?: boolean;
 }) {
   const [draft, setDraft] = useState(() => initialEditorProfile(record?.profile));
   const [baseline] = useState(() => JSON.stringify(draft));
@@ -403,7 +404,7 @@ export function ProfileEditor({ record, onClose, onSave, onCreate, onLoadVersion
               catch (importError) { setError(importError instanceof Error ? importError.message : "Could not import the profile."); }
               finally { requestPending.current = false; setBusy(false); }
             }} /></label>
-            <button type="button" className="ghost-button" onClick={exportDraft}>Export JSON</button>
+            {!deviceOnly && <button type="button" className="ghost-button" onClick={exportDraft}>Export JSON</button>}
           </div>
           {record && onLoadVersions && <section className="recipe-versions">
             <button type="button" className="ghost-button" disabled={loadingVersions} onClick={async () => {

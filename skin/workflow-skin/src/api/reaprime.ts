@@ -18,6 +18,7 @@ import type {
   ReaPrimeSettings,
   SensorListItem,
   ShotPage,
+  ShotAnnotations,
   ShotRecord,
   SteamRecord,
   UpdateDe1MachineSettings,
@@ -159,34 +160,49 @@ function writeLocalSetting(namespace: string, key: string, value: unknown): bool
 }
 
 export class ReaPrimeApi {
-  constructor(private readonly baseUrl = apiBaseUrl()) {}
+  private readonly listCache = new Map<string, { etag: string; value: unknown }>();
 
-  private async request<T>(path: string, init: RequestInit = {}, timeoutMs?: number): Promise<T> {
+  constructor(private readonly baseUrl = apiBaseUrl(), private readonly deviceOnly = false) {}
+
+  private async request<T>(path: string, init: RequestInit = {}, timeoutMs = this.deviceOnly ? 10000 : undefined, conditionalList = false): Promise<T> {
     const method = init.method ?? "GET";
+    const cached = conditionalList ? this.listCache.get(path) : undefined;
     const controller = timeoutMs ? new AbortController() : null;
     const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
     try {
       const response = await fetch(`${this.baseUrl}${path}`, {
         ...init,
+        ...(this.deviceOnly ? { cache: "no-store" as const } : {}),
         ...(controller ? { signal: controller.signal } : {}),
         method,
         headers: {
           "Content-Type": "application/json",
+          ...(cached ? { "If-None-Match": cached.etag } : {}),
           ...(init.headers ?? {})
         }
       });
+      if (response.status === 304 && cached) return cached.value as T;
       const text = await response.text();
       if (!response.ok) {
         throw new ReaPrimeApiError(`${method} ${path} failed: ${response.status} ${text}`, response.status);
       }
-      return text ? (JSON.parse(text) as T) : (undefined as T);
+      const value = text ? (JSON.parse(text) as T) : (undefined as T);
+      const etag = conditionalList ? response.headers?.get("etag") : null;
+      if (etag) {
+        this.listCache.set(path, { etag, value });
+        if (this.listCache.size > 32) {
+          const oldest = this.listCache.keys().next().value;
+          if (oldest !== undefined) this.listCache.delete(oldest);
+        }
+      }
+      return value;
     } finally {
       if (timer !== null) clearTimeout(timer);
     }
   }
 
   listProfiles() {
-    return this.request<ProfileRecord[]>("/api/v1/profiles");
+    return this.request<ProfileRecord[]>("/api/v1/profiles", {}, undefined, this.deviceOnly);
   }
 
   getFirmwareCatalog() {
@@ -269,11 +285,11 @@ export class ReaPrimeApi {
   }
 
   listBeans(includeArchived = false) {
-    return this.request<Bean[]>(`/api/v1/beans?includeArchived=${includeArchived}`);
+    return this.request<Bean[]>(`/api/v1/beans?includeArchived=${includeArchived}`, {}, undefined, this.deviceOnly);
   }
 
   listAllBatches(includeArchived = false) {
-    return this.request<BeanBatch[]>(`/api/v1/bean-batches?includeArchived=${includeArchived}`);
+    return this.request<BeanBatch[]>(`/api/v1/bean-batches?includeArchived=${includeArchived}`, {}, undefined, this.deviceOnly);
   }
 
   createBean(payload: CreateBeanPayload) {
@@ -344,7 +360,7 @@ export class ReaPrimeApi {
       if (value !== undefined && value !== "") search.set(key, String(value));
     }
     const query = search.toString();
-    return this.request<ShotPage | ShotRecord[]>(`/api/v1/shots${query ? `?${query}` : ""}`);
+    return this.request<ShotPage | ShotRecord[]>(`/api/v1/shots${query ? `?${query}` : ""}`, {}, undefined, this.deviceOnly);
   }
 
   listShotIds() {
@@ -359,7 +375,16 @@ export class ReaPrimeApi {
     return this.request<ShotRecord | null>("/api/v1/shots/latest", {}, 10000);
   }
 
-  updateShot(id: string, patch: Partial<ShotRecord>) {
+  updateShot(id: string, patch: Partial<Omit<ShotRecord, "annotations" | "workflow">> & {
+    workflow?: Omit<Workflow, "context"> & {
+      context?: Omit<WorkflowContext, "beanBatchId" | "coffeeName" | "coffeeRoaster"> & {
+        beanBatchId?: string | null;
+        coffeeName?: string | null;
+        coffeeRoaster?: string | null;
+      };
+    };
+    annotations?: { [Field in keyof ShotAnnotations]?: ShotAnnotations[Field] | null };
+  }) {
     return this.request<ShotRecord>(`/api/v1/shots/${encodeURIComponent(id)}`, {
       method: "PUT",
       body: JSON.stringify(patch)
@@ -377,33 +402,49 @@ export class ReaPrimeApi {
   async getKv<T>(namespace: string, key: string): Promise<T | null> {
     try {
       const value = await this.request<T>(`/api/v1/store/${encodeURIComponent(namespace)}/${encodeURIComponent(key)}`);
-      if (value !== null && value !== undefined) writeLocalSetting(namespace, key, value);
+      if (!this.deviceOnly && value !== null && value !== undefined) writeLocalSetting(namespace, key, value);
       return value;
     } catch (error) {
-      if (!storageFallbackAllowed(error)) throw error;
+      if ((this.deviceOnly && error instanceof TypeError) || !storageFallbackAllowed(error)) throw error;
     }
 
     try {
       const value = await this.request<T>(`/api/v1/kv/${encodeURIComponent(namespace)}/${encodeURIComponent(key)}`);
-      if (value !== null && value !== undefined) writeLocalSetting(namespace, key, value);
+      if (!this.deviceOnly && value !== null && value !== undefined) writeLocalSetting(namespace, key, value);
       return value;
     } catch (error) {
-      if (!storageFallbackAllowed(error)) throw error;
+      if ((this.deviceOnly && error instanceof TypeError) || !storageFallbackAllowed(error)) throw error;
     }
 
     if (key === SETTINGS_KEY) {
       try {
         const value = await this.request<T>(`/api/v1/plugins/${encodeURIComponent(namespace)}/settings`);
         if (value && typeof value === "object" && Object.keys(value as object).length > 0) {
-          writeLocalSetting(namespace, key, value);
+          if (!this.deviceOnly) writeLocalSetting(namespace, key, value);
           return value;
         }
       } catch (error) {
-        if (!storageFallbackAllowed(error)) throw error;
+        if ((this.deviceOnly && error instanceof TypeError) || !storageFallbackAllowed(error)) throw error;
       }
     }
 
-    return readLocalSetting<T>(namespace, key);
+    return this.deviceOnly ? null : readLocalSetting<T>(namespace, key);
+  }
+
+  listKvKeys(namespace: string) {
+    return this.request<string[]>(`/api/v1/store/${encodeURIComponent(namespace)}`);
+  }
+
+  async deleteKv(namespace: string, key: string) {
+    try {
+      const result = await this.request<{ deleted: boolean }>(
+        `/api/v1/store/${encodeURIComponent(namespace)}/${encodeURIComponent(key)}`, { method: "DELETE" }
+      );
+      return result?.deleted !== false;
+    } catch (error) {
+      if (error instanceof ReaPrimeApiError && error.status === 404) return false;
+      throw error;
+    }
   }
 
   async putKv(namespace: string, key: string, value: unknown) {
@@ -412,10 +453,10 @@ export class ReaPrimeApi {
         method: "POST",
         body: JSON.stringify(value)
       });
-      writeLocalSetting(namespace, key, value);
+      if (!this.deviceOnly) writeLocalSetting(namespace, key, value);
       return;
     } catch (error) {
-      if (!storageFallbackAllowed(error)) throw error;
+      if ((this.deviceOnly && error instanceof TypeError) || !storageFallbackAllowed(error)) throw error;
     }
 
     try {
@@ -423,10 +464,10 @@ export class ReaPrimeApi {
         method: "PUT",
         body: JSON.stringify(value)
       });
-      writeLocalSetting(namespace, key, value);
+      if (!this.deviceOnly) writeLocalSetting(namespace, key, value);
       return;
     } catch (error) {
-      if (!storageFallbackAllowed(error)) throw error;
+      if ((this.deviceOnly && error instanceof TypeError) || !storageFallbackAllowed(error)) throw error;
     }
 
     if (key === SETTINGS_KEY) {
@@ -435,13 +476,14 @@ export class ReaPrimeApi {
           method: "POST",
           body: JSON.stringify(value)
         });
-        writeLocalSetting(namespace, key, value);
+        if (!this.deviceOnly) writeLocalSetting(namespace, key, value);
         return;
       } catch (error) {
-        if (!storageFallbackAllowed(error)) throw error;
+        if ((this.deviceOnly && error instanceof TypeError) || !storageFallbackAllowed(error)) throw error;
       }
     }
 
+    if (this.deviceOnly) throw new Error("Decaid could not save this on the tablet.");
     if (!writeLocalSetting(namespace, key, value)) {
       throw new Error(`Could not save ${namespace}/${key}: remote storage unavailable and local storage failed`);
     }
@@ -465,6 +507,10 @@ export class ReaPrimeApi {
 
   getMachineState(timeoutMs = 10000) {
     return this.request<MachineState>("/api/v1/machine/state", {}, timeoutMs);
+  }
+
+  getDefaultSkin() {
+    return this.request<{ id?: string; skinId?: string }>("/api/v1/webui/skins/default", {}, 4000);
   }
 
   getAppInfo(timeoutMs?: number) {

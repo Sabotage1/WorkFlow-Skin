@@ -1,3 +1,4 @@
+import { CompanionSettings } from "../companion/CompanionSettings";
 import { useEffect, useState, type ReactNode } from "react";
 import type { useUsageReporting } from "../state/useUsageReporting";
 import { GeminiBagSettings } from "../components/GeminiBagSettings";
@@ -46,7 +47,7 @@ import {
   topStatusIndicatorIdsForSettings
 } from "../state/skinSettings";
 
-type SettingsSection = "machine" | "skin" | "bags" | "wife-mode" | "plugins" | "updates";
+type SettingsSection = "companion" | "machine" | "skin" | "bags" | "wife-mode" | "plugins" | "updates";
 
 const themeColorFields: Array<{ key: keyof Omit<SkinThemePalette, "name">; label: string }> = [
   { key: "background", label: "Background" },
@@ -184,6 +185,7 @@ export function SettingsPage({
   onSaveMachineSettings,
   onResetMachineSettings,
   updatesPanel,
+  tabletAddress,
   listPlugins,
   initialSection = "machine"
 }: {
@@ -206,6 +208,7 @@ export function SettingsPage({
   ) => Promise<void> | void;
   onResetMachineSettings?: () => Promise<void> | void;
   updatesPanel?: ReactNode;
+  tabletAddress?: string;
   listPlugins?: () => Promise<PluginManifest[]>;
   initialSection?: SettingsSection;
 }) {
@@ -314,6 +317,7 @@ export function SettingsPage({
           ["machine", "Machine settings"],
           ["skin", "Skin settings"],
           ["bags", "Bags"],
+          ["companion", "Companion"],
           ["wife-mode", "Wife Mode"],
           ["plugins", "Plugins"],
           ["updates", "Updates"]
@@ -330,6 +334,12 @@ export function SettingsPage({
           </button>
         ))}
       </div>
+
+      {activeSection === "companion" && (
+        <section className="settings-section" role="tabpanel" aria-label="Companion">
+          <CompanionSettings tabletAddress={tabletAddress} />
+        </section>
+      )}
 
       {activeSection === "machine" && (
         <section className="settings-section" role="tabpanel" aria-label="Machine settings">

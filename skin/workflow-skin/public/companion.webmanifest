@@ -1,0 +1,13 @@
+{
+  "name": "WorkFlow Companion",
+  "short_name": "WorkFlow",
+  "start_url": "./companion.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#181412",
+  "theme_color": "#181412",
+  "icons": [
+    { "src": "./companion-icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "./companion-icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

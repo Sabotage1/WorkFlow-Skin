@@ -1,3 +1,9 @@
+import { createBag, readBags, updateStoredBag } from "./lib/bagPersistence";
+import { isOnDecaidHost } from "./companion/companionLink";
+import { useTabletPlans } from "./companion/useTabletPlans";
+import { useTabletLibraryUpdates } from "./companion/sharedLibrary";
+import { useTabletBagScans } from "./companion/useTabletBagScans";
+import { plannerOptions } from "./companion/plannerOptions";
 import {
   Activity,
   Coffee,
@@ -46,7 +52,7 @@ import { sanitizeShotEvidence } from "./community/evidence";
 import { publicNameFromDecentAccount } from "./community/identity";
 import { profilePayloadForCommunityInstall } from "./community/profileInstall";
 import type { CommunityRecommendation, DownloadedCommunityProfile, UploadedCommunityProfile } from "./community/types";
-import { bagBatchExtras, buildBag, type Bag, type GrindEntry } from "./lib/bags";
+import { buildBag, type Bag, type GrindEntry } from "./lib/bags";
 import { comboEntryDetails, type Combo, type ComboEntry } from "./lib/combos";
 import { ComboChoiceDialog } from "./components/ComboDialog";
 import type { MachineModel } from "./lib/brewHome";
@@ -113,7 +119,9 @@ import {
   skinBackgroundColor,
   topStatusIndicatorIdsForSettings,
   isProfileShown,
+  loadSkinSettings,
   profileWorkflowFor,
+  replaceProfileIdInSettings,
   type MainMenuItemId,
   type ProfileWorkflowSettings,
   type SkinSettings,
@@ -232,12 +240,6 @@ function versionLabel(value: string | null | undefined): string {
   return clean ? `v${clean}` : "Version unknown";
 }
 
-function dateOnlyToIsoDateTime(value: string | undefined): string | undefined {
-  const trimmed = value?.trim();
-  if (!trimmed) return undefined;
-  return /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? `${trimmed}T00:00:00Z` : trimmed;
-}
-
 function compactStateName(value: string | undefined): string {
   return value?.replace(/[\s_-]/g, "").toLowerCase() ?? "";
 }
@@ -275,36 +277,6 @@ function waterRefillMessage(machineState: MachineState | null | undefined, liveW
   }
   if (finiteNumber(waterLevels?.currentLevel)) return `Water is at ${Math.round(waterLevels.currentLevel)}mm.`;
   return "The machine is asking for a refill.";
-}
-
-function replaceProfileIdInSettings(settings: SkinSettings, fromId: string, toId: string): SkinSettings {
-  if (fromId === toId) return settings;
-
-  const reviewEnabledByProfile = { ...settings.reviewEnabledByProfile };
-  if (Object.prototype.hasOwnProperty.call(reviewEnabledByProfile, fromId)) {
-    reviewEnabledByProfile[toId] = reviewEnabledByProfile[fromId];
-    delete reviewEnabledByProfile[fromId];
-  }
-
-  const profileWorkflows = { ...settings.profileWorkflows };
-  if (Object.prototype.hasOwnProperty.call(profileWorkflows, fromId)) {
-    profileWorkflows[toId] = profileWorkflows[fromId];
-    delete profileWorkflows[fromId];
-  }
-
-  return {
-    ...settings,
-    presetSlots: settings.presetSlots.map((slot) => (slot.profileId === fromId ? { ...slot, profileId: toId } : slot)),
-    combos: settings.combos.map((combo) => ({
-      ...combo,
-      entries: combo.entries.map((entry) => entry.profileId === fromId ? { ...entry, profileId: toId } : entry)
-    })),
-    startupProfileId: settings.startupProfileId === fromId ? toId : settings.startupProfileId,
-    ...(settings.wifeMode?.profileId === fromId ? { wifeMode: { ...settings.wifeMode, profileId: toId } } : {}),
-    shownProfileIds: Array.from(new Set(settings.shownProfileIds.map((id) => (id === fromId ? toId : id)))),
-    reviewEnabledByProfile,
-    profileWorkflows
-  };
 }
 
 function workflowWithBrewBag(workflow: Workflow, bag?: Bag) {
@@ -843,10 +815,13 @@ export function App() {
   const gatewayModeCheckRef = useRef(false);
   const gatewayModeUpdateRef = useRef(false);
   const api = useMemo(() => new ReaPrimeApi(), []);
+  const companionApiOnTablet = useMemo(() => new ReaPrimeApi(undefined, true), []);
+  const isCompanionTablet = isOnDecaidHost(window.location.hostname);
   const listInstalledPlugins = useCallback(() => api.listPlugins(), [api]);
   const flowCalibration = useMemo(() => new FlowCalibration(api, SKIN_NAMESPACE), [api]);
   const [loadedFlowTest, setLoadedFlowTest] = useState(readFlowTestSession);
   const data = useReaData(api);
+  useTabletBagScans(companionApiOnTablet, data.loaded);
   const usageReporting = useUsageReporting(api);
   const notificationDurationSeconds = data.settings.notificationDurationSeconds;
   useEffect(() => {
@@ -904,6 +879,17 @@ export function App() {
   const reviewShot = completedReviewShot
     ? mergeReviewShot(completedReviewShot, refreshedCompletedReviewShot)
     : latestShot;
+  useTabletLibraryUpdates(companionApiOnTablet, isCompanionTablet && data.loaded, async () => {
+    const openReviewId = page === "review" ? reviewShot?.id : undefined;
+    await data.refresh({ afterWrite: true });
+    if (!openReviewId) return;
+    const updated = await companionApiOnTablet.getShot(openReviewId).catch(() => null);
+    if (!updated) return;
+    data.cacheShot(updated);
+    setCompletedReviewShot((current) => current?.id === updated.id
+      ? shotWithFallbackMeasurements(updated, current.measurements ?? []) : current);
+  });
+
   const reviewPending = Boolean(reviewShot && pendingCompletedReview?.shot.id === reviewShot.id);
   const activeProfileWorkflow = profileWorkflowFor(data.settings, workflowPageProfileId);
   const steamProfileId = selectedProfileId ?? lastCompletedProfileId;
@@ -1395,15 +1381,16 @@ export function App() {
 
   const applyProfile = async (
     profile: ProfileRecord,
-    options: { optimistic?: boolean; baseWorkflow?: Workflow; bag?: Bag; commitIf?: () => boolean; onDiscardedUpdate?: () => Promise<void> | void } = {}
+    options: { optimistic?: boolean; baseWorkflow?: Workflow; bag?: Bag; profileWorkflows?: SkinSettings["profileWorkflows"]; commitIf?: () => boolean; onDiscardedUpdate?: () => Promise<void> | void } = {}
   ) => {
     const previousWorkflow = options.baseWorkflow ?? data.workflow;
-    const nextWorkflow = workflowForSelectedProfile(previousWorkflow, profile, data.settings.profileWorkflows[profile.id]);
+    const profileSettings = (options.profileWorkflows ?? data.settings.profileWorkflows)[profile.id];
+    const nextWorkflow = workflowForSelectedProfile(previousWorkflow, profile, profileSettings);
     const optimistic = options.optimistic && !flowCalibrationUsed;
     if (optimistic) data.setWorkflow(nextWorkflow);
 
     try {
-      const updatedWorkflow = await flowCalibration.select(flowCalibrationUsed, data.settings.profileWorkflows[profile.id]?.flowMultiplier,
+      const updatedWorkflow = await flowCalibration.select(flowCalibrationUsed, profileSettings?.flowMultiplier,
         () => api.updateWorkflow(options.bag ? workflowWithBrewBag(nextWorkflow, options.bag) : nextWorkflow));
       if (options.commitIf && !options.commitIf()) {
         await options.onDiscardedUpdate?.();
@@ -2846,7 +2833,7 @@ export function App() {
     }
   };
 
-  const applyProfileForBrew = async (profile: ProfileRecord, bag?: Bag, currentWorkflow?: Workflow) => {
+  const applyProfileForBrew = async (profile: ProfileRecord, bag?: Bag, currentWorkflow?: Workflow, profileWorkflows?: SkinSettings["profileWorkflows"]) => {
     setSelectedPresetWorkflowId(undefined);
     manualProfileSelectionRef.current = { version: manualProfileSelectionRef.current.version + 1, profileId: profile.id, bag };
     setStartupProfileHoldId(null);
@@ -2861,6 +2848,7 @@ export function App() {
         optimistic: !bag,
         baseWorkflow,
         bag,
+        profileWorkflows,
         commitIf: () => startupMountedRef.current && manualProfileSelectionRef.current.version === selectionVersion,
         onDiscardedUpdate: reapplyManualProfileSelection
       });
@@ -2891,8 +2879,8 @@ export function App() {
     brewProfileWriteRef.current = pending;
   };
 
-  const applyBrewBag = async (bagId: string, currentWorkflow?: Workflow) => {
-    const bag = data.bags.find((item) => item.id === bagId);
+  const applyBrewBag = async (bagId: string, currentWorkflow?: Workflow, bags = data.bags) => {
+    const bag = bags.find((item) => item.id === bagId);
     if (bagId && !bag) throw new Error("This bag is no longer available.");
     const pending = (async () => {
       const workflow = ((wifeMode || wifeModeDisabled) ? await settleWifeModeWorkflow() : undefined) ?? currentWorkflow ?? data.workflow;
@@ -2910,13 +2898,13 @@ export function App() {
     }
   };
 
-  const applyCombo = async (combo: Combo, entry: ComboEntry) => {
-    if (comboApplyPending.current) return;
+  const applyCombo = async (combo: Combo, entry: ComboEntry, selection = { bags: data.bags, profiles: data.profiles, profileWorkflows: data.settings.profileWorkflows }) => {
+    if (comboApplyPending.current) return false;
     setComboError("");
     comboApplyPending.current = true;
     setApplyingCombo(true);
     try {
-      const { available, bag, profile } = comboEntryDetails(entry, data.bags, data.profiles);
+      const { available, bag, profile } = comboEntryDetails(entry, selection.bags, selection.profiles);
       if (!available) throw new Error("The bag or profile in this pairing is no longer available.");
       await Promise.all([brewProfileWriteRef.current, bagWorkflowWriteRef.current?.catch(() => undefined)]);
       const workflow = await api.getWorkflow();
@@ -2925,19 +2913,21 @@ export function App() {
         throw new Error("Wait for the current machine activity to finish.");
       }
       if (profile) {
-        if (!await applyProfileForBrew(profile, bag, workflow)) return;
+        if (!await applyProfileForBrew(profile, bag, workflow, selection.profileWorkflows)) return false;
       } else if (bag) {
-        await applyBrewBag(bag.id, workflow);
+        await applyBrewBag(bag.id, workflow, selection.bags);
       }
       setSelectedPresetWorkflowId(undefined);
       setSelectedComboId(combo.id);
       setChoosingComboId(undefined);
       setStatus({ type: "success", message: `${combo.name} applied.` });
       setLastUseAt(Date.now());
+      return true;
     } catch (error) {
       const message = `Could not apply Combo: ${errorMessage(error)}`;
       setComboError(message);
       setStatus({ type: "error", message });
+      return false;
     } finally {
       comboApplyPending.current = false;
       setApplyingCombo(false);
@@ -2952,6 +2942,70 @@ export function App() {
       setChoosingComboId(combo.id);
     }
   };
+
+  const selectDrinkWorkflow = (workflow: DrinkWorkflow) => {
+    setSelectedPresetWorkflowId(workflow.id);
+    setSelectedComboId(undefined);
+    setStatus({ type: "success", message: `${workflow.name} selected.` });
+  };
+
+  useTabletPlans(companionApiOnTablet, data.loaded && isCompanionTablet, async ({ choice }) => {
+    const canPrepare = () => !drinkWorkflowBusyRef.current && !comboApplyPending.current &&
+      !brewProfileWriteRef.current && !bagWorkflowWriteRef.current && !startupWorkflowWriteRef.current &&
+      !machineSleepRequestedRef.current && !brewCaptureRef.current && !softwareUpdates.firmwareBusy &&
+      isIdleMode(currentMachineModeRef.current);
+    if (!canPrepare() || waterLow) return;
+    const machine = await api.getMachineState(3000).catch(() => null);
+    if (!machine || machine.connected === false || !isIdleMode(machine.state?.state) ||
+      waterRefillRequired(machine, null) || !canPrepare()) return;
+
+    const [settings, profiles, bagLibrary] = await Promise.all([
+      loadSkinSettings(companionApiOnTablet),
+      companionApiOnTablet.listProfiles(),
+      choice.kind === "combo" || (choice.kind === "profile" && choice.bagId) ? readBags(companionApiOnTablet) : null
+    ]);
+    if (!canPrepare()) return;
+    const bags = bagLibrary?.bags ?? data.bags;
+    const options = plannerOptions(settings, profiles);
+
+    let name: string;
+    if (choice.kind === "workflow") {
+      const workflow = options.workflows.find((item) => item.id === choice.workflowId);
+      if (!workflow) throw new Error("That Work Flow is no longer available in Planner.");
+      const errors = validateDrinkWorkflow(workflow, new Set(profiles.map((profile) => profile.id)));
+      if (errors.length) throw new Error(errors[0].message);
+      selectDrinkWorkflow(workflow);
+      name = workflow.name;
+    } else if (choice.kind === "combo") {
+      const combo = options.combos.find((item) => item.id === choice.comboId);
+      const pairing = combo?.entries.find((item) => item.id === choice.entryId);
+      if (!combo || !pairing) throw new Error("That Combo pairing is no longer available in Planner.");
+      if (!await applyCombo(combo, pairing, { bags, profiles, profileWorkflows: settings.profileWorkflows })) throw new Error("WorkFlow could not prepare this Combo on the tablet.");
+      name = combo.name;
+    } else {
+      const profile = options.profiles.find((item) => item.id === choice.profileId);
+      const bag = choice.bagId ? bags.find((item) => item.id === choice.bagId) : undefined;
+      if (!profile || (choice.bagId && !bag)) throw new Error("The selected profile or bag is no longer available in Planner.");
+      const current = await api.getWorkflow();
+      if (!canPrepare()) return;
+      const pending = applyProfileForBrew(profile, bag, current, settings.profileWorkflows);
+      const tracked = pending.then(() => undefined, () => undefined);
+      brewProfileWriteRef.current = tracked;
+      try {
+        if (!await pending) throw new Error("A newer profile selection replaced this plan.");
+      } finally {
+        if (brewProfileWriteRef.current === tracked) brewProfileWriteRef.current = null;
+      }
+      setSelectedComboId(undefined);
+      name = profile.profile.title?.trim() || "Profile";
+    }
+    const message = `${name} is ready on the tablet.`;
+    setPage("brew");
+    setLastUseAt(Date.now());
+    setStatus({ type: "success", message });
+    void data.refresh({ afterWrite: true });
+    return message;
+  });
 
   const requestScaleConnection = useCallback(async (
     options: { discoveryAttempts?: number; onDiscoveryRetry?: (attempt: number) => void; forceDiscovery?: boolean } = {}
@@ -3129,33 +3183,7 @@ export function App() {
   }, [currentMachineMode, data.loaded, liveTelemetry.scaleConnected, liveTelemetry.scaleVerificationActive, machineSleeping, nativeDevices, nativePreferredScaleId, page, requestScaleConnection, scaleRecoveryTick]);
 
   const saveBag = async (bag: Bag) => {
-    const bean = await api.createBean({
-      roaster: bag.roaster?.trim() ?? "",
-      name: bag.bean?.trim() ?? "",
-      country: bag.country?.trim() || undefined,
-      region: bag.region?.trim() || undefined,
-      processing: bag.process?.trim() || undefined,
-      notes: bag.notes?.trim() || undefined
-    });
-
-    let saved: Bag;
-    try {
-      const batch = await api.createBatch(bean.id, {
-        roastDate: dateOnlyToIsoDateTime(bag.roastDate),
-        roastLevel: bag.roastLevel?.trim() || undefined,
-        notes: bag.notes?.trim() || undefined,
-        extras: bagBatchExtras(bag)
-      });
-      saved = buildBag(bean, batch);
-    } catch (error) {
-      try {
-        await api.deleteBean(bean.id);
-      } catch {
-        throw new Error(`Could not save bag: batch creation failed; cleanup also failed. ${errorMessage(error)}`);
-      }
-      throw new Error(`Could not save bag: batch creation failed. ${errorMessage(error)}`);
-    }
-
+    const saved = await createBag(api, bag);
     await data.refresh({ afterWrite: true });
     return saved;
   };
@@ -3163,24 +3191,7 @@ export function App() {
   const updateBag = async (bag: Bag) => {
     const existing = data.bags.find(({ id }) => id === bag.id);
     if (!existing) throw new Error("This bag is no longer available.");
-
-    const beanPatch = {
-      roaster: bag.roaster !== existing.roaster ? bag.roaster?.trim() ?? "" : undefined,
-      name: bag.bean !== existing.bean ? bag.bean?.trim() ?? "" : undefined,
-      country: bag.country !== existing.country ? bag.country?.trim() || null : undefined,
-      region: bag.region !== existing.region ? bag.region?.trim() || null : undefined,
-      processing: bag.process !== existing.process ? bag.process?.trim() || null : undefined,
-      notes: bag.notes !== existing.notes ? bag.notes?.trim() || null : undefined
-    };
-    await Promise.all([
-      Object.values(beanPatch).some((field) => field !== undefined) ? api.updateBean(bag.beanId, beanPatch) : undefined,
-      api.updateBatch(bag.id, {
-        roastDate: bag.roastDate !== existing.roastDate ? dateOnlyToIsoDateTime(bag.roastDate) ?? null : undefined,
-        roastLevel: bag.roastLevel !== existing.roastLevel ? bag.roastLevel?.trim() || null : undefined,
-        notes: bag.notes !== existing.notes ? bag.notes?.trim() || null : undefined,
-        extras: bagBatchExtras(bag, data.batches.find(({ id }) => id === bag.id)?.extras ?? {})
-      })
-    ]);
+    await updateStoredBag(api, bag, existing, data.batches.find(({ id }) => id === bag.id));
     await data.refresh({ afterWrite: true });
   };
 
@@ -4134,11 +4145,7 @@ export function App() {
             drinkWorkflowBusy={drinkWorkflowBusy}
             onSelectCombo={chooseCombo}
             onApplyProfile={selectBrewProfile}
-            onSelectDrinkWorkflow={(workflow) => {
-              setSelectedPresetWorkflowId(workflow.id);
-              setSelectedComboId(undefined);
-              setStatus({ type: "success", message: `${workflow.name} selected.` });
-            }}
+            onSelectDrinkWorkflow={selectDrinkWorkflow}
             onActivateDrinkWorkflow={(workflow) => {
               void startDrinkWorkflow(workflow);
             }}
@@ -4344,6 +4351,7 @@ export function App() {
         {page === "settings" && (
           <SettingsPage
             usageReporting={usageReporting}
+            tabletAddress={data.appInfo?.localIp}
             updatesPanel={<UpdatesPanel updates={softwareUpdates} />}
             listPlugins={listInstalledPlugins}
             initialSection={softwareUpdates.firmwareBusy ? "updates" : "machine"}

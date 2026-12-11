@@ -24,6 +24,18 @@ describe("ReaPrimeApi", () => {
     localStorage.clear();
   });
 
+  it("reuses an unchanged companion profile list in memory", async () => {
+    const profiles = [{ id: "brew-one", profile: { title: "Brew One" } }];
+    const fetchMock = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify(profiles), { headers: { ETag: '"list-1"' } }))
+      .mockResolvedValueOnce(new Response(null, { status: 304 }));
+    const companion = new ReaPrimeApi("http://tablet:8080", true);
+    expect(await companion.listProfiles()).toEqual(profiles);
+    expect(await companion.listProfiles()).toEqual(profiles);
+    expect(fetchMock.mock.calls[1]?.[1]).toMatchObject({ headers: { "If-None-Match": '"list-1"' } });
+    expect(localStorage.length).toBe(0);
+  });
+
   it.each([409, 503, 504])("preserves Decaid connection failure %s without repeating obsolete requests", async (status) => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("Device unavailable", { status }));
     await expect(new ReaPrimeApi("http://machine:8080").connectDevice("scale-1")).rejects.toMatchObject({ status });

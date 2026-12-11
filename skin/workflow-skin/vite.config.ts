@@ -1,10 +1,15 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
 export default defineConfig({
+  base: "./",
   plugins: [react()],
   build: {
-    target: "chrome66"
+    target: "chrome66",
+    rollupOptions: {
+      input: [fileURLToPath(new URL("./index.html", import.meta.url)), fileURLToPath(new URL("./companion.html", import.meta.url))]
+    }
   },
   server: {
     port: 5173,

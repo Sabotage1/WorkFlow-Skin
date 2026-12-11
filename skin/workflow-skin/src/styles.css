@@ -4421,3 +4421,17 @@ button.bag-list-row:active:not(:disabled) { border-color: var(--skin-accent); }
   .menu-layout-editor li { grid-template-columns: minmax(0, 1fr) minmax(0, 6.75rem) 84px; }
   .menu-layout-order button { width: 40px; }
 }
+
+.companion-pairing { justify-items: start; }
+.companion-pairing h3 { margin: 0; }
+.companion-pairing ol { padding-inline-start: 24px; }
+.companion-pairing li { margin-block: 7px; }
+.companion-pairing a { color: var(--skin-accent); overflow-wrap: anywhere; }
+.companion-pairing img { height: auto; max-width: 100%; border-radius: 8px; }
+
+.companion-scan-pairing {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+.companion-scan-pairing p { margin: 0; }

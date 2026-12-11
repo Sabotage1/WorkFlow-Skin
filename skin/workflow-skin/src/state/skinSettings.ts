@@ -605,3 +605,37 @@ export function skinBackgroundColor(settings: Pick<SkinSettings, "customSkinThem
   return settings.skinBackgroundColor ??
     (settings.skinThemeId === "default" ? DEFAULT_SKIN_BACKGROUND_COLOR : activeSkinTheme(settings).background);
 }
+
+export function replaceProfileIdInSettings(settings: SkinSettings, fromId: string, toId: string): SkinSettings {
+  if (fromId === toId) return settings;
+
+  const reviewEnabledByProfile = { ...settings.reviewEnabledByProfile };
+  if (Object.prototype.hasOwnProperty.call(reviewEnabledByProfile, fromId)) {
+    reviewEnabledByProfile[toId] = reviewEnabledByProfile[fromId];
+    delete reviewEnabledByProfile[fromId];
+  }
+
+  const profileWorkflows = { ...settings.profileWorkflows };
+  if (Object.prototype.hasOwnProperty.call(profileWorkflows, fromId)) {
+    profileWorkflows[toId] = profileWorkflows[fromId];
+    delete profileWorkflows[fromId];
+  }
+
+  return {
+    ...settings,
+    presetSlots: settings.presetSlots.map((slot) => (slot.profileId === fromId ? { ...slot, profileId: toId } : slot)),
+    drinkWorkflows: settings.drinkWorkflows.map((workflow) => ({
+      ...workflow,
+      steps: workflow.steps.map((step) => step.type === "brew" && step.profileId === fromId ? { ...step, profileId: toId } : step)
+    })),
+    combos: settings.combos.map((combo) => ({
+      ...combo,
+      entries: combo.entries.map((entry) => entry.profileId === fromId ? { ...entry, profileId: toId } : entry)
+    })),
+    startupProfileId: settings.startupProfileId === fromId ? toId : settings.startupProfileId,
+    ...(settings.wifeMode?.profileId === fromId ? { wifeMode: { ...settings.wifeMode, profileId: toId } } : {}),
+    shownProfileIds: Array.from(new Set(settings.shownProfileIds.map((id) => (id === fromId ? toId : id)))),
+    reviewEnabledByProfile,
+    profileWorkflows
+  };
+}

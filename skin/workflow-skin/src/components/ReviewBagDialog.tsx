@@ -3,7 +3,7 @@ import type { ShotRecord } from "../api/types";
 import { BAG_FIELD_LABELS, missingBagFields, type Bag, type BagSort, type RequiredBagField } from "../lib/bags";
 import { BagForm } from "./BagForm";
 
-export function ReviewBagDialog({ bagSort, requiredFields, bags, shots, onCreate, onClose, onCreated }: {
+export function ReviewBagDialog({ bagSort, requiredFields, bags, shots, onCreate, onClose, onCreated, deviceOnly = false }: {
   bagSort: BagSort;
   requiredFields: readonly RequiredBagField[];
   bags: Bag[];
@@ -11,6 +11,7 @@ export function ReviewBagDialog({ bagSort, requiredFields, bags, shots, onCreate
   onCreate: (bag: Bag) => Promise<Bag>;
   onClose: () => void;
   onCreated: (bag: Bag) => void;
+  deviceOnly?: boolean;
 }) {
   const [draft, setDraft] = useState<Bag>({ id: "draft", beanId: "draft" });
   const [error, setError] = useState("");
@@ -58,7 +59,7 @@ export function ReviewBagDialog({ bagSort, requiredFields, bags, shots, onCreate
     <div className="bag-picker-content review-bag-content">
       <span id={label} className="visually-hidden">Add a bag from Shot Review</span>
       {error && <p ref={errorMessage} role="alert" tabIndex={-1} className="status-message error">{error}</p>}
-      <BagForm value={draft} onChange={setDraft} bagSort={bagSort} requiredFields={requiredFields}
+      <BagForm deviceOnly={deviceOnly} value={draft} onChange={setDraft} bagSort={bagSort} requiredFields={requiredFields}
         savedPhotos={bags} shots={shots} onSave={save} onCancel={close} />
     </div>
   </dialog>;

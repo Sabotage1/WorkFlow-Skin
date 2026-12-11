@@ -22,6 +22,8 @@ export function BagForm({
   onSave,
   savedPhotos = noPhotos,
   shots = noShots,
+  deviceOnly = false,
+  onPhoneScan,
   mode = "create"
 }: {
   ref?: Ref<HTMLFormElement>;
@@ -33,6 +35,8 @@ export function BagForm({
   onSave: (bag: Bag) => Promise<void> | void;
   savedPhotos?: Bag[];
   shots?: ShotRecord[];
+  deviceOnly?: boolean;
+  onPhoneScan?: () => void;
   mode?: "create" | "edit";
 }) {
   const [appearanceChoice, setAppearanceChoice] = useState<"manual" | "match">();
@@ -168,7 +172,8 @@ export function BagForm({
           <h2>{editing ? "Edit a bag" : "Create a bag"}</h2>
         </div>
         <div className="form-actions">
-          {!editing && <button ref={scanButton} type="button" className="ghost-button" disabled={formBusy} onClick={startScan}>Scan bag</button>}
+          {!editing && (!deviceOnly || onPhoneScan) && <button ref={scanButton} type="button" className="ghost-button"
+            disabled={formBusy} onClick={onPhoneScan ?? startScan}>Scan bag</button>}
           <button type="button" className="ghost-button" disabled={saving} onClick={onCancel}>
             Cancel
           </button>

@@ -1,7 +1,7 @@
 import type { ShotSnapshot } from "../api/types";
 import { shotGraphMeasurements } from "../lib/shotWindow";
 
-type SeriesKey = "pressure" | "flow" | "targetPressure" | "targetFlow" | "groupTemperature" | "targetTemperature" | "weightFlow";
+type SeriesKey = "pressure" | "flow" | "targetPressure" | "targetFlow" | "groupTemperature" | "targetTemperature" | "weightFlow" | "yield";
 
 interface SeriesDefinition {
   key: SeriesKey;
@@ -22,18 +22,25 @@ interface ChartSeries extends SeriesDefinition {
   points: ChartPoint[];
 }
 
+export const shotSeriesColors = {
+  pressure: "#76d99b",
+  flow: "#8fb7ff",
+  temperature: "#f0a46c",
+  yield: "#ec9cd6"
+};
+
 const SERIES_DEFINITIONS: SeriesDefinition[] = [
   {
     key: "pressure",
     label: "Pressure",
-    color: "#76d99b",
+    color: shotSeriesColors.pressure,
     value: (measurement) => numeric(measurement.machine?.pressure),
     timestamp: machineTimestampMs
   },
   {
     key: "flow",
     label: "Flow",
-    color: "#8fb7ff",
+    color: shotSeriesColors.flow,
     value: (measurement) => numeric(measurement.machine?.flow),
     timestamp: machineTimestampMs
   },
@@ -56,7 +63,7 @@ const SERIES_DEFINITIONS: SeriesDefinition[] = [
   {
     key: "groupTemperature",
     label: "Temp / 10",
-    color: "#f0a46c",
+    color: shotSeriesColors.temperature,
     value: (measurement) => numeric(measurement.machine?.groupTemperature) ?? numeric(measurement.machine?.mixTemperature),
     timestamp: machineTimestampMs,
     scale: (value) => value / 10
@@ -78,6 +85,15 @@ const SERIES_DEFINITIONS: SeriesDefinition[] = [
     timestamp: scaleTimestampMs
   }
 ];
+
+const yieldSeries: SeriesDefinition = {
+  key: "yield",
+  label: "Yield / 10",
+  color: shotSeriesColors.yield,
+  value: (measurement) => numeric(measurement.scale?.weight),
+  timestamp: scaleTimestampMs,
+  scale: (value) => value / 10
+};
 
 function numeric(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
@@ -106,11 +122,12 @@ function elapsedSecondsFromTimestamp(time: number | null, index: number, startTi
   return index * 0.5;
 }
 
-function chartSeries(measurements: ShotSnapshot[]): ChartSeries[] {
+function chartSeries(measurements: ShotSnapshot[], showYield: boolean): ChartSeries[] {
   const visibleMeasurements = shotGraphMeasurements(measurements);
   const startTime = visibleMeasurements.map(preferredTimestampMs).find((value): value is number => value !== null) ?? null;
 
-  return SERIES_DEFINITIONS.map((definition) => {
+  const definitions = showYield ? [...SERIES_DEFINITIONS, yieldSeries] : SERIES_DEFINITIONS;
+  return definitions.map((definition) => {
     const points = visibleMeasurements.flatMap((measurement, index) => {
       const value = definition.value(measurement);
       if (value === null) return [];
@@ -164,11 +181,11 @@ function pathForSeries(series: ChartSeries, maxTime: number, maxY: number, plot:
   return path;
 }
 
-export function ShotGraph({ measurements, live = false }: { measurements: ShotSnapshot[]; live?: boolean }) {
+export function ShotGraph({ measurements, live = false, showYield = false }: { measurements: ShotSnapshot[]; live?: boolean; showYield?: boolean }) {
   const width = live ? 560 : 640;
   const height = live ? 224 : 270;
   const plot = { x: 42, y: 18, width: width - 66, height: 176 };
-  const series = chartSeries(measurements);
+  const series = chartSeries(measurements, showYield);
   const maxTime = Math.max(1, ...series.flatMap((item) => item.points.map((point) => point.time)));
   const maxY = Math.max(12, Math.ceil(Math.max(0, ...series.flatMap((item) => item.points.map((point) => point.value)))));
 

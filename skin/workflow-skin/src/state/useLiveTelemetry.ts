@@ -6,6 +6,7 @@ import { parseShotLifecycle, retainLatestFinishedShotLifecycle, type ShotLifecyc
 
 export interface LiveTelemetryOptions {
   streamScale?: boolean;
+  keepHealthyOnResume?: boolean;
 }
 
 export interface LiveDeviceState {
@@ -109,6 +110,7 @@ export function useLiveTelemetry(baseUrl = apiWebSocketBaseUrl(), options: LiveT
   const [latestFinishedShotLifecycle, setLatestFinishedShotLifecycle] = useState<ShotLifecycle | null>(null);
   const [latestScaleBlockedShot, setLatestScaleBlockedShot] = useState<ShotLifecycle | null>(null);
   const [connectionGeneration, setConnectionGeneration] = useState(0);
+  const lastMachineTimeRef = useRef(0);
   const lastMachineRef = useRef<ShotSnapshot["machine"] | null>(null);
   const lastScaleRef = useRef<WeightSnapshot | null>(null);
   const streamScaleRef = useRef(options.streamScale ?? false);
@@ -126,20 +128,23 @@ export function useLiveTelemetry(baseUrl = apiWebSocketBaseUrl(), options: LiveT
 
   useEffect(() => {
     if (isTestBrowser() || typeof WebSocket !== "function") return;
-    const onVisibilityChange = () => {
-      if (document.visibilityState !== "hidden") reconnect();
+    const onResume = () => {
+      if (!options.keepHealthyOnResume || Date.now() - lastMachineTimeRef.current >= MACHINE_SNAPSHOT_STALE_TIMEOUT_MS) reconnect();
     };
-    window.addEventListener("focus", reconnect);
-    window.addEventListener("pageshow", reconnect);
+    const onVisibilityChange = () => {
+      if (document.visibilityState !== "hidden") onResume();
+    };
+    window.addEventListener("focus", onResume);
+    window.addEventListener("pageshow", onResume);
     window.addEventListener("online", reconnect);
     document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
-      window.removeEventListener("focus", reconnect);
-      window.removeEventListener("pageshow", reconnect);
+      window.removeEventListener("focus", onResume);
+      window.removeEventListener("pageshow", onResume);
       window.removeEventListener("online", reconnect);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [reconnect]);
+  }, [options.keepHealthyOnResume, reconnect]);
 
   useEffect(() => {
     if (isTestBrowser() || typeof WebSocket !== "function") return;
@@ -216,6 +221,7 @@ export function useLiveTelemetry(baseUrl = apiWebSocketBaseUrl(), options: LiveT
       const machine = parseMachineSnapshot(data);
       if (!machine) return;
       armMachineSnapshotTimer();
+      lastMachineTimeRef.current = Date.now();
       setMachineStreamConnected(true);
       const previousMachine = lastMachineRef.current;
       const machineModeChanged =
@@ -240,6 +246,8 @@ export function useLiveTelemetry(baseUrl = apiWebSocketBaseUrl(), options: LiveT
       // reporting. It becomes live only after the first current snapshot.
       onOpen: armMachineSnapshotTimer,
       onClose: () => {
+        if (disposed) return;
+        lastMachineTimeRef.current = 0;
         clearMachineSnapshotTimer();
         lastMachineRef.current = null;
         brewingRef.current = false;

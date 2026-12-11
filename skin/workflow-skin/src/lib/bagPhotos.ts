@@ -28,8 +28,8 @@ export function bagPhoto(source: CanvasImageSource, width: number, height: numbe
   return renderJpeg(source, size, size, 320, 0.78, MAX_BAG_PHOTO_LENGTH, (width - size) / 2, (height - size) / 2);
 }
 
-export function scanPhoto(source: CanvasImageSource, width: number, height: number): string {
-  return renderJpeg(source, width, height, MAX_SCAN_SIZE, 0.83, 2_500_000);
+export function scanPhoto(source: CanvasImageSource, width: number, height: number, maxLength = 2_500_000): string {
+  return renderJpeg(source, width, height, MAX_SCAN_SIZE, 0.83, maxLength);
 }
 
 export async function readBagImage<T>(file: File, render: (image: HTMLImageElement, width: number, height: number) => T): Promise<T> {

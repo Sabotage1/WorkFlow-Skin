@@ -1,7 +1,7 @@
 {
   "id": "workflow-skin",
   "name": "WorkFlow",
-  "description": "Profile presets, bag history, recommendations, post-shot review, TDS/EY, and Visualizer workflow for ReaPrime.",
-  "version": "0.6.16",
+  "description": "Profile presets, bag history, shot review, TDS/EY, and a local phone companion for Decaid.",
+  "version": "0.7.0",
   "creator": "Roy Ackerman"
 }
