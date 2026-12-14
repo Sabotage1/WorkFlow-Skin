@@ -67,21 +67,6 @@ export function machineModeLabel(machineState: MachineState | null, liveMachine:
 }
 
 export function machineTemperature(machineState: MachineState | null, liveMachine: ShotSnapshot["machine"] | undefined): number | null {
-  const state = compact(liveMachine?.state?.state ?? machineState?.state?.state);
-  const substate = liveMachine?.state?.substate ?? machineState?.state?.substate;
-  if ((state === "idle" || state === "ready" || state === "schedidle") && !isHeating(state, substate)) {
-    return firstTemperature(
-      liveMachine?.targetGroupTemperature,
-      machineState?.targetGroupTemperature,
-      liveMachine?.targetMixTemperature,
-      machineState?.targetMixTemperature,
-      liveMachine?.groupTemperature,
-      machineState?.groupTemperature,
-      liveMachine?.mixTemperature,
-      machineState?.mixTemperature,
-      machineState?.steamTemperature
-    );
-  }
   return firstTemperature(
     liveMachine?.groupTemperature,
     machineState?.groupTemperature,
@@ -98,4 +83,17 @@ export function machineTargetTemperature(machineState: MachineState | null, live
     liveMachine?.targetMixTemperature,
     machineState?.targetMixTemperature
   );
+}
+
+export function machineTemperatureSummary(
+  status: string,
+  temperature: number | null,
+  targetTemperature: number | null,
+  unit = "°C"
+): string | null {
+  if (status === "Heating" && targetTemperature !== null) {
+    const target = `${targetTemperature.toFixed(1)}${unit}`;
+    return temperature === null ? `Target ${target}` : `${temperature.toFixed(1)}→${target}`;
+  }
+  return temperature === null ? null : `${temperature.toFixed(1)}${unit}`;
 }

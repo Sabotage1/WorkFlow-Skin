@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { ReaPrimeApi } from "../api/reaprime";
 import { createDrinkWorkflowId } from "../lib/drinkWorkflows";
-import { SKIN_NAMESPACE } from "../state/skinSettings";
+import { isProfileShown, loadSkinSettings, replaceProfileIdInSettings, saveSkinSettings, SKIN_NAMESPACE } from "../state/skinSettings";
 
 const changeKey = "companion-library-change";
 export const companionRefreshMs = 5000;
@@ -12,6 +12,14 @@ export async function notifySharedLibraryChanged(api: ReaPrimeApi) {
   } catch {
     // The library write already succeeded. The tablet's regular refresh can still pick it up.
   }
+}
+
+export async function updateSharedProfilePicker(api: ReaPrimeApi, profileId: string, previousId?: string) {
+  const settings = await loadSkinSettings(api);
+  const next = previousId
+    ? replaceProfileIdInSettings(settings, previousId, profileId)
+    : isProfileShown(settings, profileId) ? settings : { ...settings, shownProfileIds: [...settings.shownProfileIds, profileId] };
+  if (next !== settings) await saveSkinSettings(api, next);
 }
 
 export function useTabletLibraryUpdates(api: ReaPrimeApi, enabled: boolean, refresh: () => Promise<void>) {

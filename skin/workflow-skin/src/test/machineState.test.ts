@@ -29,7 +29,7 @@ describe("machineModeLabel", () => {
     };
 
     expect(machineModeLabel(machineState, undefined)).toBe("Idle");
-    expect(machineTemperature(machineState, undefined)).toBe(93);
+    expect(machineTemperature(machineState, undefined)).toBe(64.9);
   });
 
   it("keeps showing the measured group temperature during a live brew", () => {

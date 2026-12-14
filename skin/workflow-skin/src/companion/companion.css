@@ -143,6 +143,10 @@ body { overflow: auto; min-width: 0; }
 }
 
 .companion-card { padding: 15px; }
+.companion-profile-actions { flex-wrap: wrap; }
+.companion-community-card { overflow-wrap: anywhere; }
+.companion-community-card h3, .companion-community-card p { margin: 0; }
+.companion-community-card h3 { margin-bottom: 4px; }
 .companion-row {
   justify-content: space-between;
   min-width: 0;

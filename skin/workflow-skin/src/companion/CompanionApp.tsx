@@ -5,13 +5,15 @@ import type { ProfileRecord } from "../api/types";
 import { compareBags, type Bag } from "../lib/bags";
 import { readBags } from "../lib/bagPersistence";
 import { isSleepingMode } from "../lib/machineMode";
-import { machineStateLabel } from "../lib/machineState";
+import { machineStateLabel, machineTargetTemperature, machineTemperature, machineTemperatureSummary } from "../lib/machineState";
 import { defaultSkinSettings, loadSkinSettings, type SkinSettings } from "../state/skinSettings";
 import { CompanionBags } from "./CompanionBags";
 import { CompanionLive } from "./CompanionLive";
 import { CompanionProfiles } from "./CompanionProfiles";
 import { CompanionShots } from "./CompanionShots";
 import { ShotPlanner } from "./ShotPlanner";
+import { submitPlan } from "./companionPlan";
+import { plannerOptions } from "./plannerOptions";
 import { companionRefreshMs } from "./sharedLibrary";
 import { useCompanionMachine } from "./useCompanionMachine";
 
@@ -61,7 +63,7 @@ export function CompanionApp() {
         if (!active) return;
         setLibrary((current) => ({
           bags: bagLibrary ? bagLibrary.bags.sort((left, right) => compareBags(left, right, settings.bagSort)) : current.bags,
-          profiles: profiles?.filter((profile) => profile.profile && profile.visibility !== "hidden") ?? current.profiles,
+          profiles: profiles?.filter((profile) => profile.profile && (!profile.visibility || profile.visibility === "visible")) ?? current.profiles,
           settings
         }));
         setLibraryError("");
@@ -111,9 +113,18 @@ export function CompanionApp() {
   const powerAction = pendingPower ?? (sleeping ? "wake" : "sleep");
   const powerLabel = powerAction === "wake" ? "Wake machine" : "Put machine to sleep";
   const temperature = machineAvailable
-    ? [machine?.groupTemperature, machine?.mixTemperature, machine?.steamTemperature]
-      .find((value) => typeof value === "number" && Number.isFinite(value) && value > 0)
-    : undefined;
+    ? machineTemperatureSummary(status, machineTemperature(machine, undefined), machineTargetTemperature(machine, undefined), " °C")
+    : null;
+
+  async function sendProfile(profileId: string) {
+    const [settings, profiles] = await Promise.all([loadSkinSettings(api), api.listProfiles()]);
+    if (!plannerOptions(settings, profiles).profiles.some(({ id }) => id === profileId)) {
+      throw new Error("Enable this profile in the tablet's preset picker to send it.");
+    }
+    await submitPlan(api, { kind: "profile", profileId });
+    setPlanProfileId(profileId);
+    switchTab("plan");
+  }
 
   return <div className="companion-app">
     <header className="companion-header" onKeyDown={(event) => {
@@ -126,7 +137,7 @@ export function CompanionApp() {
       <div className="companion-header-controls">
         <div className="companion-machine-status" role="group" aria-label="Machine status">
           <strong>{status}</strong>
-          <span aria-label="Machine temperature">{temperature === undefined ? "—" : `${temperature.toFixed(1)} °C`}</span>
+          <span aria-label="Machine temperature">{temperature ?? "—"}</span>
         </div>
         {online && (machineAvailable || pendingPower) &&
           <button type="button" className="companion-power-button" disabled={Boolean(pendingPower) || availablePower !== powerAction}
@@ -154,9 +165,8 @@ export function CompanionApp() {
       {tab === "bags" && <CompanionBags api={api} bags={library.bags} settings={library.settings} reload={reload} onShots={(id) => {
         setShotsBagId(id); setShotReview(null); switchTab("shots");
       }} />}
-      {tab === "profiles" && <CompanionProfiles api={api} profiles={library.profiles} settings={library.settings} reload={reload} onPlan={(id) => {
-        setPlanProfileId(id); switchTab("plan");
-      }} />}
+      {tab === "profiles" && <CompanionProfiles api={api} profiles={library.profiles} settings={library.settings} connected={online}
+        reload={reload} onSend={sendProfile} />}
       {tab === "plan" && <ShotPlanner api={api} settings={library.settings} profiles={library.profiles} bags={library.bags}
         initialProfileId={planProfileId} connected={online} />}
     </main>

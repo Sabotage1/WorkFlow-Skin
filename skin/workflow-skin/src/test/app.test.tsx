@@ -789,19 +789,28 @@ describe("App shell", () => {
     expect(screen.queryByLabelText("App title")).not.toBeInTheDocument();
   });
 
-  it("shows the ready brew target instead of a cold head sensor after heating finishes", async () => {
-    mockReaFetch(initialSettings, {
+  it("switches from measured and target temperatures to the measured group temperature when heating finishes", async () => {
+    const fetchState = mockReaFetch(initialSettings, {
       machineState: {
         connected: true,
-        state: { state: "idle", substate: "idle" },
-        groupTemperature: 64.9,
-        targetGroupTemperature: 93
+        state: { state: "idle", substate: "Heating" },
+        groupTemperature: 86.5,
+        targetGroupTemperature: 88
       }
     });
     render(<App />);
 
-    expect(await screen.findByText("Idle · 93.0°C")).toBeInTheDocument();
-    expect(screen.queryByText(/Heating · 64\.9°C/)).not.toBeInTheDocument();
+    expect(await screen.findByText("Heating · 86.5→88.0°C")).toBeInTheDocument();
+    fetchState.setMachineState({
+      connected: true,
+      state: { state: "idle", substate: "idle" },
+      groupTemperature: 88.4,
+      targetGroupTemperature: 88
+    });
+    act(() => window.dispatchEvent(new Event("focus")));
+
+    expect(await screen.findByText("Idle · 88.4°C")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Temp" })).toHaveAttribute("title", "Temp: 88.4°C");
   });
 
   it("refreshes a stale machine substate when the browser returns from sleep", async () => {
@@ -859,10 +868,10 @@ describe("App shell", () => {
         })
       );
     });
-    expect(topbar).toHaveTextContent("Idle · 93.0°C");
+    expect(topbar).toHaveTextContent("Idle · 65.0°C");
     expect(within(topbar).getByRole("button", { name: "Machine" })).toHaveAttribute("title", "Machine: Connected");
     expect(within(topbar).getByRole("button", { name: "State" })).toHaveAttribute("title", "State: Idle");
-    expect(within(topbar).getByRole("button", { name: "Temp" })).toHaveAttribute("title", "Temp: 93.0°C");
+    expect(within(topbar).getByRole("button", { name: "Temp" })).toHaveAttribute("title", "Temp: 65.0°C");
   });
 
   it("does not show bulk shot history backend errors on the brew page", async () => {

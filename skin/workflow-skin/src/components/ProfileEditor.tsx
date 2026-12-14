@@ -2,8 +2,8 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { JsonMap, Profile, ProfileRecord } from "../api/types";
 import {
-  importEditorProfile, initialEditorProfile, MAX_PROFILE_STEPS, newProfileStep, profileForSave,
-  profileNumber, profileObject, profilePump, profileText, stepSummary, validateEditorProfile
+  initialEditorProfile, MAX_PROFILE_STEPS, newProfileStep, profileForSave,
+  profileNumber, profileObject, profilePump, profileText, readProfileFile, stepSummary, validateEditorProfile
 } from "../lib/profileEditor";
 import { ProfilePreview } from "./ProfilePreview";
 import { ProfileStepList } from "./ProfileStepList";
@@ -124,22 +124,6 @@ function StepInspector({ step, index, onChange }: { step: JsonMap; index: number
       </fieldset>
     </details>
   </div>;
-}
-
-function readProfileFile(file: File): Promise<Profile> {
-  if (file.size > 1024 * 1024) return Promise.reject(new Error("Choose a profile JSON file under 1 MB."));
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("Could not read the selected file."));
-    reader.onload = () => {
-      try {
-        resolve(importEditorProfile(JSON.parse(String(reader.result).replace(/^\uFEFF/, ""))));
-      } catch (error) {
-        reject(error instanceof SyntaxError ? new Error("The selected file is not valid JSON.") : error);
-      }
-    };
-    reader.readAsText(file);
-  });
 }
 
 export function ProfileEditor({ record, onClose, onSave, onCreate, onLoadVersions, deviceOnly = false }: {

@@ -1,31 +1,37 @@
-import { useState } from "react";
-import { Plus } from "lucide-react";
+import { useRef, useState } from "react";
+import { Plus, Upload } from "lucide-react";
 import { ReaPrimeApiError, type ReaPrimeApi } from "../api/reaprime";
 import type { Profile, ProfileRecord } from "../api/types";
 import { ProfileEditor } from "../components/ProfileEditor";
-import { isProfileShown, loadSkinSettings, replaceProfileIdInSettings, saveSkinSettings, type SkinSettings } from "../state/skinSettings";
-
-import { notifySharedLibraryChanged } from "./sharedLibrary";
+import { profileForSave, readProfileFile, validateEditorProfile } from "../lib/profileEditor";
+import { isProfileShown, type SkinSettings } from "../state/skinSettings";
+import { CompanionCommunity } from "./CompanionCommunity";
+import { notifySharedLibraryChanged, updateSharedProfilePicker } from "./sharedLibrary";
 
 export function profileName(record: ProfileRecord) {
   return record.profile.title?.trim() || record.id;
 }
 
-export function CompanionProfiles({ api, profiles, settings, reload, onPlan }: {
-  api: ReaPrimeApi; profiles: ProfileRecord[]; settings: SkinSettings; reload: () => void; onPlan: (profileId: string) => void;
+export function CompanionProfiles({ api, profiles, settings, connected, reload, onSend }: {
+  api: ReaPrimeApi;
+  profiles: ProfileRecord[];
+  settings: SkinSettings;
+  connected: boolean;
+  reload: () => void;
+  onSend: (profileId: string) => Promise<void>;
 }) {
+  const [view, setView] = useState<"tablet" | "community">("tablet");
   const [editor, setEditor] = useState<ProfileRecord | null>();
   const [search, setSearch] = useState("");
   const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState<"upload" | "send" | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
 
   async function finishSave(saved: ProfileRecord, previousId?: string) {
     setNotice("Profile saved on the tablet.");
     try {
-      const latest = await loadSkinSettings(api);
-      const next = previousId
-        ? replaceProfileIdInSettings(latest, previousId, saved.id)
-        : isProfileShown(latest, saved.id) ? latest : { ...latest, shownProfileIds: [...latest.shownProfileIds, saved.id] };
-      if (next !== latest) await saveSkinSettings(api, next);
+      await updateSharedProfilePicker(api, saved.id, previousId);
     } catch {
       setNotice("Profile saved. The tablet could not update its preset assignments.");
     } finally {
@@ -58,27 +64,85 @@ export function CompanionProfiles({ api, profiles, settings, reload, onPlan }: {
     await finishSave(saved, id);
   }
 
+  async function upload(file: File) {
+    setPending("upload");
+    setNotice("");
+    setError("");
+    try {
+      const profile = profileForSave(await readProfileFile(file));
+      const issue = validateEditorProfile(profile);
+      if (issue) throw new Error(issue.message);
+      const before = await api.listProfiles();
+      const saved = await api.createProfile({ profile });
+      if (!saved?.id || !saved.profile) throw new Error("Decaid did not confirm the upload.");
+      if (saved.visibility && saved.visibility !== "visible") {
+        throw new Error("Decaid matched a hidden or removed profile. Check the profile library on the tablet.");
+      }
+      if (before.some(({ id }) => id === saved.id)) {
+        setNotice(`${profileName(saved)} already uses these brew settings on the tablet.`);
+        reload();
+      } else {
+        await finishSave(saved);
+      }
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Could not upload the profile.");
+    } finally {
+      setPending(null);
+    }
+  }
+
+  async function send(id: string) {
+    setPending("send");
+    setError("");
+    try {
+      await onSend(id);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Could not send the profile to the tablet.");
+    } finally {
+      setPending(null);
+    }
+  }
+
   return <>
-    <div className="companion-section-heading">
-      <h2>Profiles</h2>
-      <button className="primary-button" type="button" onClick={() => { setNotice(""); setEditor(null); }}><Plus size={18} /> New profile</button>
+    <div className="companion-section-heading"><h2>Profiles</h2></div>
+    <div className="companion-plan-tabs" role="group" aria-label="Profile source">
+      <button type="button" aria-pressed={view === "tablet"} onClick={() => setView("tablet")}>On tablet</button>
+      <button type="button" aria-pressed={view === "community"} onClick={() => setView("community")}>Community</button>
     </div>
-    {notice && <p className="companion-feedback" role="status">{notice}</p>}
-    <label className="companion-field">Find a profile
-      <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
-    </label>
-    <div className="companion-list">
-      {profiles.filter((profile) => profileName(profile).toLowerCase().includes(search.trim().toLowerCase())).map((record) =>
-        <div className="companion-row" key={record.id}>
-          <div><strong>{profileName(record)}</strong><small>{record.profile.steps?.length ?? 0} steps</small></div>
-          <div className="companion-actions">
-            <button type="button" className="ghost-button" onClick={() => { setNotice(""); setEditor(record); }}>Edit</button>
-            {isProfileShown(settings, record.id) && <button type="button" className="ghost-button" onClick={() => onPlan(record.id)}>Send</button>}
+    {view === "community" ? <CompanionCommunity api={api} profiles={profiles} settings={settings}
+      connected={connected} reload={reload} onSend={onSend} /> : <>
+      <div className="companion-actions companion-profile-actions">
+        <button className="ghost-button" type="button" disabled={!connected || pending !== null} onClick={() => fileInput.current?.click()}>
+          <Upload size={17} /> {pending === "upload" ? "Uploading…" : "Upload profile"}
+        </button>
+        <input type="file" aria-label="Profile file (JSON or TCL)" accept=".json,.tcl,application/json" ref={fileInput} hidden onChange={(event) => {
+          const file = event.currentTarget.files?.[0];
+          event.currentTarget.value = "";
+          if (file) void upload(file);
+        }} />
+        <button className="primary-button" type="button" disabled={pending !== null}
+          onClick={() => { setError(""); setNotice(""); setEditor(null); }}><Plus size={18} /> New profile</button>
+      </div>
+      {notice && <p className="companion-feedback" role="status">{notice}</p>}
+      {error && <p className="companion-feedback error" role="alert">{error}</p>}
+      <label className="companion-field">Find a profile
+        <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
+      </label>
+      <div className="companion-list">
+        {profiles.filter((profile) => profileName(profile).toLowerCase().includes(search.trim().toLowerCase())).map((record) =>
+          <div className="companion-row" key={record.id}>
+            <div><strong>{profileName(record)}</strong><small>{record.profile.steps?.length ?? 0} steps</small></div>
+            <div className="companion-actions">
+              <button type="button" className="ghost-button" disabled={pending !== null}
+                onClick={() => { setError(""); setNotice(""); setEditor(record); }}>Edit</button>
+              {isProfileShown(settings, record.id) && <button type="button" className="ghost-button" title="Send to tablet for the next brew"
+                disabled={!connected || pending !== null} onClick={() => void send(record.id)}>Send</button>}
+            </div>
           </div>
-        </div>
-      )}
-    </div>
-    {!profiles.length && <p className="companion-empty">Create a profile to start your library.</p>}
+        )}
+      </div>
+      {!profiles.length && <p className="companion-empty">Upload a Decent JSON or TCL file, or create a profile to start your library.</p>}
+    </>}
     {editor !== undefined && <ProfileEditor key={editor?.id ?? "new"} deviceOnly record={editor}
       onClose={() => setEditor(undefined)} onCreate={create} onSave={update} onLoadVersions={(id) => api.getProfileLineage(id)} />}
   </>;

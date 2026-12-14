@@ -1,4 +1,5 @@
 import type { JsonMap, Profile } from "../api/types";
+import { parseTclProfile } from "./tclProfile";
 
 // The DE1 upload uses frame 32 onward for per-step limiter data. The tail
 // occupies the frame immediately after the last brew step.
@@ -87,6 +88,24 @@ export function importEditorProfile(value: unknown): Profile {
     throw new Error("Choose a Decaid profile JSON with a title and at least one step.");
   }
   return initialEditorProfile(candidate as Profile);
+}
+
+export function readProfileFile(file: File): Promise<Profile> {
+  if (file.size > 1024 * 1024) return Promise.reject(new Error("Choose a profile file under 1 MB."));
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Could not read the selected file."));
+    reader.onload = () => {
+      try {
+        const text = String(reader.result).replace(/^\uFEFF/, "");
+        const value: unknown = file.name.toLowerCase().endsWith(".tcl") ? parseTclProfile(text) : JSON.parse(text);
+        resolve(importEditorProfile(value));
+      } catch (error) {
+        reject(error instanceof SyntaxError ? new Error("The selected file is not valid JSON.") : error);
+      }
+    };
+    reader.readAsText(file);
+  });
 }
 
 type ProfileIssue = { message: string; step?: number; details?: true };

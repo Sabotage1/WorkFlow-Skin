@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import type { Bean, BeanBatch, ProfileRecord, ShotRecord, Workflow } from "../src/api/types";
+import type { CommunityRecommendation } from "../src/community/types";
 import { defaultSkinSettings } from "../src/state/skinSettings";
 
 const host = "http://127.0.0.1:8080";
@@ -42,6 +43,16 @@ test("installed companion syncs both screens, reconnects, scans bags and prepare
       id: "previous-shot", timestamp: "2026-12-09T08:00:00Z",
       workflow: { profile: { title: "Previous shot" }, context: { beanBatchId: "review-batch" } }
     };
+    const recommendation: CommunityRecommendation = {
+      id: "community-bloom",
+      createdAt: "2026-12-10T08:00:00Z", updatedAt: "2026-12-10T08:00:00Z", submittedBy: "Maya",
+      bag: { id: "community-bag", beanId: "community-bean", roaster: "Hill Coffee", bean: "Kenya" },
+      profile: { originalId: "bloom", originalTitle: "Community bloom", installedTitle: "Community bloom", fileName: "bloom.json" },
+      grinder: { id: "community-grinder", model: "Example grinder" },
+      brew: { grindSetting: "5", beansWeight: 18, drinkWeight: 39, notes: "Keep the first phase short." }
+    };
+    const communityOrigin = "https://work-flow-community.example";
+    const communityRequests: string[] = [];
     let shotRecorded = false;
     const reviewWrites: string[] = [];
     let bagWrites = 0;
@@ -51,6 +62,7 @@ test("installed companion syncs both screens, reconnects, scans bags and prepare
     const hasShotLifecycle = browser.browserType().name() === "chromium";
     const settings = {
       ...defaultSkinSettings, autoSleepMinutes: 0, requiredBagFields: ["roaster", "bean"] as const,
+      communityApiBaseUrl: communityOrigin,
       shownProfileIds: [originalProfile.id, hiddenProfile.id],
       combos: [{ id: "combo", name: "Morning Combo", entries: [
         { id: "plain", profileId: originalProfile.id },
@@ -80,6 +92,7 @@ test("installed companion syncs both screens, reconnects, scans bags and prepare
     let phoneMachineSleeping = true;
     let phoneMachineConnected = true;
     let phoneMachineTemperature = 54.2;
+    let phoneMachineSubstate = "idle";
     let phoneLiveConnections = 0;
     let busyPlanChecks = 0;
     let dropLiveOnPhone: (() => void) | undefined;
@@ -123,6 +136,17 @@ test("installed companion syncs both screens, reconnects, scans bags and prepare
         const request = route.request();
         const url = new URL(request.url());
         if (url.protocol === "blob:" || url.protocol === "data:") return route.continue();
+        if (url.origin === communityOrigin && isPhone) {
+          const headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type", "access-control-allow-methods": "GET, OPTIONS" };
+          if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+          expect(request.method()).toBe("GET");
+          communityRequests.push(url.pathname);
+          if (url.pathname === "/api/recommendations") {
+            return route.fulfill({ headers, json: { version: 1, updatedAt: recommendation.updatedAt, items: [recommendation] } });
+          }
+          expect(url.pathname).toBe("/api/download/community-bloom");
+          return route.fulfill({ headers, json: { recommendation, profileJson: { ...originalProfile.profile, target_weight: 39 } } });
+        }
         if (url.hostname === "generativelanguage.googleapis.com" && !isPhone) {
           const headers = {
             "access-control-allow-origin": "*",
@@ -170,7 +194,7 @@ test("installed companion syncs both screens, reconnects, scans bags and prepare
         else if (path === "/api/v1/machine/state") {
           response = isPhone ? {
             connected: phoneMachineConnected,
-            state: { state: phoneMachineSleeping ? "sleeping" : phoneBrewing ? "espresso" : "idle" },
+            state: { state: phoneMachineSleeping ? "sleeping" : phoneBrewing ? "espresso" : "idle", substate: phoneMachineSubstate },
             groupTemperature: phoneMachineTemperature,
             targetGroupTemperature: 94
           } : { connected: true, state: { state: machineState } };
@@ -206,7 +230,7 @@ test("installed companion syncs both screens, reconnects, scans bags and prepare
           response = store.get(key) ?? null;
         } else if (path === "/api/v1/profiles") {
           if (method === "POST") {
-            response = { id: `profile-${profiles.length + 1}`, profile: input.profile };
+            response = { id: `profile-${profiles.length + 1}`, profile: input.profile, metadata: input.metadata };
             profiles.push(response as ProfileRecord);
           } else response = profiles;
         } else if (path.startsWith("/api/v1/profiles/") && method === "PUT") {
@@ -322,8 +346,15 @@ test("installed companion syncs both screens, reconnects, scans bags and prepare
     await expect(machine).toContainText("Unavailable");
     await expect(connection.locator("svg")).toHaveClass(/lucide-wifi/);
     phoneMachineConnected = true;
+    phoneMachineSubstate = "PreparingForShot";
+    const temperature = machine.getByLabel("Machine temperature");
+    await expect(machine).toContainText("Heating");
+    await expect(temperature).toHaveText("54.2→94.0 °C");
+    expect(await viewer.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    phoneMachineSubstate = "idle";
     phoneMachineTemperature = 91.3;
-    await expect(machine).toContainText("91.3 °C");
+    await expect(machine).toContainText("Idle");
+    await expect(temperature).toHaveText("91.3 °C");
     const profilePicker = viewer.getByRole("combobox", { name: "Profile", exact: true });
     await expect(profilePicker.getByRole("option", { name: "Morning pressure" })).toHaveCount(1);
     await expect(profilePicker.getByRole("option", { name: "Unchecked profile" })).toHaveCount(0);
@@ -483,7 +514,51 @@ test("installed companion syncs both screens, reconnects, scans bags and prepare
     expect(workflowWrites).toHaveLength(writesBeforeProfileEdits);
     expect(workflow.profile?.title).toBe("Morning pressure");
 
-    await viewer.getByRole("button", { name: "Planner", exact: true }).click();
+    const upload = viewer.getByLabel("Profile file (JSON or TCL)");
+    await expect(viewer.getByRole("button", { name: "Upload profile", exact: true })).toBeEnabled();
+    await upload.setInputFiles({ name: "invalid.json", mimeType: "application/json", buffer: Buffer.from("{") });
+    await expect(viewer.getByRole("alert")).toContainText("The selected file is not valid JSON.");
+    expect(profiles).toHaveLength(4);
+    await upload.setInputFiles({
+      name: "brew.json", mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify({ ...originalProfile.profile, title: "Uploaded JSON", target_weight: 42 }))
+    });
+    await expect(station.getByRole("button", { name: "Edit Uploaded JSON", exact: true })).toBeVisible({ timeout: 7500 });
+    await upload.setInputFiles({
+      name: "brew.tcl", mimeType: "text/plain",
+      buffer: Buffer.from([
+        "profile_title {Uploaded TCL}",
+        "settings_profile_type settings_2c",
+        "advanced_shot {{name Pour pump flow flow 3.5 temperature 92 seconds 25}}",
+        "final_desired_shot_weight_advanced 40"
+      ].join("\n"))
+    });
+    await expect(station.getByRole("button", { name: "Edit Uploaded TCL", exact: true })).toBeVisible({ timeout: 7500 });
+    expect(profiles.find(({ profile }) => profile.title === "Uploaded TCL")?.profile).toMatchObject({
+      target_weight: 40, steps: [{ pump: "flow", flow: 3.5, temperature: 92, seconds: 25 }]
+    });
+    expect(workflowWrites).toHaveLength(writesBeforeProfileEdits);
+    const uploaded = viewer.locator(".companion-row").filter({ hasText: "Uploaded TCL" });
+    await uploaded.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(viewer.getByText("Uploaded TCL is ready on the tablet.")).toBeVisible({ timeout: 12500 });
+    expect(workflow.profile?.title).toBe("Uploaded TCL");
+
+    await viewer.getByRole("button", { name: "Profiles", exact: true }).click();
+    await viewer.getByRole("button", { name: "Community", exact: true }).click();
+    const communityCard = viewer.getByRole("article").filter({ hasText: "Community bloom" });
+    await expect(communityCard.getByText("Hill Coffee · Kenya")).toBeVisible();
+    await viewer.getByLabel("Search Community").fill("not a match");
+    await expect(communityCard).toHaveCount(0);
+    await viewer.getByLabel("Search Community").fill("Kenya");
+    await communityCard.getByRole("button", { name: "Add to tablet", exact: true }).click();
+    await expect(viewer.getByText(/Community bloom .* is saved on the tablet/)).toBeVisible();
+    const installed = profiles.find(({ metadata }) => metadata?.communityRecommendationId === recommendation.id);
+    expect((store.get("community-downloaded-profiles") as Array<{ localProfileId: string }>)[0].localProfileId).toBe(installed?.id);
+    expect(workflow.profile?.title).toBe("Uploaded TCL");
+    await communityCard.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(viewer.getByText(/Community bloom .* is ready on the tablet/)).toBeVisible({ timeout: 12500 });
+    expect(workflow.profile?.title).toBe(installed?.profile.title);
+    expect(communityRequests).toEqual(["/api/recommendations", "/api/download/community-bloom"]);
 
     await viewer.getByRole("button", { name: "Combo", exact: true }).click();
     const comboPicker = viewer.getByRole("combobox", { name: "Combo", exact: true });

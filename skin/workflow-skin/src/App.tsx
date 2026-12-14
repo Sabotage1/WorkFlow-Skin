@@ -50,7 +50,7 @@ import type {
 import { uploadShotToVisualizer } from "./api/visualizer";
 import { sanitizeShotEvidence } from "./community/evidence";
 import { publicNameFromDecentAccount } from "./community/identity";
-import { profilePayloadForCommunityInstall } from "./community/profileInstall";
+import { installCommunityProfile } from "./community/profileInstall";
 import type { CommunityRecommendation, DownloadedCommunityProfile, UploadedCommunityProfile } from "./community/types";
 import { buildBag, type Bag, type GrindEntry } from "./lib/bags";
 import { comboEntryDetails, type Combo, type ComboEntry } from "./lib/combos";
@@ -72,7 +72,7 @@ import {
   type DrinkWorkflow,
   type DrinkWorkflowRunState
 } from "./lib/drinkWorkflows";
-import { machineModeLabel, machineTargetTemperature, machineTemperature } from "./lib/machineState";
+import { machineModeLabel, machineTargetTemperature, machineTemperature, machineTemperatureSummary } from "./lib/machineState";
 import {
   compactMachineMode,
   isBrewingMode,
@@ -136,7 +136,6 @@ import {
   loadUploadedCommunityProfiles,
   saveCommunityDisplayName,
   saveCommunityRecommendationRatings,
-  saveDownloadedCommunityProfiles,
   saveUploadedCommunityProfiles
 } from "./state/communityStorage";
 import { useLiveTelemetry } from "./state/useLiveTelemetry";
@@ -573,12 +572,8 @@ function machineTemperatureDetail(
 }
 
 function machineStatusSummary(status: string, temperature: number | null, targetTemperature: number | null): string {
-  if (status === "Heating" && targetTemperature !== null) {
-    return temperature === null
-      ? `${status} · Target ${targetTemperature.toFixed(1)}°C`
-      : `${status} · ${temperature.toFixed(1)}→${targetTemperature.toFixed(1)}°C`;
-  }
-  return `${status}${temperature === null ? "" : ` · ${temperature.toFixed(1)}°C`}`;
+  const reading = machineTemperatureSummary(status, temperature, targetTemperature);
+  return reading === null ? status : `${status} · ${reading}`;
 }
 
 function buildTopStatusIndicators({
@@ -882,6 +877,7 @@ export function App() {
   useTabletLibraryUpdates(companionApiOnTablet, isCompanionTablet && data.loaded, async () => {
     const openReviewId = page === "review" ? reviewShot?.id : undefined;
     await data.refresh({ afterWrite: true });
+    if (page === "community") setDownloadedCommunityProfiles(await loadDownloadedCommunityProfiles(companionApiOnTablet));
     if (!openReviewId) return;
     const updated = await companionApiOnTablet.getShot(openReviewId).catch(() => null);
     if (!updated) return;
@@ -1135,24 +1131,8 @@ export function App() {
 
   const downloadCommunityProfile = useCallback(
     async (recommendation: CommunityRecommendation) => {
-      const downloadedBefore = await loadDownloadedCommunityProfiles(api);
-      const payload = await communityApi.download(recommendation.id);
-      const existing = downloadedBefore.find((item) => item.recommendationId === recommendation.id);
-      const installPayload = profilePayloadForCommunityInstall(payload.recommendation, payload.profileJson);
-      const savedProfile = existing ? await api.updateProfile(existing.localProfileId, installPayload) : await api.createProfile(installPayload);
-      const record: DownloadedCommunityProfile = {
-        recommendationId: recommendation.id,
-        localProfileId: savedProfile.id,
-        localProfileTitle: savedProfile.profile.title ?? payload.recommendation.profile.installedTitle,
-        downloadedAt: existing?.downloadedAt ?? new Date().toISOString(),
-        updatedAt: payload.recommendation.updatedAt,
-        recommendation: payload.recommendation,
-        evidence: payload.evidence
-      };
-      const downloadedAfter = await loadDownloadedCommunityProfiles(api);
-      const next = [record, ...downloadedAfter.filter((item) => item.recommendationId !== recommendation.id)];
-      await saveDownloadedCommunityProfiles(api, next);
-      setDownloadedCommunityProfiles(next);
+      const installed = await installCommunityProfile(api, communityApi, recommendation.id);
+      setDownloadedCommunityProfiles(installed.records);
       await data.refresh();
     },
     [api, communityApi, data]

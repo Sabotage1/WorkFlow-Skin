@@ -3,7 +3,7 @@ import { isProfileShown, type SkinSettings } from "../state/skinSettings";
 import type { PlanChoice } from "./companionPlan";
 
 export function plannerOptions(settings: SkinSettings, records: ProfileRecord[]) {
-  const profiles = records.filter((profile) => profile.visibility !== "hidden" && isProfileShown(settings, profile.id));
+  const profiles = records.filter((profile) => (!profile.visibility || profile.visibility === "visible") && isProfileShown(settings, profile.id));
   const profileIds = new Set(profiles.map(({ id }) => id));
   const combos = settings.combos
     .map((combo) => ({ ...combo, entries: combo.entries.filter(({ profileId }) => !profileId || profileIds.has(profileId)) }))
