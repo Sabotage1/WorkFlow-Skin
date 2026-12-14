@@ -113,15 +113,21 @@ export function readProfileFile(file: File): Promise<Profile> {
   });
 }
 
-type ProfileIssue = { message: string; step?: number; details?: true };
+export type ProfileIssue = { message: string; step?: number; details?: true };
+
+export function profileVolumeCountStart(profile: Profile): number | undefined {
+  const index = profileNumber(profile.target_volume_count_start);
+  return index !== undefined && Number.isInteger(index) && index >= 0 && index < (profile.steps?.length ?? 0)
+    ? index
+    : undefined;
+}
 
 export function validateEditorProfile(profile: Profile): ProfileIssue | null {
   if (!profileText(profile.title).trim()) return { message: "Enter a profile title.", details: true };
   if (!profile.steps?.length) return { message: "Add at least one brew step." };
   if (profile.steps.length > MAX_PROFILE_STEPS) return { message: `A profile can have up to ${MAX_PROFILE_STEPS} steps.` };
-  const countStart = profileNumber(profile.target_volume_count_start);
-  if (countStart === undefined || !Number.isInteger(countStart) || countStart < 0 || countStart >= profile.steps.length) {
-    return { message: "Choose a step to start counting water volume.", details: true };
+  if (profileVolumeCountStart(profile) === undefined) {
+    return { message: "Choose a valid step to start counting water volume.", details: true };
   }
   if (!nonnegative(profile.tank_temperature) ||
       [profile.target_weight, profile.target_volume].some((value) => value != null && !nonnegative(value))) {

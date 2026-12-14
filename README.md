@@ -10,8 +10,8 @@ WorkFlow Companion brings the shot planner, live extraction, shot reviews, coffe
 bags, and the visual profile editor to your phone. The web app runs from Decaid
 on your local Wi-Fi and requires no app store installation.
 
-- [WorkFlow Skin v0.7.3 release](https://github.com/Sabotage1/WorkFlow-Skin/releases/tag/v0.7.3)
-- [Download the installable skin ZIP](https://github.com/Sabotage1/WorkFlow-Skin/releases/download/v0.7.3/workflow-skin.zip)
+- [WorkFlow Skin v0.7.4 release](https://github.com/Sabotage1/WorkFlow-Skin/releases/tag/v0.7.4)
+- [Download the installable skin ZIP](https://github.com/Sabotage1/WorkFlow-Skin/releases/download/v0.7.4/workflow-skin.zip)
 - [Companion setup, features, and screenshots](docs/releases/workflow-0.7.0.md)
 
 ## WorkFlow Companion
@@ -36,7 +36,9 @@ on your phone to save it to the tablet. To import from Google Drive, choose
 to Google Drive, then [enable it in the Files app](https://support.apple.com/en-us/102238).
 If Drive is unavailable in the picker, download the file to your phone and
 select the downloaded copy. WorkFlow receives the file you choose and saves
-the profile on the tablet.
+the profile on the tablet. If the recipe needs a correction, WorkFlow opens it
+in the profile editor. Follow the message in the editor and tap **Create
+profile** to save it to the tablet.
 
 In **Profiles → Community**, tap a
 recommendation to see its coffee, grinder, recipe, and shared shot data.

@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { Plus, Upload } from "lucide-react";
 import { ReaPrimeApiError, type ReaPrimeApi } from "../api/reaprime";
 import type { Profile, ProfileRecord } from "../api/types";
-import { ProfileEditor } from "../components/ProfileEditor";
+import { ProfileEditor, type ImportedProfileDraft } from "../components/ProfileEditor";
 import { profileForSave, readProfileFile, validateEditorProfile } from "../lib/profileEditor";
 import { isProfileShown, type SkinSettings } from "../state/skinSettings";
 import { CompanionCommunity } from "./CompanionCommunity";
@@ -21,7 +21,7 @@ export function CompanionProfiles({ api, profiles, settings, connected, reload, 
   onSend: (profileId: string) => Promise<void>;
 }) {
   const [view, setView] = useState<"tablet" | "community">("tablet");
-  const [editor, setEditor] = useState<ProfileRecord | null>();
+  const [editor, setEditor] = useState<{ record: ProfileRecord | null; importedDraft?: ImportedProfileDraft }>();
   const [search, setSearch] = useState("");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -69,9 +69,13 @@ export function CompanionProfiles({ api, profiles, settings, connected, reload, 
     setNotice("");
     setError("");
     try {
-      const profile = profileForSave(await readProfileFile(file));
+      const draft = await readProfileFile(file);
+      const profile = profileForSave(draft);
       const issue = validateEditorProfile(profile);
-      if (issue) throw new Error(issue.message);
+      if (issue) {
+        setEditor({ record: null, importedDraft: { profile: draft, issue } });
+        return;
+      }
       const before = await api.listProfiles();
       const saved = await api.createProfile({ profile });
       if (!saved?.id || !saved.profile) throw new Error("Decaid did not confirm the upload.");
@@ -122,7 +126,7 @@ export function CompanionProfiles({ api, profiles, settings, connected, reload, 
           if (file) void upload(file);
         }} />
         <button className="primary-button" type="button" disabled={pending !== null}
-          onClick={() => { setError(""); setNotice(""); setEditor(null); }}><Plus size={18} /> New profile</button>
+          onClick={() => { setError(""); setNotice(""); setEditor({ record: null }); }}><Plus size={18} /> New profile</button>
       </div>
       {notice && <p className="companion-feedback" role="status">{notice}</p>}
       {error && <p className="companion-feedback error" role="alert">{error}</p>}
@@ -141,7 +145,7 @@ export function CompanionProfiles({ api, profiles, settings, connected, reload, 
             <div><strong>{profileName(record)}</strong><small>{record.profile.steps?.length ?? 0} steps</small></div>
             <div className="companion-actions">
               <button type="button" className="ghost-button" disabled={pending !== null}
-                onClick={() => { setError(""); setNotice(""); setEditor(record); }}>Edit</button>
+                onClick={() => { setError(""); setNotice(""); setEditor({ record }); }}>Edit</button>
               {isProfileShown(settings, record.id) && <button type="button" className="ghost-button" title="Send to tablet for the next brew"
                 disabled={!connected || pending !== null} onClick={() => void send(record.id)}>Send</button>}
             </div>
@@ -150,7 +154,7 @@ export function CompanionProfiles({ api, profiles, settings, connected, reload, 
       </div>
       {!profiles.length && <p className="companion-empty">Upload a Decent JSON or TCL file, or create a profile to start your library.</p>}
     </>}
-    {editor !== undefined && <ProfileEditor key={editor?.id ?? "new"} deviceOnly record={editor}
+    {editor && <ProfileEditor key={editor.record?.id ?? "new"} deviceOnly record={editor.record} importedDraft={editor.importedDraft}
       onClose={() => setEditor(undefined)} onCreate={create} onSave={update} onLoadVersions={(id) => api.getProfileLineage(id)} />}
   </>;
 }

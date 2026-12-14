@@ -551,6 +551,32 @@ test("installed companion syncs both screens, reconnects, scans bags and prepare
       buffer: Buffer.from(JSON.stringify({ ...originalProfile.profile, title: "Uploaded JSON", target_weight: 42 }))
     });
     await expect(station.getByRole("button", { name: "Edit Uploaded JSON", exact: true })).toBeVisible({ timeout: 7500 });
+    await upload.setInputFiles({
+      name: "old-profile.tcl", mimeType: "application/octet-stream",
+      buffer: Buffer.from([
+        "profile_title {Old TCL profile}",
+        "settings_profile_type settings_2c",
+        "advanced_shot {{name Preinfusion pump flow flow 3 temperature 92 seconds 8} {name Pour pump pressure pressure 8 temperature 92 seconds 25}}",
+        "final_desired_shot_weight_advanced 38",
+        "final_desired_shot_volume_advanced 65",
+        "final_desired_shot_volume_advanced_count_start 3"
+      ].join("\n"))
+    });
+    const imported = viewer.getByRole("dialog", { name: "Review imported profile" });
+    const countStart = imported.getByLabel("Count water volume from");
+    await expect(imported.getByRole("alert")).toHaveText("Choose a valid step to start counting water volume.");
+    await expect(imported.getByRole("tab", { name: "Details" })).toHaveAttribute("aria-selected", "true");
+    await expect(countStart).toHaveValue("");
+    await imported.getByRole("button", { name: "Create profile" }).click();
+    await expect(imported.getByRole("alert")).toBeVisible();
+    expect(profiles.some(({ profile }) => profile.title === "Old TCL profile")).toBe(false);
+    await countStart.selectOption("1");
+    await imported.getByRole("button", { name: "Create profile" }).click();
+    await expect(station.getByRole("button", { name: "Edit Old TCL profile", exact: true })).toBeVisible({ timeout: 7500 });
+    expect(profiles.find(({ profile }) => profile.title === "Old TCL profile")?.profile).toMatchObject({
+      target_weight: 38, target_volume: 65, target_volume_count_start: 1,
+      steps: [{ name: "Preinfusion", flow: 3 }, { name: "Pour", pressure: 8 }]
+    });
     const [chooser] = await Promise.all([viewer.waitForEvent("filechooser"), uploadButton.click()]);
     await chooser.setFiles({
       name: "brew.TCL", mimeType: "application/octet-stream",

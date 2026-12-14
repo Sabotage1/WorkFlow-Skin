@@ -3,7 +3,8 @@ import { createPortal } from "react-dom";
 import type { JsonMap, Profile, ProfileRecord } from "../api/types";
 import {
   initialEditorProfile, MAX_PROFILE_STEPS, newProfileStep, profileForSave,
-  profileNumber, profileObject, profilePump, profileText, readProfileFile, stepSummary, validateEditorProfile
+  profileNumber, profileObject, profilePump, profileText, profileVolumeCountStart, readProfileFile, stepSummary,
+  validateEditorProfile, type ProfileIssue
 } from "../lib/profileEditor";
 import { ProfilePreview } from "./ProfilePreview";
 import { ProfileStepList } from "./ProfileStepList";
@@ -126,37 +127,41 @@ function StepInspector({ step, index, onChange }: { step: JsonMap; index: number
   </div>;
 }
 
-export function ProfileEditor({ record, onClose, onSave, onCreate, onLoadVersions, deviceOnly = false }: {
+export type ImportedProfileDraft = { profile: Profile; issue: ProfileIssue };
+
+export function ProfileEditor({ record, importedDraft, onClose, onSave, onCreate, onLoadVersions, deviceOnly = false }: {
   record: ProfileRecord | null;
+  importedDraft?: ImportedProfileDraft;
   onClose: () => void;
   onSave: (profileId: string, profile: Profile) => Promise<void> | void;
   onCreate?: (profile: Profile, parentId?: string) => Promise<void> | void;
   onLoadVersions?: (profileId: string) => Promise<ProfileRecord[]>;
   deviceOnly?: boolean;
 }) {
-  const [draft, setDraft] = useState(() => initialEditorProfile(record?.profile));
+  const [draft, setDraft] = useState(() => importedDraft?.profile ?? initialEditorProfile(record?.profile));
   const [baseline] = useState(() => JSON.stringify(draft));
-  const [view, setView] = useState<View>("Steps");
-  const [selected, setSelected] = useState(0);
+  const [view, setView] = useState<View>(importedDraft?.issue.details ? "Details" : "Steps");
+  const [selected, setSelected] = useState(importedDraft?.issue.step ?? 0);
   const [busy, setBusy] = useState(false);
   const [loadingVersions, setLoadingVersions] = useState(false);
   const [versions, setVersions] = useState<ProfileRecord[] | null>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(importedDraft?.issue.message ?? "");
   const panelRef = useRef<HTMLDivElement>(null);
   const titleInput = useRef<HTMLInputElement>(null);
   const requestPending = useRef(false);
   const id = useId();
   const steps = draft.steps ?? [];
   const step = steps[selected];
+  const countStart = profileVolumeCountStart(draft);
   const dirty = JSON.stringify(draft) !== baseline;
   const totalSeconds = steps.reduce((total, item) => total + (profileNumber(item.seconds) ?? 0), 0);
 
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
-    if (record) panelRef.current?.focus();
+    if (record || importedDraft) panelRef.current?.focus();
     else titleInput.current?.focus();
     return () => opener?.focus();
-  }, [record]);
+  }, [record, importedDraft]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -170,13 +175,13 @@ export function ProfileEditor({ record, onClose, onSave, onCreate, onLoadVersion
   };
 
   const replaceSteps = (next: JsonMap[], active: number) => {
-    const volumeStart = steps[profileNumber(draft.target_volume_count_start) ?? 0];
-    const nextStart = next.indexOf(volumeStart);
+    const nextStart = countStart === undefined ? -1 : next.indexOf(steps[countStart]);
+    const fallback = countStart === undefined ? draft.target_volume_count_start : Math.min(countStart, next.length - 1);
     setSelected(active);
     setDraft((current) => ({
       ...current,
       steps: next,
-      target_volume_count_start: nextStart < 0 ? Math.min(profileNumber(current.target_volume_count_start) ?? 0, next.length - 1) : nextStart
+      target_volume_count_start: nextStart < 0 ? fallback : nextStart
     }));
     setError("");
   };
@@ -223,11 +228,11 @@ export function ProfileEditor({ record, onClose, onSave, onCreate, onLoadVersion
     setDraft((current) => ({ ...current, ...fields }));
   };
 
-  const replaceDraft = (profile: Profile) => {
+  const replaceDraft = (profile: Profile, issue?: ProfileIssue | null) => {
     setDraft(profile);
-    setError("");
-    setSelected(0);
-    setView("Steps");
+    setError(issue?.message ?? "");
+    setSelected(issue?.step ?? 0);
+    setView(issue?.details ? "Details" : "Steps");
   };
 
   const exportDraft = () => {
@@ -261,7 +266,7 @@ export function ProfileEditor({ record, onClose, onSave, onCreate, onLoadVersion
       }}>
       <header className="recipe-header">
         <div className="recipe-heading">
-          <h2 id={`${id}-title`}>{record ? "Edit profile" : "New profile"}</h2>
+          <h2 id={`${id}-title`}>{record ? "Edit profile" : importedDraft ? "Review imported profile" : "New profile"}</h2>
           <input ref={titleInput} aria-label="Profile title" placeholder="Name your profile" disabled={busy}
             value={profileText(draft.title)} onChange={(event) => update({ title: event.target.value })} />
         </div>
@@ -371,7 +376,8 @@ export function ProfileEditor({ record, onClose, onSave, onCreate, onLoadVersion
             <NumberField label="Target weight · g" name="Target weight" value={draft.target_weight} onChange={(value) => update({ target_weight: value ?? null })} />
             <NumberField label="Target water volume · mL" value={draft.target_volume} onChange={(value) => update({ target_volume: value ?? null })} />
             <NumberField label="Tank temperature · °C" value={draft.tank_temperature} onChange={(value) => update({ tank_temperature: value })} />
-            <SelectField label="Count water volume from" value={String(draft.target_volume_count_start ?? 0)} onChange={(value) => update({ target_volume_count_start: Number(value) })}>
+            <SelectField label="Count water volume from" value={String(countStart ?? "")} onChange={(value) => update({ target_volume_count_start: Number(value) })}>
+              <option value="" disabled>Choose a step</option>
               {steps.map((item, index) => <option value={index} key={index}>{index + 1}. {profileText(item.name) || "Untitled step"}</option>)}
             </SelectField>
           </div>
@@ -384,7 +390,10 @@ export function ProfileEditor({ record, onClose, onSave, onCreate, onLoadVersion
               if (dirty && !window.confirm("Replace this draft with the imported profile?")) return;
               requestPending.current = true;
               setBusy(true);
-              try { replaceDraft(await readProfileFile(file)); }
+              try {
+                const profile = await readProfileFile(file);
+                replaceDraft(profile, validateEditorProfile(profileForSave(profile)));
+              }
               catch (importError) { setError(importError instanceof Error ? importError.message : "Could not import the profile."); }
               finally { requestPending.current = false; setBusy(false); }
             }} /></label>
