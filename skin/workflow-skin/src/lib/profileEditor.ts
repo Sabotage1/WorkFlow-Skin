@@ -91,14 +91,19 @@ export function importEditorProfile(value: unknown): Profile {
 }
 
 export function readProfileFile(file: File): Promise<Profile> {
+  const filename = file.name.toLowerCase();
+  const tcl = filename.endsWith(".tcl");
+  if (!tcl && !filename.endsWith(".json") && file.type !== "application/json") {
+    return Promise.reject(new Error("Choose a Decaid JSON or TCL profile file."));
+  }
   if (file.size > 1024 * 1024) return Promise.reject(new Error("Choose a profile file under 1 MB."));
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onerror = () => reject(new Error("Could not read the selected file."));
+    reader.onerror = () => reject(new Error("Could not read the selected file. Save a copy to this device and try again."));
     reader.onload = () => {
       try {
         const text = String(reader.result).replace(/^\uFEFF/, "");
-        const value: unknown = file.name.toLowerCase().endsWith(".tcl") ? parseTclProfile(text) : JSON.parse(text);
+        const value: unknown = tcl ? parseTclProfile(text) : JSON.parse(text);
         resolve(importEditorProfile(value));
       } catch (error) {
         reject(error instanceof SyntaxError ? new Error("The selected file is not valid JSON.") : error);

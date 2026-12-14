@@ -377,7 +377,7 @@ export function ProfileEditor({ record, onClose, onSave, onCreate, onLoadVersion
           </div>
           <label className="recipe-field"><span>Notes</span><textarea value={profileText(draft.notes)} onChange={(event) => update({ notes: event.target.value })} /></label>
           <div className="recipe-file-actions">
-            <label className="recipe-field"><span>Import profile JSON</span><input type="file" accept=".json,application/json" onChange={async (event) => {
+            <label className="recipe-field"><span>Import profile (JSON or TCL)</span><input type="file" onChange={async (event) => {
               const file = event.currentTarget.files?.[0];
               event.currentTarget.value = "";
               if (!file) return;

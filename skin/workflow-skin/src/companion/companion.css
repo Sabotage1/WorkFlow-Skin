@@ -144,6 +144,10 @@ body { overflow: auto; min-width: 0; }
 
 .companion-card { padding: 15px; }
 .companion-profile-actions { flex-wrap: wrap; }
+.companion-upload-help { color: var(--skin-muted); font-size: 14px; }
+.companion-upload-help > summary { cursor: pointer; min-height: 44px; padding-block: 12px; }
+.companion-upload-help > p { margin: 0 0 8px; }
+.companion-upload-help > p:last-child { margin-bottom: 0; }
 .companion-community { min-width: 0; overflow-wrap: anywhere; }
 .companion-community .community-section {
   scroll-margin-top: calc(66px + env(safe-area-inset-top));

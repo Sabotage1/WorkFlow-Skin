@@ -31,7 +31,14 @@ shared with the tablet. From **Bags**, you can also photograph a label with your
 phone and use the Gemini key configured on the tablet to fill in the details.
 
 From **Profiles → Upload profile**, choose a Decent JSON or TCL profile file
-on your phone to save it to the tablet. In **Profiles → Community**, tap a
+on your phone to save it to the tablet. To import from Google Drive, choose
+**Google Drive** in your phone's file picker. On iPhone, install and sign in
+to Google Drive, then [enable it in the Files app](https://support.apple.com/en-us/102238).
+If Drive is unavailable in the picker, download the file to your phone and
+select the downloaded copy. WorkFlow receives the file you choose and saves
+the profile on the tablet.
+
+In **Profiles → Community**, tap a
 recommendation to see its coffee, grinder, recipe, and shared shot data.
 You can see the uploader's score and community ratings, and your own rank
 syncs with the tablet. Add a shared profile and tap **Send** to prepare it

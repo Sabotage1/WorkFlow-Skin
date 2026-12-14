@@ -536,7 +536,13 @@ test("installed companion syncs both screens, reconnects, scans bags and prepare
     expect(workflow.profile?.title).toBe("Morning pressure");
 
     const upload = viewer.getByLabel("Profile file (JSON or TCL)");
-    await expect(viewer.getByRole("button", { name: "Upload profile", exact: true })).toBeEnabled();
+    const uploadButton = viewer.getByRole("button", { name: "Upload profile", exact: true });
+    await expect(uploadButton).toBeEnabled();
+    await viewer.getByText("Import from Google Drive", { exact: true }).click();
+    await expect(viewer.getByText("Files → Browse → … → Edit", { exact: true })).toBeVisible();
+    expect(await upload.getAttribute("accept")).toBeNull();
+    await upload.setInputFiles({ name: "other.txt", mimeType: "text/plain", buffer: Buffer.from("Some text") });
+    await expect(viewer.getByRole("alert")).toContainText("Choose a Decaid JSON or TCL profile file.");
     await upload.setInputFiles({ name: "invalid.json", mimeType: "application/json", buffer: Buffer.from("{") });
     await expect(viewer.getByRole("alert")).toContainText("The selected file is not valid JSON.");
     expect(profiles).toHaveLength(4);
@@ -545,8 +551,9 @@ test("installed companion syncs both screens, reconnects, scans bags and prepare
       buffer: Buffer.from(JSON.stringify({ ...originalProfile.profile, title: "Uploaded JSON", target_weight: 42 }))
     });
     await expect(station.getByRole("button", { name: "Edit Uploaded JSON", exact: true })).toBeVisible({ timeout: 7500 });
-    await upload.setInputFiles({
-      name: "brew.tcl", mimeType: "text/plain",
+    const [chooser] = await Promise.all([viewer.waitForEvent("filechooser"), uploadButton.click()]);
+    await chooser.setFiles({
+      name: "brew.TCL", mimeType: "application/octet-stream",
       buffer: Buffer.from([
         "profile_title {Uploaded TCL}",
         "settings_profile_type settings_2c",

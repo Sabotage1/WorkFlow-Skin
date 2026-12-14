@@ -361,7 +361,9 @@ test("loads JSON into the editor and retains its extra fields until the user sav
     steps: [{ name: "Extract", pump: "flow", flow: 3, temperature: 92, sensor: "water", transition: "smooth",
       seconds: 26, weight: 35, volume: 70, customStepField: "keep" }]
   };
-  await editor.getByLabel("Import profile JSON").setInputFiles({ name: "import.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(json)) });
+  const importer = editor.getByLabel("Import profile (JSON or TCL)");
+  expect(await importer.getAttribute("accept")).toBeNull();
+  await importer.setInputFiles({ name: "import.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(json)) });
   await expect(editor.getByLabel("Profile title")).toHaveValue("Imported flow");
   await expect(editor.getByLabel("Step 1 flow goal")).toHaveValue("3");
   expect(api.created).toHaveLength(0);

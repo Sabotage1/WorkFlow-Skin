@@ -115,7 +115,8 @@ export function CompanionProfiles({ api, profiles, settings, connected, reload, 
         <button className="ghost-button" type="button" disabled={!connected || pending !== null} onClick={() => fileInput.current?.click()}>
           <Upload size={17} /> {pending === "upload" ? "Uploading…" : "Upload profile"}
         </button>
-        <input type="file" aria-label="Profile file (JSON or TCL)" accept=".json,.tcl,application/json" ref={fileInput} hidden onChange={(event) => {
+        {/* iOS Files can disable TCL exports when the input sets an accept filter. */}
+        <input type="file" aria-label="Profile file (JSON or TCL)" ref={fileInput} hidden onChange={(event) => {
           const file = event.currentTarget.files?.[0];
           event.currentTarget.value = "";
           if (file) void upload(file);
@@ -125,6 +126,12 @@ export function CompanionProfiles({ api, profiles, settings, connected, reload, 
       </div>
       {notice && <p className="companion-feedback" role="status">{notice}</p>}
       {error && <p className="companion-feedback error" role="alert">{error}</p>}
+      <details className="companion-upload-help">
+        <summary>Import from Google Drive</summary>
+        <p>Tap <strong>Upload profile</strong>, then choose a .json or .tcl file from <strong>Google Drive</strong> in your phone’s file picker.</p>
+        <p>On iPhone, install and sign in to Google Drive, then enable it in <strong>Files → Browse → … → Edit</strong>.</p>
+        <p>If Drive is missing from the picker, download the file to your phone and upload it from there.</p>
+      </details>
       <label className="companion-field">Find a profile
         <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
       </label>
