@@ -22,7 +22,7 @@ export async function updateSharedProfilePicker(api: ReaPrimeApi, profileId: str
   if (next !== settings) await saveSkinSettings(api, next);
 }
 
-export function useTabletLibraryUpdates(api: ReaPrimeApi, enabled: boolean, refresh: () => Promise<void>) {
+export function useSharedLibraryUpdates(api: ReaPrimeApi, enabled: boolean, refresh: () => Promise<void>) {
   const refreshRef = useRef(refresh);
   refreshRef.current = refresh;
 

@@ -1,7 +1,7 @@
 import { createBag, readBags, updateStoredBag } from "./lib/bagPersistence";
 import { isOnDecaidHost } from "./companion/companionLink";
 import { useTabletPlans } from "./companion/useTabletPlans";
-import { useTabletLibraryUpdates } from "./companion/sharedLibrary";
+import { notifySharedLibraryChanged, useSharedLibraryUpdates } from "./companion/sharedLibrary";
 import { useTabletBagScans } from "./companion/useTabletBagScans";
 import { plannerOptions } from "./companion/plannerOptions";
 import {
@@ -51,6 +51,7 @@ import { uploadShotToVisualizer } from "./api/visualizer";
 import { sanitizeShotEvidence } from "./community/evidence";
 import { publicNameFromDecentAccount } from "./community/identity";
 import { installCommunityProfile } from "./community/profileInstall";
+import { rateCommunityProfile } from "./community/ratings";
 import type { CommunityRecommendation, DownloadedCommunityProfile, UploadedCommunityProfile } from "./community/types";
 import { buildBag, type Bag, type GrindEntry } from "./lib/bags";
 import { comboEntryDetails, type Combo, type ComboEntry } from "./lib/combos";
@@ -135,7 +136,6 @@ import {
   loadDownloadedCommunityProfiles,
   loadUploadedCommunityProfiles,
   saveCommunityDisplayName,
-  saveCommunityRecommendationRatings,
   saveUploadedCommunityProfiles
 } from "./state/communityStorage";
 import { useLiveTelemetry } from "./state/useLiveTelemetry";
@@ -874,10 +874,10 @@ export function App() {
   const reviewShot = completedReviewShot
     ? mergeReviewShot(completedReviewShot, refreshedCompletedReviewShot)
     : latestShot;
-  useTabletLibraryUpdates(companionApiOnTablet, isCompanionTablet && data.loaded, async () => {
+  useSharedLibraryUpdates(companionApiOnTablet, isCompanionTablet && data.loaded, async () => {
     const openReviewId = page === "review" ? reviewShot?.id : undefined;
     await data.refresh({ afterWrite: true });
-    if (page === "community") setDownloadedCommunityProfiles(await loadDownloadedCommunityProfiles(companionApiOnTablet));
+    if (page === "community") await refreshCommunity();
     if (!openReviewId) return;
     const updated = await companionApiOnTablet.getShot(openReviewId).catch(() => null);
     if (!updated) return;
@@ -1134,8 +1134,9 @@ export function App() {
       const installed = await installCommunityProfile(api, communityApi, recommendation.id);
       setDownloadedCommunityProfiles(installed.records);
       await data.refresh();
+      void notifySharedLibraryChanged(companionApiOnTablet);
     },
-    [api, communityApi, data]
+    [api, communityApi, companionApiOnTablet, data]
   );
 
   const loadCommunityRecommendationDetails = useCallback(
@@ -1147,12 +1148,8 @@ export function App() {
 
   const rateCommunityRecommendation = useCallback(
     async (recommendation: CommunityRecommendation, rating: number) => {
-      const ownerKey = await getOrCreateCommunityOwnerKey(api);
-      const result = await communityApi.rate(recommendation.id, { ownerKey, rating });
-      const storedRatings = await loadCommunityRecommendationRatings(api);
-      const nextRatings = { ...storedRatings, [recommendation.id]: rating };
-      await saveCommunityRecommendationRatings(api, nextRatings);
-      setCommunityUserRatings(nextRatings);
+      const result = await rateCommunityProfile(api, communityApi, recommendation.id, rating);
+      setCommunityUserRatings(result.userRatings);
       setCommunityRecommendations(result.index.items);
       setDownloadedCommunityProfiles((current) =>
         current.map((item) =>
@@ -1176,8 +1173,9 @@ export function App() {
             : item
         )
       );
+      void notifySharedLibraryChanged(companionApiOnTablet);
     },
-    [api, communityApi]
+    [api, communityApi, companionApiOnTablet]
   );
 
   const uploadCommunityProfile = useCallback(

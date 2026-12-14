@@ -46,13 +46,16 @@ test("installed companion syncs both screens, reconnects, scans bags and prepare
     const recommendation: CommunityRecommendation = {
       id: "community-bloom",
       createdAt: "2026-12-10T08:00:00Z", updatedAt: "2026-12-10T08:00:00Z", submittedBy: "Maya",
-      bag: { id: "community-bag", beanId: "community-bean", roaster: "Hill Coffee", bean: "Kenya" },
+      bag: { id: "community-bag", beanId: "community-bean", roaster: "Hill Coffee", bean: "Kenya",
+        region: "Nyeri", process: "Washed", roastLevel: "Light", notes: "Blackcurrant and citrus." },
       profile: { originalId: "bloom", originalTitle: "Community bloom", installedTitle: "Community bloom", fileName: "bloom.json" },
-      grinder: { id: "community-grinder", model: "Example grinder" },
-      brew: { grindSetting: "5", beansWeight: 18, drinkWeight: 39, notes: "Keep the first phase short." }
+      grinder: { id: "community-grinder", model: "Example grinder", burrType: "flat", burrs: "MP", settingType: "numeric" },
+      brew: { grindSetting: "5", beansWeight: 18, drinkWeight: 39, secondsMin: 28, secondsMax: 32, notes: "Keep the first phase short." },
+      rating: 4, communityRatingAverage: 4.2, communityRatingCount: 3, visualizerUrl: "https://visualizer.coffee/shots/example"
     };
     const communityOrigin = "https://work-flow-community.example";
     const communityRequests: string[] = [];
+    const communityRanks: Array<{ ownerKey: string; rating: number }> = [];
     let shotRecorded = false;
     const reviewWrites: string[] = [];
     let bagWrites = 0;
@@ -75,7 +78,7 @@ test("installed companion syncs both screens, reconnects, scans bags and prepare
         { id: "hidden-brew", type: "brew", profileId: uncheckedProfile.id, profileTitle: uncheckedProfile.profile.title }
       ] }]
     };
-    const store = new Map<string, unknown>([["settings", settings]]);
+    const store = new Map<string, unknown>([["settings", settings], ["community-owner-key", "test-tablet-community-owner"]]);
     const scanStore = new Map<string, unknown>();
     const localScanPayloads: string[] = [];
     let geminiCalls = 0;
@@ -136,16 +139,34 @@ test("installed companion syncs both screens, reconnects, scans bags and prepare
         const request = route.request();
         const url = new URL(request.url());
         if (url.protocol === "blob:" || url.protocol === "data:") return route.continue();
-        if (url.origin === communityOrigin && isPhone) {
-          const headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type", "access-control-allow-methods": "GET, OPTIONS" };
+        if (url.origin === communityOrigin) {
+          const headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type", "access-control-allow-methods": "GET, POST, OPTIONS" };
           if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+          const index = { version: 1, updatedAt: recommendation.updatedAt, items: [recommendation] };
+          if (url.pathname === "/api/recommendations/community-bloom/rating") {
+            expect(request.method()).toBe("POST");
+            const rank = request.postDataJSON() as { ownerKey: string; rating: number };
+            communityRanks.push(rank);
+            recommendation.communityRatingAverage = (4.2 * 3 + rank.rating) / 4;
+            recommendation.communityRatingCount = 4;
+            return route.fulfill({ headers, json: { recommendation, rating: rank.rating, index } });
+          }
           expect(request.method()).toBe("GET");
           communityRequests.push(url.pathname);
           if (url.pathname === "/api/recommendations") {
-            return route.fulfill({ headers, json: { version: 1, updatedAt: recommendation.updatedAt, items: [recommendation] } });
+            return route.fulfill({ headers, json: index });
           }
           expect(url.pathname).toBe("/api/download/community-bloom");
-          return route.fulfill({ headers, json: { recommendation, profileJson: { ...originalProfile.profile, target_weight: 39 } } });
+          return route.fulfill({ headers, json: {
+            recommendation,
+            profileJson: { ...originalProfile.profile, target_weight: 39 },
+            evidence: { id: "community-shot", timestamp: "2026-12-09T08:00:00Z", enjoyment: 8, tds: 10.2, ey: 21.4,
+              notes: "A sweet finish.",
+              measurements: [
+                { machine: { pressure: 3, flow: 1, timestamp: "2026-12-09T08:00:00Z" } },
+                { machine: { pressure: 8, flow: 2, timestamp: "2026-12-09T08:00:02Z" } }
+              ] }
+          } });
         }
         if (url.hostname === "generativelanguage.googleapis.com" && !isPhone) {
           const headers = {
@@ -545,11 +566,55 @@ test("installed companion syncs both screens, reconnects, scans bags and prepare
 
     await viewer.getByRole("button", { name: "Profiles", exact: true }).click();
     await viewer.getByRole("button", { name: "Community", exact: true }).click();
-    const communityCard = viewer.getByRole("article").filter({ hasText: "Community bloom" });
-    await expect(communityCard.getByText("Hill Coffee · Kenya")).toBeVisible();
-    await viewer.getByLabel("Search Community").fill("not a match");
+    const communityCard = viewer.locator(".community-row").filter({ hasText: "Community bloom" });
+    await expect(communityCard.getByText(/Hill Coffee - Kenya/)).toBeVisible();
+    await expect(communityCard.getByText("Community rank 4.2/5 (3)")).toBeVisible();
+    await expect(communityCard.getByLabel("Recommendation rating 4.5 out of 5 stars")).toBeVisible();
+    await viewer.getByLabel("Search recommendations").fill("not a match");
     await expect(communityCard).toHaveCount(0);
-    await viewer.getByLabel("Search Community").fill("Kenya");
+    await viewer.getByLabel("Search recommendations").fill("Kenya");
+    const minimumRating = viewer.getByLabel("Minimum recommendation rating");
+    await minimumRating.selectOption("5");
+    await expect(communityCard).toHaveCount(0);
+    await minimumRating.selectOption("4");
+    await expect(communityCard).toBeVisible();
+    await communityCard.getByRole("button", { name: "Open Community bloom details" }).click();
+    const details = viewer.getByRole("region", { name: "Community recommendations" });
+    await expect(details.getByText("By Maya", { exact: true })).toBeVisible();
+    await expect(details.getByText("Region Nyeri")).toBeVisible();
+    await expect(details.getByText("Roast Light")).toBeVisible();
+    await expect(details.getByText(/Example grinder - MP - Flat burrs/)).toBeVisible();
+    await expect(details.getByText(/Grind 5 - 18g in - 39g out - 28-32s goal/)).toBeVisible();
+    await expect(details.getByText("Uploader score 4/5")).toBeVisible();
+    await expect(details.getByText("Shot score 8/10")).toBeVisible();
+    await expect(details.getByText("TDS 10.2")).toBeVisible();
+    await expect(details.getByText("EY 21.4%")).toBeVisible();
+    await expect(details.getByRole("link", { name: "Open Visualizer" })).toHaveAttribute("href", recommendation.visualizerUrl!);
+    await details.getByRole("button", { name: "Open shot graph fullscreen" }).click();
+    const fullscreen = viewer.getByRole("dialog", { name: "Shot graph fullscreen" });
+    await expect(fullscreen.getByRole("img", { name: "Shot pressure graph" })).toBeVisible();
+    await fullscreen.getByRole("button", { name: "Close shot graph fullscreen" }).click();
+    expect(await viewer.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+
+    await station.getByRole("button", { name: "More", exact: true }).click();
+    await station.getByRole("button", { name: "Community", exact: true }).click();
+    const tabletRank = station.getByLabel("Your rank for Community bloom");
+    const phoneRank = details.getByLabel("Your rank for Community bloom");
+    await expect(tabletRank).toBeVisible();
+    await phoneRank.selectOption("5");
+    await expect(details.getByText("Rank saved.")).toBeVisible();
+    await expect(tabletRank).toHaveValue("5");
+    await expect(details.getByText("Community rank 4.4/5 (4)")).toBeVisible();
+    await tabletRank.selectOption("3");
+    await expect(phoneRank).toHaveValue("3", { timeout: 9000 });
+    expect(store.get("community-recommendation-ratings")).toEqual({ "community-bloom": 3 });
+    expect(communityRanks).toEqual([
+      { ownerKey: "test-tablet-community-owner", rating: 5 },
+      { ownerKey: "test-tablet-community-owner", rating: 3 }
+    ]);
+
+    await details.getByRole("button", { name: "Back", exact: true }).click();
+    await minimumRating.selectOption("");
     await communityCard.getByRole("button", { name: "Add to tablet", exact: true }).click();
     await expect(viewer.getByText(/Community bloom .* is saved on the tablet/)).toBeVisible();
     const installed = profiles.find(({ metadata }) => metadata?.communityRecommendationId === recommendation.id);
@@ -558,7 +623,7 @@ test("installed companion syncs both screens, reconnects, scans bags and prepare
     await communityCard.getByRole("button", { name: "Send", exact: true }).click();
     await expect(viewer.getByText(/Community bloom .* is ready on the tablet/)).toBeVisible({ timeout: 12500 });
     expect(workflow.profile?.title).toBe(installed?.profile.title);
-    expect(communityRequests).toEqual(["/api/recommendations", "/api/download/community-bloom"]);
+    expect(communityRequests).toEqual(expect.arrayContaining(["/api/recommendations", "/api/download/community-bloom"]));
 
     await viewer.getByRole("button", { name: "Combo", exact: true }).click();
     const comboPicker = viewer.getByRole("combobox", { name: "Combo", exact: true });

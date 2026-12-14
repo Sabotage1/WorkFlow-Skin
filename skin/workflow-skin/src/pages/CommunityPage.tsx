@@ -1,5 +1,5 @@
 import { Download, RefreshCw, Trash2, Upload, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { Grinder, ProfileRecord, ShotRecord, ShotSnapshot } from "../api/types";
 import { BagPicker } from "../components/BagPicker";
@@ -29,31 +29,42 @@ export interface UploadDraft {
   shotId: string;
 }
 
-interface CommunityPageProps {
+interface CommunityBrowserProps {
   recommendations: CommunityRecommendation[];
   loading: boolean;
   error: string | null;
+  downloaded: DownloadedCommunityProfile[];
+  userRatings?: Record<string, number>;
+  onRefresh: () => Promise<void> | void;
+  onLoadDetails?: (recommendation: CommunityRecommendation) => Promise<CommunityDownloadPayload> | CommunityDownloadPayload;
+  onDownload: (recommendation: CommunityRecommendation) => Promise<void | string> | void | string;
+  onRateRecommendation?: (recommendation: CommunityRecommendation, rating: number) => Promise<void> | void;
+  ratingDisabled?: boolean;
+}
+
+interface CommunityManagementProps {
   bags: Bag[];
   profiles: ProfileRecord[];
   grinders: Grinder[];
   shots: ShotRecord[];
-  downloaded: DownloadedCommunityProfile[];
   uploaded: UploadedCommunityProfile[];
-  userRatings?: Record<string, number>;
   submittedBy: string | null;
   submittedByLocked: boolean;
   manualDisplayName: string;
   onManualDisplayNameChange: (value: string) => void;
-  onRefresh: () => Promise<void> | void;
-  onLoadDetails?: (recommendation: CommunityRecommendation) => Promise<CommunityDownloadPayload> | CommunityDownloadPayload;
-  onDownload: (recommendation: CommunityRecommendation) => Promise<void> | void;
-  onRateRecommendation?: (recommendation: CommunityRecommendation, rating: number) => Promise<void> | void;
   onUpload: (draft: UploadDraft) => Promise<void> | void;
   onEditUpload: (recommendation: CommunityRecommendation, draft: UploadDraft) => Promise<void> | void;
   onDeleteUpload: (recommendation: CommunityRecommendation) => Promise<void> | void;
   initialDraft?: Partial<UploadDraft> | null;
   onInitialDraftApplied?: () => void;
 }
+
+type CommunityPageProps = CommunityBrowserProps & (
+  | ({ renderProfileActions?: undefined } & CommunityManagementProps)
+  | ({
+      renderProfileActions: (recommendation: CommunityRecommendation, action: { download: () => void; downloading: boolean }) => ReactNode;
+    } & Partial<CommunityManagementProps>)
+);
 
 const emptyDraft: UploadDraft = {
   bagId: "",
@@ -216,17 +227,19 @@ function CommunityRankControl({
   title,
   value,
   pending,
+  disabled,
   onChange
 }: {
   title: string;
   value: number | undefined;
   pending: boolean;
+  disabled?: boolean;
   onChange: (rating: number) => void;
 }) {
   return (
     <label className="community-rank-control">
       <span>{pending ? "Saving rank" : "Your rank"}</span>
-      <select aria-label={`Your rank for ${title}`} value={value ? String(value) : ""} disabled={pending} onChange={(event) => onChange(Number(event.target.value))}>
+      <select aria-label={`Your rank for ${title}`} value={value ? String(value) : ""} disabled={pending || disabled} onChange={(event) => onChange(Number(event.target.value))}>
         <option value="">Rank</option>
         <option value="5">5 stars</option>
         <option value="4">4 stars</option>
@@ -406,21 +419,23 @@ export function CommunityPage({
   recommendations,
   loading,
   error,
-  bags,
-  profiles,
-  grinders,
-  shots,
+  bags = [],
+  profiles = [],
+  grinders = [],
+  shots = [],
   downloaded,
-  uploaded,
+  uploaded = [],
   userRatings = {},
   submittedBy,
   submittedByLocked,
-  manualDisplayName,
+  manualDisplayName = "",
   onManualDisplayNameChange,
   onRefresh,
   onLoadDetails,
   onDownload,
   onRateRecommendation,
+  ratingDisabled,
+  renderProfileActions,
   onUpload,
   onEditUpload,
   onDeleteUpload,
@@ -437,6 +452,7 @@ export function CommunityPage({
   const [status, setStatus] = useState<{ type: "success" | "error"; message: string } | null>(null);
   const [pendingDownloadId, setPendingDownloadId] = useState<string | null>(null);
   const [pendingRankId, setPendingRankId] = useState<string | null>(null);
+  const rankPending = useRef(false);
   const [pendingEditId, setPendingEditId] = useState<string | null>(null);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [selectedRecommendationId, setSelectedRecommendationId] = useState<string | null>(null);
@@ -446,6 +462,7 @@ export function CommunityPage({
   const [detailPayloads, setDetailPayloads] = useState<Partial<Record<string, CommunityDownloadPayload>>>({});
   const [detailLoadingId, setDetailLoadingId] = useState<string | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
+  const recommendationsPanel = useRef<HTMLElement>(null);
   const recommendStatusRef = useRef<HTMLParagraphElement | null>(null);
   const displayName = submittedByLocked ? submittedBy ?? "" : manualDisplayName;
   const activeBurrTypes = useMemo(
@@ -465,7 +482,9 @@ export function CommunityPage({
     },
     [activeBurrTypes, grinderQuery, minimumRating, recommendationSort, recommendations, query]
   );
-  const selectedRecommendation = selectedRecommendationId ? recommendations.find((recommendation) => recommendation.id === selectedRecommendationId) ?? null : null;
+  const recommendationsById = useMemo(() => new Map(recommendations.map((item) => [item.id, item])), [recommendations]);
+  const selectedRecommendation = selectedRecommendationId ? recommendationsById.get(selectedRecommendationId) ?? null : null;
+  const uploaderRating = recommendationRating(selectedRecommendation?.rating);
   const selectedDetailPayload = selectedRecommendation ? detailPayloads[selectedRecommendation.id] : undefined;
   const selectedLocalEvidence = selectedRecommendation
     ? downloaded.find((item) => item.recommendationId === selectedRecommendation.id)?.evidence ?? uploaded.find((item) => item.recommendationId === selectedRecommendation.id)?.evidence
@@ -587,7 +606,7 @@ export function CommunityPage({
     }
 
     try {
-      await onUpload(draft);
+      await onUpload?.(draft);
       setDraft(emptyDraft);
       setStatus({ type: "success", message: "Recommendation uploaded." });
     } catch (error) {
@@ -599,8 +618,8 @@ export function CommunityPage({
     setPendingDownloadId(recommendation.id);
     setStatus(null);
     try {
-      await onDownload(recommendation);
-      setStatus({ type: "success", message: "Profile downloaded." });
+      const message = await onDownload(recommendation);
+      setStatus({ type: "success", message: message ?? "Profile downloaded." });
     } catch (error) {
       setStatus({ type: "error", message: error instanceof Error ? error.message : String(error) });
     } finally {
@@ -610,7 +629,8 @@ export function CommunityPage({
 
   const rankRecommendation = async (recommendation: CommunityRecommendation, rating: number) => {
     const validRating = recommendationRating(rating);
-    if (validRating === null || !onRateRecommendation) return;
+    if (validRating === null || !onRateRecommendation || ratingDisabled || rankPending.current) return;
+    rankPending.current = true;
     setPendingRankId(recommendation.id);
     setStatus(null);
     try {
@@ -619,14 +639,28 @@ export function CommunityPage({
     } catch (error) {
       setStatus({ type: "error", message: error instanceof Error ? error.message : String(error) });
     } finally {
+      rankPending.current = false;
       setPendingRankId(null);
     }
+  };
+
+  const profileActions = (recommendation: CommunityRecommendation) => {
+    const downloading = pendingDownloadId === recommendation.id;
+    const download = () => void downloadRecommendation(recommendation);
+    return renderProfileActions ? renderProfileActions(recommendation, { download, downloading }) : (
+      <button type="button" className="primary-button compact-button"
+        aria-label={`Download ${recommendationTitle(recommendation)}`} disabled={downloading} onClick={download}>
+        <Download aria-hidden="true" size={16} />
+        {downloading ? "Downloading" : "Download"}
+      </button>
+    );
   };
 
   const openRecommendationDetails = async (recommendation: CommunityRecommendation) => {
     setSelectedRecommendationId(recommendation.id);
     setStatus(null);
     setDetailError(null);
+    if (renderProfileActions) recommendationsPanel.current?.scrollIntoView({ block: "start" });
     if (!onLoadDetails || detailPayloads[recommendation.id]) return;
 
     setDetailLoadingId(recommendation.id);
@@ -658,7 +692,7 @@ export function CommunityPage({
     setPendingEditId(item.recommendation.id);
     setStatus(null);
     try {
-      await onEditUpload(item.recommendation, editDraft);
+      await onEditUpload?.(item.recommendation, editDraft);
       setStatus({ type: "success", message: "Recommendation updated." });
     } catch (error) {
       setStatus({ type: "error", message: error instanceof Error ? error.message : String(error) });
@@ -671,7 +705,7 @@ export function CommunityPage({
     setPendingDeleteId(item.recommendation.id);
     setStatus(null);
     try {
-      await onDeleteUpload(item.recommendation);
+      await onDeleteUpload?.(item.recommendation);
       setEditingUploadId(null);
       setStatus({ type: "success", message: "Recommendation deleted." });
     } catch (error) {
@@ -691,7 +725,7 @@ export function CommunityPage({
         </button>
       </div>
 
-      <div className="settings-tabs community-tabs" role="tablist" aria-label="Community sections">
+      {!renderProfileActions && <div className="settings-tabs community-tabs" role="tablist" aria-label="Community sections">
         {tabLabels.map((tab) => (
           <button
             key={tab.id}
@@ -712,10 +746,13 @@ export function CommunityPage({
             {tab.label}
           </button>
         ))}
-      </div>
+      </div>}
 
       {activeTab === "recommendations" && (
-        <section id="community-panel-recommendations" className="panel wide community-section" role="tabpanel" aria-labelledby="community-tab-recommendations">
+        <section ref={recommendationsPanel} id="community-panel-recommendations" className="panel wide community-section"
+          role={renderProfileActions ? undefined : "tabpanel"}
+          aria-label={renderProfileActions ? "Community recommendations" : undefined}
+          aria-labelledby={renderProfileActions ? undefined : "community-tab-recommendations"}>
           {selectedRecommendation ? (
             <div className="community-detail-view">
               <div className="community-detail-header">
@@ -725,6 +762,7 @@ export function CommunityPage({
                   onClick={() => {
                     setSelectedRecommendationId(null);
                     setGraphFullscreen(false);
+                    if (renderProfileActions) recommendationsPanel.current?.scrollIntoView({ block: "start" });
                   }}
                 >
                   Back
@@ -732,17 +770,9 @@ export function CommunityPage({
                 <div>
                   <span className="eyebrow">Recommended profile</span>
                   <h2>{recommendationTitle(selectedRecommendation)}</h2>
+                  <span className="muted">By {selectedRecommendation.submittedBy}</span>
                 </div>
-                <button
-                  type="button"
-                  className="primary-button compact-button"
-                  aria-label={`Download ${recommendationTitle(selectedRecommendation)}`}
-                  disabled={pendingDownloadId === selectedRecommendation.id}
-                  onClick={() => void downloadRecommendation(selectedRecommendation)}
-                >
-                  <Download aria-hidden="true" size={16} />
-                  {pendingDownloadId === selectedRecommendation.id ? "Downloading" : "Download"}
-                </button>
+                {profileActions(selectedRecommendation)}
               </div>
               {status && (
                 <p className={status.type === "error" ? "status-message error" : "status-message"} role={status.type === "error" ? "alert" : "status"}>
@@ -775,7 +805,10 @@ export function CommunityPage({
                 </div>
                 <div className="community-detail-card">
                   <strong>Brew</strong>
-                  {ratingLabel(selectedRecommendation.rating) && <StarRating value={selectedRecommendation.rating} />}
+                  {uploaderRating !== null && <>
+                    <span>Uploader score {uploaderRating}/5</span>
+                    <StarRating value={uploaderRating} />
+                  </>}
                   <span>{[`Grind ${selectedRecommendation.brew.grindSetting}`, `${selectedRecommendation.brew.beansWeight}g in`, `${selectedRecommendation.brew.drinkWeight}g out`, secondsSummary(selectedRecommendation)].filter(Boolean).join(" - ")}</span>
                   <p>{selectedRecommendation.brew.notes}</p>
                 </div>
@@ -786,6 +819,7 @@ export function CommunityPage({
                     title={recommendationTitle(selectedRecommendation)}
                     value={userRatings[selectedRecommendation.id]}
                     pending={pendingRankId === selectedRecommendation.id}
+                    disabled={ratingDisabled || pendingRankId !== null}
                     onChange={(rating) => void rankRecommendation(selectedRecommendation, rating)}
                   />
                 </div>
@@ -885,7 +919,6 @@ export function CommunityPage({
               {!loading && filteredRecommendations.length === 0 && <p className="muted">No recommendations found.</p>}
               {filteredRecommendations.map((recommendation) => {
                 const title = recommendationTitle(recommendation);
-                const downloadPending = pendingDownloadId === recommendation.id;
                 return (
                   <div className="list-row community-row" key={recommendation.id}>
                     <button type="button" className="community-row-open" aria-label={`Open ${title} details`} onClick={() => void openRecommendationDetails(recommendation)}>
@@ -904,18 +937,10 @@ export function CommunityPage({
                         title={title}
                         value={userRatings[recommendation.id]}
                         pending={pendingRankId === recommendation.id}
+                        disabled={ratingDisabled || pendingRankId !== null}
                         onChange={(rating) => void rankRecommendation(recommendation, rating)}
                       />
-                      <button
-                        type="button"
-                        className="primary-button compact-button"
-                        aria-label={`Download ${title}`}
-                        disabled={downloadPending}
-                        onClick={() => void downloadRecommendation(recommendation)}
-                      >
-                        <Download aria-hidden="true" size={16} />
-                        {downloadPending ? "Downloading" : "Download"}
-                      </button>
+                      {profileActions(recommendation)}
                     </div>
                   </div>
                 );
@@ -939,7 +964,7 @@ export function CommunityPage({
             ) : (
               <label className="settings-field">
                 <span>Public display name</span>
-                <input aria-label="Public display name" value={manualDisplayName} onChange={(event) => onManualDisplayNameChange(event.target.value)} />
+              <input aria-label="Public display name" value={manualDisplayName} onChange={(event) => onManualDisplayNameChange?.(event.target.value)} />
               </label>
             )}
             {draftFields(draft, setDraftField)}
@@ -960,32 +985,36 @@ export function CommunityPage({
       {activeTab === "downloaded" && (
         <section id="community-panel-downloaded" className="panel wide community-section" role="tabpanel" aria-labelledby="community-tab-downloaded">
           {downloaded.length === 0 && <p className="muted">No downloaded profiles yet.</p>}
-          {downloaded.map((item) => (
-            <div className="list-row community-row" key={`${item.recommendationId}-${item.localProfileId}`}>
-              <div className="community-card-header">
-                <strong>{item.localProfileTitle}</strong>
-                <StarRating value={recommendationDisplayRating(item.recommendation)} />
-              </div>
-              <span>{communityRankText(item.recommendation)}</span>
-              <p>{item.recommendation.brew.notes}</p>
-              {(item.evidence || recommendationShotScore(item.recommendation)) && (
-                <div className="community-evidence-summary">
-                  {recommendationShotScore(item.recommendation, item.evidence) && <span>{recommendationShotScore(item.recommendation, item.evidence)}</span>}
-                  {typeof item.evidence?.tds === "number" && <span>TDS {item.evidence.tds}</span>}
-                  {typeof item.evidence?.ey === "number" && <span>EY {item.evidence.ey}</span>}
-                  {item.evidence?.notes && <span>{item.evidence.notes}</span>}
+          {downloaded.map((item) => {
+            const recommendation = recommendationsById.get(item.recommendationId) ?? item.recommendation;
+            return (
+              <div className="list-row community-row" key={`${item.recommendationId}-${item.localProfileId}`}>
+                <div className="community-card-header">
+                  <strong>{item.localProfileTitle}</strong>
+                  <StarRating value={recommendationDisplayRating(recommendation)} />
                 </div>
-              )}
-              <div className="row-actions community-row-actions">
-                <CommunityRankControl
-                  title={recommendationTitle(item.recommendation)}
-                  value={userRatings[item.recommendation.id]}
-                  pending={pendingRankId === item.recommendation.id}
-                  onChange={(rating) => void rankRecommendation(item.recommendation, rating)}
-                />
+                <span>{communityRankText(recommendation)}</span>
+                <p>{item.recommendation.brew.notes}</p>
+                {(item.evidence || recommendationShotScore(item.recommendation)) && (
+                  <div className="community-evidence-summary">
+                    {recommendationShotScore(item.recommendation, item.evidence) && <span>{recommendationShotScore(item.recommendation, item.evidence)}</span>}
+                    {typeof item.evidence?.tds === "number" && <span>TDS {item.evidence.tds}</span>}
+                    {typeof item.evidence?.ey === "number" && <span>EY {item.evidence.ey}</span>}
+                    {item.evidence?.notes && <span>{item.evidence.notes}</span>}
+                  </div>
+                )}
+                <div className="row-actions community-row-actions">
+                  <CommunityRankControl
+                    title={recommendationTitle(item.recommendation)}
+                    value={userRatings[item.recommendation.id]}
+                    pending={pendingRankId === item.recommendation.id}
+                    disabled={ratingDisabled || pendingRankId !== null}
+                    onChange={(rating) => void rankRecommendation(recommendation, rating)}
+                  />
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </section>
       )}
 
@@ -1091,11 +1120,12 @@ export function CommunityPage({
               {uploaded.length === 0 && <p className="muted">No uploaded profiles yet.</p>}
               {uploaded.map((item) => {
                 const title = recommendationTitle(item.recommendation);
+                const recommendation = recommendationsById.get(item.recommendationId) ?? item.recommendation;
                 return (
                   <div className="list-row community-row" key={item.recommendationId}>
                     <div className="community-card-header">
                       <strong>{title}</strong>
-                      <StarRating value={recommendationDisplayRating(item.recommendation)} />
+                      <StarRating value={recommendationDisplayRating(recommendation)} />
                     </div>
                     {localUploadSummary(item) && <span>{localUploadSummary(item)}</span>}
                     <span>{recommendationBagSummary(item.recommendation)}</span>

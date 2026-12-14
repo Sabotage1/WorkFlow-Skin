@@ -10,8 +10,8 @@ WorkFlow Companion brings the shot planner, live extraction, shot reviews, coffe
 bags, and the visual profile editor to your phone. The web app runs from Decaid
 on your local Wi-Fi and requires no app store installation.
 
-- [WorkFlow Skin v0.7.1 release](https://github.com/Sabotage1/WorkFlow-Skin/releases/tag/v0.7.1)
-- [Download the installable skin ZIP](https://github.com/Sabotage1/WorkFlow-Skin/releases/download/v0.7.1/workflow-skin.zip)
+- [WorkFlow Skin v0.7.2 release](https://github.com/Sabotage1/WorkFlow-Skin/releases/tag/v0.7.2)
+- [Download the installable skin ZIP](https://github.com/Sabotage1/WorkFlow-Skin/releases/download/v0.7.2/workflow-skin.zip)
 - [Companion setup, features, and screenshots](docs/releases/workflow-0.7.0.md)
 
 ## WorkFlow Companion
@@ -31,10 +31,12 @@ shared with the tablet. From **Bags**, you can also photograph a label with your
 phone and use the Gemini key configured on the tablet to fill in the details.
 
 From **Profiles → Upload profile**, choose a Decent JSON or TCL profile file
-on your phone to save it to the tablet. Use **Profiles → Community** to find
-and add a shared profile. Tap **Send** to prepare a saved profile for the next
-brew. Both screens show the measured group temperature at idle and show the
-measured and target temperatures while heating.
+on your phone to save it to the tablet. In **Profiles → Community**, tap a
+recommendation to see its coffee, grinder, recipe, and shared shot data.
+You can see the uploader's score and community ratings, and your own rank
+syncs with the tablet. Add a shared profile and tap **Send** to prepare it
+for the next brew. Both screens show the measured group temperature at idle
+and show the measured and target temperatures while heating.
 
 | Shot Planner | Shot Review | Visual profile editor |
 | --- | --- | --- |
