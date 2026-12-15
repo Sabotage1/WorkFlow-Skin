@@ -204,7 +204,7 @@ The Profiles page lets users:
 - Choose a startup profile.
 - Enable or disable post-shot review behavior per profile.
 - Mark profiles as milk-focused and configure steam timers.
-- Save dose and yield from Brew per profile; switching profiles and startup selection restore the saved recipe.
+- Save dose, yield and brew temperature from Brew per profile. Changing the temperature moves every step by the same amount and leaves the profile itself unchanged; switching profiles and startup selection restore the saved recipe.
 - Set each profile’s Atom65 grinder dose choice: leave unchanged (default), follow the Brew coffee dose, or use a fixed grind weight.
 
 For grinder choices, open **Profiles → Grinder dose** next to the recipe, choose a mode and save. This requires **Atom65 Profile Sync 0.1.1 or later**, connected through Decaid. Choices are stored by the driver per physical grinder and recipe, including across restarts. Editing an inactive recipe’s choice does not select it or send its dose; selecting an enabled recipe updates CUSTOM. A renamed or edited recipe requires a new opt-in. Fixed grinder weights leave the Brew dose unchanged. Driver pauses remain in effect.
