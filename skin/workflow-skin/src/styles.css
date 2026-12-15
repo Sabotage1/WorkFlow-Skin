@@ -3684,6 +3684,11 @@ textarea {
   min-width: 0;
 }
 .brew-main-area[data-single-column] { grid-template-columns: minmax(0, 1fr); }
+.brew-full-width { display: grid; gap: 12px; min-width: 0; }
+.brew-full-width > div { min-width: 0; }
+.brew-home .brew-full-width .preset-grid { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+.brew-full-width-toggle { flex: none; min-height: 44px; }
+.brew-home .brew-full-width-toggle[aria-pressed="true"], .apple-skin .brew-home .brew-full-width-toggle[aria-pressed="true"] { border-color: var(--skin-accent); background: color-mix(in srgb, var(--skin-accent) 18%, var(--skin-surface)); color: var(--skin-accent); }
 .brew-main-column { display: grid; gap: 12px; align-content: start; min-width: 0; }
 .brew-main-card, .brew-main-card-content { min-width: 0; }
 .brew-main-area[data-editing] .brew-main-card {
@@ -3786,6 +3791,15 @@ textarea {
 .bag-picker-trigger { flex: 1 1 0; width: 100%; }
 .bag-picker-trigger:not([aria-disabled="true"]), button.bag-list-row:not(:disabled) { cursor: pointer; }
 .bag-picker-trigger > strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brew-full-width .bag-picker-trigger { align-self: stretch; }
+.brew-recipe-inline { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; padding-block: 8px; }
+.brew-recipe-inline label { flex: 1 1 80px; min-width: 0; display: grid; gap: 4px; color: var(--skin-muted); }
+.brew-recipe-inline input { width: 100%; min-height: 48px; color: var(--skin-text); font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.brew-recipe-inline button { flex: none; min-height: 48px; }
+.labelled-values { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 4px 32px; }
+.labelled-values > span { display: grid; min-width: 0; }
+.labelled-values small { color: var(--skin-muted); }
+.labelled-values strong { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .bag-picker-trigger > svg, .bag-list-row > svg { flex: none; color: var(--skin-accent); }
 .bag-picker-trigger .bag-artwork { width: 36px; height: 36px; flex-basis: 36px; border-radius: 8px; }
 .bag-picker-trigger .bag-artwork img, .bag-list-row .bag-artwork img { object-fit: contain; }
