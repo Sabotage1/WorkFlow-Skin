@@ -94,6 +94,8 @@ export interface SkinSettings {
   menuCollapsed: boolean;
   /** Collapse the sidebar while a shot is pulling; it expands again when the shot ends. */
   autoCollapseMenuWhenPulling?: boolean;
+  /** Open Brew instead of Review when a shot finishes. */
+  returnToBrewAfterShot?: boolean;
   mainMenuItems: MainMenuItemId[];
   hiddenMainMenuItemIds: MainMenuItemId[];
   menuLayout: MenuLayout;
@@ -495,6 +497,7 @@ export function normalizeSkinSettings(value: unknown): SkinSettings {
     skinTitle: typeof value.skinTitle === "string" && value.skinTitle.trim() ? value.skinTitle.trim() : "WorkFlow",
     menuCollapsed: typeof value.menuCollapsed === "boolean" ? value.menuCollapsed : false,
     autoCollapseMenuWhenPulling: value.autoCollapseMenuWhenPulling === true,
+    ...(value.returnToBrewAfterShot === true ? { returnToBrewAfterShot: true } : {}),
     mainMenuItems,
     hiddenMainMenuItemIds,
     menuLayout: normalizeMenuLayout(value.menuLayout, visibleMainMenuItems({ mainMenuItems, hiddenMainMenuItemIds }),
