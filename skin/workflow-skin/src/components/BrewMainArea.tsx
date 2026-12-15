@@ -21,11 +21,13 @@ type Drag = {
   target?: Destination;
 };
 
-export function BrewMainArea({ layout, renderCard, onChange, onRemove }: {
+export function BrewMainArea({ layout, renderCard, onChange, onRemove, fullWidthCards = [], onToggleFullWidth }: {
   layout: BrewMainLayout;
   renderCard: (card: BrewMainCard) => ReactNode;
   onChange?: (layout: BrewMainLayout) => void;
   onRemove?: (card: BrewMainCard) => void;
+  fullWidthCards?: BrewMainCard[];
+  onToggleFullWidth?: (card: BrewMainCard) => void;
 }) {
   const areaRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<Drag | null>(null);
@@ -154,6 +156,9 @@ export function BrewMainArea({ layout, renderCard, onChange, onRemove }: {
               <Grip size={18} aria-hidden="true" />
             </button>
             <strong>{BREW_MAIN_CARDS[card]}</strong>
+            {onToggleFullWidth && <button type="button" className="ghost-button compact-button brew-full-width-toggle"
+              aria-label={`Show ${BREW_MAIN_CARDS[card]} full width`} aria-pressed={fullWidthCards.includes(card)}
+              onClick={() => onToggleFullWidth(card)}>Full width</button>}
             <button type="button" className="brew-main-remove ghost-button" aria-label={`Remove ${BREW_MAIN_CARDS[card]}`}
               onClick={() => onRemove?.(card)}><X size={16} aria-hidden="true" /></button>
           </div>}
