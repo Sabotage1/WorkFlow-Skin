@@ -754,6 +754,8 @@ export function App() {
   const [communityInitialDraft, setCommunityInitialDraft] = useState<Partial<UploadDraft> | null>(null);
   const [drinkWorkflowRun, setDrinkWorkflowRun] = useState<DrinkWorkflowRunState>(IDLE_DRINK_WORKFLOW_RUN);
   const [selectedPresetWorkflowId, setSelectedPresetWorkflowId] = useState<string | undefined>();
+  const [pendingSteamFlow, setPendingSteamFlow] = useState<number | undefined>();
+  const steamFlowRequestRef = useRef(0);
   const [presetEditorMode, setPresetEditorMode] = useState<"profile" | "workflow" | "combo">("profile");
   const [choosingComboId, setChoosingComboId] = useState<string>();
   const [selectedComboId, setSelectedComboId] = useState<string>();
@@ -3334,6 +3336,24 @@ export function App() {
     }
   };
 
+  const changeSteamFlow = async (flow: number) => {
+    const request = ++steamFlowRequestRef.current;
+    const isLatest = () => request === steamFlowRequestRef.current;
+    setPendingSteamFlow(flow);
+    try {
+      // The machine setting applies at once, even while steaming. The workflow
+      // keeps the choice, because Decaid applies it again after a reconnect.
+      await api.updateMachineSettings({ steamFlow: flow });
+      if (!isLatest()) return;
+      const updated = await api.updateWorkflow({ steamSettings: { flow } });
+      if (isLatest()) data.setWorkflow(updated);
+    } catch (error) {
+      if (isLatest()) setStatus({ type: "error", message: `Could not change steam power: ${errorMessage(error)}` });
+    } finally {
+      if (isLatest()) setPendingSteamFlow(undefined);
+    }
+  };
+
   const toggleSteam = async () => {
     if (steamActive || steamCountdown.armed) {
       steamCountdown.disarm();
@@ -3986,6 +4006,7 @@ export function App() {
     fontSize: `${data.settings.skinFontScale}%`
   } as CSSProperties;
 
+  const steamFlow = pendingSteamFlow ?? data.workflow.steamSettings?.flow;
   // The sidebar collapses while a shot pulls when that setting is on. This does not change the saved preference.
   const menuCollapsed = data.settings.menuCollapsed || (data.settings.autoCollapseMenuWhenPulling === true && brewingCoffee);
   return (
@@ -3993,6 +4014,7 @@ export function App() {
       {!editingSlot && notifications}
       <SteamPopup visible={page !== "steam" && steamActive} appearance={data.settings.brewHome}
         flowing={steamFlowing} timing={steamTiming} timers={steamTimers} countdown={steamCountdown}
+        steamFlow={steamFlow} onSteamFlow={(flow) => void changeSteamFlow(flow)}
         onOpenSteam={() => navigateFromMenu("steam")} />
       {waterLow && waterRefillVisible && !waterRefillAcknowledged && !waterRefillAlertSuppressed && (
         <WaterRefillOverlay detail={waterLowDetail} onConfirm={confirmWaterRefill} />
@@ -4249,6 +4271,8 @@ export function App() {
             }}
             steamActive={steamActive}
             steamFlowing={steamFlowing}
+            steamFlow={steamFlow}
+            onSteamFlow={(flow) => void changeSteamFlow(flow)}
             station={<BrewStation appearance={data.settings.brewHome} label="Steam station" steamFlowing={steamFlowing} steamTiming={steamTiming} />}
             steamHistory={data.steams ?? []}
           />
