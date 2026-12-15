@@ -608,6 +608,14 @@ export function SettingsPage({
             />
             Collapse the sidebar while a shot is pulling
           </label>
+          <label className="inline-toggle">
+            <input
+              type="checkbox"
+              checked={draftSettings.returnToBrewAfterShot === true}
+              onChange={(event) => updateDraftSettings({ returnToBrewAfterShot: event.target.checked })}
+            />
+            Return to Brew after a shot instead of opening Review
+          </label>
           {usageReporting && <div>
             <label className="inline-toggle">
               <input type="checkbox"
