@@ -86,6 +86,12 @@ function normalizeBrewMainLayout(value: unknown, widgets: HomeWidget[]): BrewMai
   return { left: left.filter(valid), right: right.filter(valid) };
 }
 
+function normalizeFullWidthCards(value: unknown): BrewMainCard[] {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.filter((card): card is BrewMainCard =>
+    typeof card === "string" && Object.prototype.hasOwnProperty.call(BREW_MAIN_CARDS, card)))];
+}
+
 export type LiveBagField = keyof typeof LIVE_BAG_FIELDS;
 export type MachineModel = "de1" | "bengle";
 export type MachineFinish = keyof typeof MACHINE_FINISHES;
@@ -97,6 +103,8 @@ export type BrewHomeSettings = {
   gaugeRanges: BrewGaugeRanges;
   bagGuidanceDocked?: boolean;
   mainLayout?: BrewMainLayout;
+  /** Main cards shown above the columns, in this order. They keep their place in mainLayout. */
+  fullWidthCards?: BrewMainCard[];
   widgetLayouts?: { home?: WidgetLayouts<HomeWidget>; live?: WidgetLayouts<BrewGauge> };
   liveBagFields: LiveBagField[];
   model: MachineModel;
@@ -155,8 +163,10 @@ export function normalizeBrewHome(value: unknown, gaugeModel?: MachineModel): Br
   const homeLayout = normalizeWidgetLayouts(layouts?.home, Object.keys(HOME_WIDGETS) as HomeWidget[], (id) => HOME_WIDGET_SIZES[id]);
   const liveLayout = normalizeWidgetLayouts(layouts?.live, BREW_GAUGE_IDS, () => GAUGE_WIDGET_SIZE);
   const mainLayout = normalizeBrewMainLayout(home.mainLayout, widgets);
+  const fullWidthCards = normalizeFullWidthCards(home.fullWidthCards);
   return { widgets, liveBagFields, ...normalizeBrewGauges(home.liveWidgets, home.gaugeRanges, gaugeModel),
     ...(mainLayout ? { mainLayout } : {}),
+    ...(fullWidthCards.length ? { fullWidthCards } : {}),
     ...(home.bagGuidanceDocked === false ? { bagGuidanceDocked: false } : {}),
     ...(homeLayout || liveLayout ? { widgetLayouts: { home: homeLayout, live: liveLayout } } : {}),
     model: home.model === "bengle" ? "bengle" : "de1", finish, benglePanel,
