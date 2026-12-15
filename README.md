@@ -183,7 +183,9 @@ Brew keeps presets, the current bag and the next recipe together. Open
 shown during brewing. Use **Arrange** to move and resize home widgets and pinned
 brew gauges on a grid, then choose **Save home**. The current bag and its artwork
 sit beneath the machine. If Bag guidance is enabled, it appears below the bag by
-default and can be moved into the widget grid from **Arrange**.
+default and can be moved into the widget grid from **Arrange**. Choose **Full
+width** on a card in **Arrange** to show it above the columns. At full width, the
+current bag lists its roaster and name, and dose, ratio and yield can be edited directly.
 
 During extraction, the machine illustration shows a pour and live pressure, flow,
 and temperature traces on its tablet. Cup fill uses measured weight when available
