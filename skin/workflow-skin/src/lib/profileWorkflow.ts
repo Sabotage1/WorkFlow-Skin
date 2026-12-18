@@ -1,15 +1,40 @@
-import type { JsonMap, ProfileRecord, Workflow } from "../api/types";
+import type { JsonMap, Profile, ProfileRecord, Workflow } from "../api/types";
 import type { ProfileWorkflowSettings } from "../state/skinSettings";
+import { MAX_STEP_TEMPERATURE, profileNumber } from "./profileEditor";
 
 function isJsonMap(value: unknown): value is JsonMap {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
+}
+
+const roundTemperature = (value: number) => Math.round(value * 10) / 10;
+
+/** The temperature of the first step, shown as the brew temperature. */
+export function brewTemperature(profile?: Profile): number | undefined {
+  const temperature = profileNumber(profile?.steps?.[0]?.temperature);
+  return temperature === undefined ? undefined : roundTemperature(temperature);
+}
+
+export function temperatureOffsetFor(profile: Profile, temperature: number): number {
+  return roundTemperature(temperature - (brewTemperature(profile) ?? temperature));
+}
+
+export function profileWithTemperatureOffset(profile: Profile, offset = 0): Profile {
+  if (!offset || !profile.steps) return profile;
+  return {
+    ...profile,
+    steps: profile.steps.map((step) => {
+      const temperature = profileNumber(step.temperature);
+      return temperature === undefined ? step
+        : { ...step, temperature: Math.min(MAX_STEP_TEMPERATURE, Math.max(0, roundTemperature(temperature + offset))) };
+    })
+  };
 }
 
 export function workflowForSelectedProfile(workflow: Workflow, profile: ProfileRecord, settings?: ProfileWorkflowSettings): Workflow {
   const extras = workflow.context?.extras ?? {};
   const workflowSkin = isJsonMap(extras.workflowSkin) ? extras.workflowSkin : {};
   return {
-    profile: profile.profile,
+    profile: profileWithTemperatureOffset(profile.profile, settings?.brewRecipe?.temperatureOffset),
     context: {
       ...workflow.context,
       ...(settings?.brewRecipe ? { targetDoseWeight: settings.brewRecipe.dose, targetYield: settings.brewRecipe.yield } : {}),

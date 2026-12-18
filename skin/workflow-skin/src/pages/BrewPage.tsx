@@ -19,6 +19,7 @@ import { BREW_GAUGES, gaugeRangeError } from "../lib/brewGauges";
 import { drinkWorkflowStepLabel, drinkWorkflowStepSummary, type DrinkWorkflow } from "../lib/drinkWorkflows";
 import { recommendProfiles } from "../lib/recommendations";
 import { grindSizeFromShot, previousFiveForBag, shotContext, shotStats } from "../lib/shotStats";
+import { brewTemperature } from "../lib/profileWorkflow";
 import { selectedProfileIdFromWorkflow } from "../lib/workflowRouting";
 import { HOME_WIDGET_SIZES } from "../lib/widgetLayout";
 import { isProfileShown, visiblePresetSlots, type SkinSettings } from "../state/skinSettings";
@@ -53,7 +54,7 @@ function recipeRatio(dose: number | undefined, targetYield: number | undefined):
   return dose && targetYield ? targetYield / dose : DEFAULT_BREW_RATIO;
 }
 
-function initialRecipe(workflow: Workflow): { dose: string; yield: string; ratio: string } {
+function initialRecipe(workflow: Workflow): { dose: string; yield: string; ratio: string; temperature: string } {
   const contextDose = workflow.context?.targetDoseWeight;
   const contextYield = workflow.context?.targetYield ?? workflow.profile?.target_weight;
   const dose = typeof contextDose === "number" && Number.isFinite(contextDose) ? contextDose : undefined;
@@ -62,7 +63,8 @@ function initialRecipe(workflow: Workflow): { dose: string; yield: string; ratio
   return {
     dose: formatInputNumber(dose),
     yield: formatInputNumber(targetYield ?? (dose ? dose * ratio : undefined)),
-    ratio: formatRatioValue(ratio)
+    ratio: formatRatioValue(ratio),
+    temperature: formatInputNumber(brewTemperature(workflow.profile))
   };
 }
 
@@ -141,7 +143,7 @@ export function BrewPage({
   onActivateDrinkWorkflow?: (workflow: DrinkWorkflow) => void;
   onSelectCombo?: (combo: Combo) => void;
   onEditSlot: (index: number) => void;
-  onUpdateRecipe?: (recipe: { dose?: number; yield?: number }) => Promise<void> | void;
+  onUpdateRecipe?: (recipe: { dose?: number; yield?: number; temperature?: number }) => Promise<void> | void;
   onSelectBag?: (bagId: string) => Promise<void> | void;
   grindSetting?: { value: string; onChange: (grind: string) => void };
   bagHistory?: Omit<ComponentProps<typeof BagHistory>, "bag" | "openShot">;
@@ -192,7 +194,7 @@ export function BrewPage({
   }).length : 0;
   const savedRecipe = initialRecipe(workflow);
   const recipe = recipeDraft?.profileId === selectedProfileId && recipeDraft ? recipeDraft : savedRecipe;
-  const { dose: doseText, yield: yieldText, ratio: ratioText } = recipe;
+  const { dose: doseText, yield: yieldText, ratio: ratioText, temperature: temperatureText } = recipe;
   const recommendations = recommendProfiles({
     profiles: shownProfiles,
     shots,
@@ -201,7 +203,7 @@ export function BrewPage({
     preferredEy: [settings.preferredEyMin ?? 18, settings.preferredEyMax ?? 23]
   });
 
-  useEffect(() => { setRecipeDraft(null); }, [selectedProfileId, savedRecipe.dose, savedRecipe.yield]);
+  useEffect(() => { setRecipeDraft(null); }, [selectedProfileId, savedRecipe.dose, savedRecipe.yield, savedRecipe.temperature]);
 
   useEffect(() => {
     if (!activeHomeEditor) {
@@ -222,21 +224,21 @@ export function BrewPage({
     const dose = cleanNumber(value);
     const ratio = cleanNumber(ratioText);
     const yieldValue = dose !== undefined && ratio !== undefined ? formatInputNumber(dose * ratio) : yieldText;
-    setRecipeDraft({ profileId: selectedProfileId, dose: value, yield: yieldValue, ratio: ratioText });
+    setRecipeDraft({ ...recipe, profileId: selectedProfileId, dose: value, yield: yieldValue, ratio: ratioText });
   };
 
   const updateRatio = (value: string) => {
     const dose = cleanNumber(doseText);
     const ratio = cleanNumber(value);
     const yieldValue = dose !== undefined && ratio !== undefined ? formatInputNumber(dose * ratio) : yieldText;
-    setRecipeDraft({ profileId: selectedProfileId, dose: doseText, yield: yieldValue, ratio: value });
+    setRecipeDraft({ ...recipe, profileId: selectedProfileId, dose: doseText, yield: yieldValue, ratio: value });
   };
 
   const updateYield = (value: string) => {
     const dose = cleanNumber(doseText);
     const targetYield = cleanNumber(value);
     const ratio = dose && targetYield !== undefined ? formatRatioValue(targetYield / dose) : ratioText;
-    setRecipeDraft({ profileId: selectedProfileId, dose: doseText, yield: value, ratio });
+    setRecipeDraft({ ...recipe, profileId: selectedProfileId, dose: doseText, yield: value, ratio });
   };
 
   const openHomeEditor = (editor: typeof homeEditor, trigger: HTMLButtonElement) => {
@@ -351,11 +353,22 @@ export function BrewPage({
   const yieldField = <label>Yield<input aria-label="Yield" inputMode="decimal" value={yieldText} onChange={(event) => updateYield(event.target.value)} /></label>;
   const ratioField = <label>Ratio<input aria-label="Ratio" type="number" min={0.1} step={0.1} inputMode="decimal"
     value={ratioText} onChange={(event) => updateRatio(event.target.value)} /></label>;
-  const recipeChanged = cleanNumber(doseText) !== cleanNumber(savedRecipe.dose) || cleanNumber(yieldText) !== cleanNumber(savedRecipe.yield);
+  const temperatureField = savedRecipe.temperature && <label>Temp °C
+    <input aria-label="Temperature" inputMode="decimal" value={temperatureText}
+      onChange={(event) => setRecipeDraft({ ...recipe, profileId: selectedProfileId, temperature: event.target.value })} />
+  </label>;
+  const recipeChanged = cleanNumber(doseText) !== cleanNumber(savedRecipe.dose) ||
+    cleanNumber(yieldText) !== cleanNumber(savedRecipe.yield) ||
+    cleanNumber(temperatureText) !== cleanNumber(savedRecipe.temperature);
   const saveRecipe = async () => {
     setSavingRecipe(true);
     try {
-      await onUpdateRecipe?.({ dose: cleanNumber(doseText), yield: cleanNumber(yieldText) });
+      const temperature = cleanNumber(temperatureText);
+      if (savedRecipe.temperature && temperatureText !== savedRecipe.temperature && temperature === undefined) {
+        onHomeEditorError?.("Enter a brew temperature from 20 to 105 °C.");
+        return;
+      }
+      await onUpdateRecipe?.({ dose: cleanNumber(doseText), yield: cleanNumber(yieldText), temperature });
       setRecipeDraft(null);
     } catch { /* The save handler displays the error. */ }
     finally { setSavingRecipe(false); }
@@ -365,7 +378,7 @@ export function BrewPage({
     <section className="brew-home-recipe" aria-label="Next shot">
       {isFullWidth("recipe") ? <form className="brew-recipe-inline" aria-label="Recipe" noValidate
         onSubmit={(event) => { event.preventDefault(); if (recipeChanged) void saveRecipe(); }}>
-        {doseField}{ratioField}{yieldField}
+        {doseField}{ratioField}{yieldField}{temperatureField}
         {recipeChanged && <button type="submit" className="primary-button">{savingRecipe ? "Saving recipe…" : "Save recipe"}</button>}
       </form> : <details className="brew-recipe-editor">
         <summary aria-label="Edit recipe">
@@ -373,7 +386,7 @@ export function BrewPage({
           <small>1:{savedRecipe.ratio}</small><ChevronDown size={16} aria-hidden="true" />
         </summary>
         <div className="brew-recipe-fields">
-          {doseField}{yieldField}{ratioField}
+          {doseField}{yieldField}{ratioField}{temperatureField}
           <button type="button" className="ghost-button compact-button" onClick={() => void saveRecipe()}>{savingRecipe ? "Saving recipe…" : "Save recipe"}</button>
         </div>
       </details>}

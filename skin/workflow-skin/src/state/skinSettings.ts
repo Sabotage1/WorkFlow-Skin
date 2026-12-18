@@ -16,6 +16,8 @@ export type SteamTimers = Record<string, number>;
 export interface BrewRecipe {
   dose: number;
   yield: number;
+  /** Degrees added to every step of the profile, so the profile itself stays unchanged. */
+  temperatureOffset?: number;
 }
 
 export interface ProfileWorkflowSettings {
@@ -471,7 +473,11 @@ function normalizeProfileWorkflows(value: unknown): Record<string, ProfileWorkfl
     const multiplier = flowMultiplier(workflow.flowMultiplier);
     const brewRecipe = isPlainRecord(recipe) && typeof recipe.dose === "number" && Number.isFinite(recipe.dose) && recipe.dose > 0 &&
       typeof recipe.yield === "number" && Number.isFinite(recipe.yield) && recipe.yield > 0
-      ? { dose: recipe.dose, yield: recipe.yield } : undefined;
+      ? {
+        dose: recipe.dose, yield: recipe.yield,
+        ...(typeof recipe.temperatureOffset === "number" && Number.isFinite(recipe.temperatureOffset) && recipe.temperatureOffset !== 0
+          ? { temperatureOffset: recipe.temperatureOffset } : {})
+      } : undefined;
     workflows[profileId] = {
       milkBased: workflow.milkBased,
       steamTimers: normalizeSteamTimers(workflow.steamTimers),

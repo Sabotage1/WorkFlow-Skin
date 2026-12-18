@@ -674,6 +674,36 @@ describe("App shell", () => {
     expect(screen.getByLabelText("Yield")).toHaveValue("40");
   });
 
+  it("saves a brew temperature with the recipe and applies it to every step of that profile only", async () => {
+    profiles = profiles.map((record, index) => index === 0
+      ? { ...record, profile: { ...record.profile, steps: [{ name: "Fill", temperature: 92 }, { name: "Pour", temperature: 91 }] } } : record);
+    const fetchState = mockReaFetch({
+      ...initialSettings,
+      presetSlots: [{ label: "Light", profileId: "p1" }, { label: "Sweet", profileId: "p2" }]
+    }, { workflow: { profile: profiles[0].profile, context: { targetDoseWeight: 18, targetYield: 36, extras: { workflowSkin: { selectedProfileId: "p1" } } } } });
+    render(<App />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Light Blooming" })).toHaveAttribute("aria-current", "true"));
+    await openBrewEditing("Edit recipe");
+    const temperatures = () => (fetchState.workflow as { profile?: { steps?: Array<{ temperature?: number }> } }).profile?.steps?.map((step) => step.temperature);
+    expect(screen.getByLabelText("Temperature")).toHaveValue("92");
+    fireEvent.change(screen.getByLabelText("Temperature"), { target: { value: "9" } });
+    await userEvent.click(screen.getByRole("button", { name: "Save recipe" }));
+    expect(await screen.findByText(/Enter a temperature from 20 to 105/)).toBeInTheDocument();
+    expect(temperatures()).toEqual([92, 91]);
+    fireEvent.change(screen.getByLabelText("Temperature"), { target: { value: "90" } });
+    await userEvent.click(screen.getByRole("button", { name: "Save recipe" }));
+    await waitFor(() => expect(fetchState.savedSettings.profileWorkflows.p1).toMatchObject({ brewRecipe: { dose: 18, yield: 36, temperatureOffset: -2 } }));
+    expect(temperatures()).toEqual([90, 89]);
+    fireEvent.change(screen.getByLabelText("Dose"), { target: { value: "19" } });
+    await userEvent.click(screen.getByRole("button", { name: "Save recipe" }));
+    await waitFor(() => expect(fetchState.savedSettings.profileWorkflows.p1).toMatchObject({ brewRecipe: { dose: 19, temperatureOffset: -2 } }));
+    await userEvent.click(screen.getByRole("button", { name: "Sweet Classic" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Sweet Classic" })).toHaveAttribute("aria-current", "true"));
+    await userEvent.click(screen.getByRole("button", { name: "Light Blooming" }));
+    await waitFor(() => expect(temperatures()).toEqual([90, 89]));
+    await waitFor(() => expect(screen.getByLabelText("Temperature")).toHaveValue("90"));
+  });
+
   it("restores the startup profile's saved recipe even when its profile is already selected", async () => {
     const fetchState = mockReaFetch({
       ...initialSettings, startupProfileId: "p1",

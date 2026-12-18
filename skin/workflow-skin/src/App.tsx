@@ -89,7 +89,7 @@ import { isActiveShotLifecycle, isFinishedShotLifecycle } from "./lib/shotLifecy
 import { grindSizeFromShot, shotStats } from "./lib/shotStats";
 import { lastGrindForBagAndProfile, profileKeyForWorkflow } from "./lib/grindMemory";
 import { resolveDisplayedProfileId, selectedProfileIdFromWorkflow } from "./lib/workflowRouting";
-import { wifeModeRecipeSnapshot, withWifeModeRecipeSnapshot, workflowForSelectedProfile, workflowNeedsScale } from "./lib/profileWorkflow";
+import { brewTemperature, profileWithTemperatureOffset, temperatureOffsetFor, wifeModeRecipeSnapshot, withWifeModeRecipeSnapshot, workflowForSelectedProfile, workflowNeedsScale } from "./lib/profileWorkflow";
 import { BagsPage } from "./pages/BagsPage";
 import { BrewPage } from "./pages/BrewPage";
 import { CombosPage } from "./pages/CombosPage";
@@ -1756,6 +1756,7 @@ export function App() {
       const matchesOverrides = (candidate: Workflow) => Object.entries(overrides).every(([key, value]) =>
         candidate.context?.[key as keyof WorkflowContext] === value);
       const needsRecipeUpdate = !matchesProfile(workflow) ||
+        (startupProfile !== undefined && brewTemperature(workflow.profile) !== brewTemperature(startupWorkflow.profile)) ||
         workflow.context?.targetDoseWeight !== startupWorkflow.context?.targetDoseWeight || workflow.context?.targetYield !== startupWorkflow.context?.targetYield;
       if (wifeMode && (needsRecipeUpdate || snapshot)) {
         const previous = snapshot ?? { profileId: currentProfileId, dose: workflow.context?.targetDoseWeight, yield: workflow.context?.targetYield };
@@ -4168,23 +4169,31 @@ export function App() {
                 throw error;
               }
             }}
-            onUpdateRecipe={async ({ dose, yield: targetYield }) => {
+            onUpdateRecipe={async ({ dose, yield: targetYield, temperature: enteredTemperature }) => {
+              const temperature = enteredTemperature === undefined ? undefined : Math.round(enteredTemperature * 10) / 10;
               setStatus(null);
               try {
                 if (!dose || dose <= 0 || !Number.isFinite(dose) || !targetYield || targetYield <= 0 || !Number.isFinite(targetYield)) throw new Error("Enter a positive dose and yield before saving.");
                 const workflow = ((wifeMode || wifeModeDisabled) ? await settleWifeModeWorkflow() : undefined) ?? displayWorkflow;
                 const profileId = selectedProfileIdFromWorkflow(workflow, data.profiles);
                 if (!profileId) throw new Error("Select a profile before saving its recipe.");
+                const profile = data.profiles.find(({ id }) => id === profileId)?.profile;
+                const previousRecipe = data.settings.profileWorkflows[profileId]?.brewRecipe;
+                const temperatureChanged = profile !== undefined && temperature !== brewTemperature(workflow.profile);
+                if (temperatureChanged && (temperature === undefined || temperature < 20 || temperature > 105)) throw new Error("Enter a temperature from 20 to 105 °C before saving.");
+                const temperatureOffset = temperatureChanged ? temperatureOffsetFor(profile, temperature!) : previousRecipe?.temperatureOffset;
                 const updated = await api.updateWorkflow({
+                  ...(temperatureChanged ? { profile: profileWithTemperatureOffset(profile, temperatureOffset) } : {}),
                   context: { ...workflow.context, targetDoseWeight: dose, targetYield }
                 });
+                if (temperatureChanged && brewTemperature(updated.profile) !== temperature) throw new Error("The app has not confirmed the new temperature. Try saving again.");
                 if (updated.context?.targetDoseWeight !== dose || updated.context?.targetYield !== targetYield) throw new Error("The app has not confirmed the new dose and yield. Try saving again.");
                 data.setWorkflow({ ...workflow, ...updated });
                 await data.persistSettings({
                   ...data.settings,
                   profileWorkflows: {
                     ...data.settings.profileWorkflows,
-                    [profileId]: { ...profileWorkflowFor(data.settings, profileId), brewRecipe: { dose, yield: targetYield } }
+                    [profileId]: { ...profileWorkflowFor(data.settings, profileId), brewRecipe: { dose, yield: targetYield, ...(temperatureOffset ? { temperatureOffset } : {}) } }
                   }
                 });
                 setStatus({ type: "success", message: "Recipe saved for this profile." });
