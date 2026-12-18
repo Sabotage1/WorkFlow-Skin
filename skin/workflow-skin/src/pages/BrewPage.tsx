@@ -179,6 +179,8 @@ export function BrewPage({
     layoutHome.widgets.includes("bag-guide") && layoutHome.bagGuidanceDocked !== false;
   const gridWidgets = layoutHome.widgets.filter((widget) => !mainCards.includes(widget) && (widget !== "bag-guide" || !dockedGuidance));
   const arrangingMain = activeHomeEditor === "layout" && layoutKind === "main";
+  const fullWidthCards = (layoutHome.fullWidthCards ?? []).filter((card) => mainCards.includes(card));
+  const isFullWidth = (card: BrewMainCard) => !arrangingMain && fullWidthCards.includes(card);
   const widgetModel = gaugeModel ?? (homeDraft ?? home).model;
   const latestShot = shots[0];
   const latestStats = latestShot ? shotStats(latestShot) : null;
@@ -199,7 +201,7 @@ export function BrewPage({
     preferredEy: [settings.preferredEyMin ?? 18, settings.preferredEyMax ?? 23]
   });
 
-  useEffect(() => { setRecipeDraft(null); }, [selectedProfileId]);
+  useEffect(() => { setRecipeDraft(null); }, [selectedProfileId, savedRecipe.dose, savedRecipe.yield]);
 
   useEffect(() => {
     if (!activeHomeEditor) {
@@ -278,7 +280,16 @@ export function BrewPage({
       const widgets = isHomeWidget(card)
         ? added ? [...new Set([...current.widgets, card])] : current.widgets.filter((id) => id !== card)
         : current.widgets;
-      return { ...current, mainLayout: { left, right }, widgets };
+      const fullWidthCards = current.fullWidthCards?.filter((id) => id !== card);
+      return { ...current, mainLayout: { left, right }, widgets, fullWidthCards };
+    });
+  }
+
+  function toggleFullWidth(card: BrewMainCard) {
+    setHomeDraft((current) => {
+      if (!current) return current;
+      const cards = current.fullWidthCards ?? [];
+      return { ...current, fullWidthCards: cards.includes(card) ? cards.filter((id) => id !== card) : [...cards, card] };
     });
   }
   const editorActions = <div className="recipe-actions">
@@ -336,28 +347,36 @@ export function BrewPage({
     </section>
   </fieldset>;
 
+  const doseField = <label>Dose<input aria-label="Dose" inputMode="decimal" value={doseText} onChange={(event) => updateDose(event.target.value)} /></label>;
+  const yieldField = <label>Yield<input aria-label="Yield" inputMode="decimal" value={yieldText} onChange={(event) => updateYield(event.target.value)} /></label>;
+  const ratioField = <label>Ratio<input aria-label="Ratio" type="number" min={0.1} step={0.1} inputMode="decimal"
+    value={ratioText} onChange={(event) => updateRatio(event.target.value)} /></label>;
+  const recipeChanged = cleanNumber(doseText) !== cleanNumber(savedRecipe.dose) || cleanNumber(yieldText) !== cleanNumber(savedRecipe.yield);
+  const saveRecipe = async () => {
+    setSavingRecipe(true);
+    try {
+      await onUpdateRecipe?.({ dose: cleanNumber(doseText), yield: cleanNumber(yieldText) });
+      setRecipeDraft(null);
+    } catch { /* The save handler displays the error. */ }
+    finally { setSavingRecipe(false); }
+  };
+
   const recipeCard = <fieldset className="brew-home-controls" disabled={savingRecipe || applyingCombo}>
     <section className="brew-home-recipe" aria-label="Next shot">
-      <details className="brew-recipe-editor">
+      {isFullWidth("recipe") ? <form className="brew-recipe-inline" aria-label="Recipe" noValidate
+        onSubmit={(event) => { event.preventDefault(); if (recipeChanged) void saveRecipe(); }}>
+        {doseField}{ratioField}{yieldField}
+        {recipeChanged && <button type="submit" className="primary-button">{savingRecipe ? "Saving recipe…" : "Save recipe"}</button>}
+      </form> : <details className="brew-recipe-editor">
         <summary aria-label="Edit recipe">
           <span>Recipe</span><strong>{savedRecipe.dose || "—"} g in → {savedRecipe.yield || "—"} g out</strong>
           <small>1:{savedRecipe.ratio}</small><ChevronDown size={16} aria-hidden="true" />
         </summary>
         <div className="brew-recipe-fields">
-          <label>Dose<input aria-label="Dose" inputMode="decimal" value={doseText} onChange={(event) => updateDose(event.target.value)} /></label>
-          <label>Yield<input aria-label="Yield" inputMode="decimal" value={yieldText} onChange={(event) => updateYield(event.target.value)} /></label>
-          <label>Ratio<input aria-label="Ratio" type="number" min={0.1} step={0.1} inputMode="decimal"
-            value={ratioText} onChange={(event) => updateRatio(event.target.value)} /></label>
-          <button type="button" className="ghost-button compact-button" onClick={async () => {
-            setSavingRecipe(true);
-            try {
-              await onUpdateRecipe?.({ dose: cleanNumber(doseText), yield: cleanNumber(yieldText) });
-              setRecipeDraft(null);
-            } catch { /* The save handler displays the error. */ }
-            finally { setSavingRecipe(false); }
-          }}>{savingRecipe ? "Saving recipe…" : "Save recipe"}</button>
+          {doseField}{yieldField}{ratioField}
+          <button type="button" className="ghost-button compact-button" onClick={() => void saveRecipe()}>{savingRecipe ? "Saving recipe…" : "Save recipe"}</button>
         </div>
-      </details>
+      </details>}
     </section>
   </fieldset>;
 
@@ -366,9 +385,9 @@ export function BrewPage({
     action={arrangingMain ? undefined : homeActions} />;
 
   const bagCard = <section className="brew-home-bag" aria-label="Current bag">
-    <span className="brew-current-bag-label">Current bag</span>
+    {!(isFullWidth("current-bag") && selectedBag) && <span className="brew-current-bag-label">Current bag</span>}
     <div className="brew-current-bag-selection">
-      <BagPicker bags={bags} value={selectedBag?.id ?? ""} label="Current bag" onSelect={onSelectBag} />
+      <BagPicker bags={bags} value={selectedBag?.id ?? ""} label="Current bag" showRoaster={isFullWidth("current-bag")} onSelect={onSelectBag} />
       {bagHistory && <button type="button" className="ghost-button compact-button" aria-label="Bag history"
         disabled={!selectedBag} aria-expanded={historyOpen} aria-controls={historyOpen ? bagHistoryId : undefined}
         onClick={() => setShowBagHistory((open) => !open)}>
@@ -400,13 +419,21 @@ export function BrewPage({
 
   const builtInCards = { presets: presetsCard, recipe: recipeCard, machine: machineCard, "current-bag": bagCard };
   const renderMainCard = (card: BrewMainCard) => isHomeWidget(card) ? renderWidget(card, arrangingMain) : builtInCards[card];
-  const mainArea = <BrewMainArea layout={mainLayout} renderCard={renderMainCard}
+  const columnLayout = {
+    left: mainLayout.left.filter((card) => !isFullWidth(card)),
+    right: mainLayout.right.filter((card) => !isFullWidth(card))
+  };
+  const mainArea = <BrewMainArea layout={columnLayout} renderCard={renderMainCard}
+    fullWidthCards={fullWidthCards} onToggleFullWidth={arrangingMain ? toggleFullWidth : undefined}
     onChange={arrangingMain ? (layout) => setHomeDraft((current) => current && { ...current, mainLayout: layout }) : undefined}
     onRemove={arrangingMain ? (card) => changeMainCard(card, false) : undefined} />;
   const availableMainCards = (Object.keys(BREW_MAIN_CARDS) as BrewMainCard[]).filter((card) => !mainCards.includes(card));
 
   return <div className="brew-home">
     {!mainCards.includes("machine") && !arrangingMain && homeActions}
+    {!arrangingMain && fullWidthCards.length > 0 && <div className="brew-full-width">
+      {fullWidthCards.map((card) => <div key={card} data-full-width-card={card}>{renderMainCard(card)}</div>)}
+    </div>}
     {!arrangingMain && mainArea}
     {onSaveHome && homeDraft && homeEditor !== "layout" && <fieldset id="brew-customization" className="brew-customization-editor brew-customization"
       aria-labelledby="brew-customization-title" disabled={savingHome}>
@@ -456,7 +483,7 @@ export function BrewPage({
       </div>
       {layoutKind === "main" && <>
         <div className="brew-main-tools">
-          <p className="muted">Drag the handles to move cards between columns.</p>
+          <p className="muted">Drag the handles to move cards between columns. Full width cards appear above them.</p>
           <div className="brew-main-tools-actions">
             {dockedGuidance && <button type="button" className="ghost-button compact-button"
               onClick={() => changeMainCard("bag-guide", false)}>Remove Bag guidance</button>}

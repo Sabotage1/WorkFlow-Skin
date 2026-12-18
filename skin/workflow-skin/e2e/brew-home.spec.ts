@@ -216,6 +216,75 @@ test("keeps the current bag and its guidance beneath the machine on a short tabl
   expect(bagBounds.y).toBeGreaterThanOrEqual(stationBounds.y + stationBounds.height);
 });
 
+test("shows chosen Brew cards full width above the columns", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1006, height: 600 });
+  const api = await mockStation(page, { bag: { icon: "leaf" } });
+  await page.goto("/");
+  const bag = page.getByRole("region", { name: "Current bag", exact: true });
+  const recipe = page.getByRole("form", { name: "Recipe" });
+  const main = page.locator(".brew-main-area");
+  const arrange = page.getByRole("button", { name: "Arrange widgets" });
+  await expect(bag.getByText("Roaster", { exact: true })).toHaveCount(0);
+
+  await arrange.click();
+  for (const name of ["Show Current bag full width", "Show Recipe full width"]) {
+    const toggle = page.getByRole("button", { name });
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  }
+  await page.screenshot({ path: testInfo.outputPath("arrange-full-width.png"), fullPage: true });
+  await page.getByRole("button", { name: "Save home" }).click();
+  await expect.poll(() => api.home?.fullWidthCards).toEqual(["current-bag", "recipe"]);
+  await page.reload();
+
+  await expect(bag.getByText("Pilot", { exact: true })).toBeVisible();
+  await expect(bag.getByText("Current Halo bag", { exact: true })).toBeVisible();
+  const save = recipe.getByRole("button", { name: "Save recipe" });
+  await expect(recipe.getByLabel("Dose")).toHaveValue("18");
+  await expect(recipe.getByLabel("Ratio")).toHaveValue("2");
+  await expect(recipe.getByLabel("Yield")).toHaveValue("36");
+  await expect(save).toHaveCount(0);
+  await expect(main.locator('[data-main-card="current-bag"], [data-main-card="recipe"]')).toHaveCount(0);
+  const mainBounds = (await main.boundingBox())!;
+  const bagBounds = (await bag.boundingBox())!;
+  const recipeBounds = (await page.getByRole("region", { name: "Next shot" }).boundingBox())!;
+  expect(bagBounds.width).toBeCloseTo(mainBounds.width, 0);
+  expect(recipeBounds.width).toBeCloseTo(mainBounds.width, 0);
+  expect(recipeBounds.y).toBeGreaterThanOrEqual(bagBounds.y + bagBounds.height);
+  expect(mainBounds.y).toBeGreaterThanOrEqual(recipeBounds.y + recipeBounds.height);
+  await page.screenshot({ path: testInfo.outputPath("full-width.png") });
+  await recipe.getByLabel("Dose").fill("20");
+  await expect(recipe.getByLabel("Yield")).toHaveValue("40");
+  await expect(save).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("full-width-recipe-changed.png") });
+  await recipe.getByLabel("Dose").fill("18");
+  await expect(save).toHaveCount(0);
+
+  await page.setViewportSize({ width: 390, height: 680 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await arrange.click();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.getByRole("button", { name: "Show Current bag full width" }).click();
+  await page.getByRole("button", { name: "Remove Recipe", exact: true }).click();
+  await page.getByRole("button", { name: "Save home" }).click();
+  await expect(main.getByRole("region", { name: "Current bag" })).toBeVisible();
+  await expect(recipe).toHaveCount(0);
+  await expect.poll(() => api.home?.fullWidthCards).toBeUndefined();
+});
+
+test("shows presets and the machine full width", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1006, height: 900 });
+  await mockStation(page, { bag: { icon: "leaf" } });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Arrange widgets" }).click();
+  for (const card of ["Presets", "Machine"]) await page.getByRole("button", { name: `Show ${card} full width` }).click();
+  await page.getByRole("button", { name: "Save home" }).click();
+  await expect(page.locator(".brew-full-width").getByRole("region", { name: "Shot station" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Customize home" })).toHaveCount(1);
+  await page.screenshot({ path: testInfo.outputPath("full-width-presets-machine.png"), fullPage: true });
+});
+
 test("arranges main Brew cards by touch and saves added or removed cards", async ({ page, context }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   const api = await mockStation(page, { bag: { icon: "leaf" } });

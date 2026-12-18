@@ -41,6 +41,13 @@ describe("skin settings", () => {
     expect(normalizeBrewHome({ mainLayout: { left: [] } }).mainLayout).toBeUndefined();
   });
 
+  it("keeps known full-width Brew cards in order and omits an empty list", () => {
+    expect(normalizeBrewHome({ fullWidthCards: ["recipe", "unknown", "current-bag", "recipe", null] }).fullWidthCards)
+      .toEqual(["recipe", "current-bag"]);
+    expect(normalizeBrewHome({ fullWidthCards: [] }).fullWidthCards).toBeUndefined();
+    expect(normalizeBrewHome({ fullWidthCards: "recipe" }).fullWidthCards).toBeUndefined();
+  });
+
   it("keeps custom gauge zones inside espresso limits and preserves an empty live bag display", () => {
     const legacy = { gaugeRanges: {
       groupTemperature: { min: 75, max: 105, zones: [{ from: 75, to: 89, color: "#72acf2" }, { from: 89, to: 105, color: "#70d5a4" }] },

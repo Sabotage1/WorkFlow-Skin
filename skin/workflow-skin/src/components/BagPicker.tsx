@@ -8,13 +8,14 @@ type BagPickerProps = {
   bags: Bag[];
   label: string;
   emptyLabel?: string;
+  showRoaster?: boolean;
 } & (
   { multiple?: false; value: string; onSelect?: (bagId: string) => Promise<void> | void } |
   { multiple: true; value: string[]; onSelect: (bagIds: string[]) => void }
 );
 
 export function BagPicker(props: BagPickerProps) {
-  const { bags, label, emptyLabel = "No bag selected" } = props;
+  const { bags, label, emptyLabel = "No bag selected", showRoaster = false } = props;
   const id = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -61,7 +62,10 @@ export function BagPicker(props: BagPickerProps) {
         setOpen(true);
       }}>
       {selectedBag && <BagArtwork bag={selectedBag} />}
-      <strong>{selectedName}</strong>
+      {showRoaster && selectedBag ? <span className="labelled-values">
+        {selectedBag.roaster?.trim() && <span><small>Roaster</small><strong dir="auto">{selectedBag.roaster.trim()}</strong></span>}
+        <span><small>Bag name</small><strong dir="auto">{selectedBag.name?.trim() || selectedBag.bean?.trim() || "Unnamed bag"}</strong></span>
+      </span> : <strong>{selectedName}</strong>}
       <ChevronDown size={17} aria-hidden="true" />
     </button>
     {open && <dialog ref={dialogRef} id={id} className="bag-picker-dialog" aria-labelledby={`${id}-title`}
