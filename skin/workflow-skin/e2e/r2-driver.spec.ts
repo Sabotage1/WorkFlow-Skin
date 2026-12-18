@@ -20,7 +20,7 @@ test(`R2 ${scenario}: keeps diagnostics in logs and imports only completed readi
     presetSlots: [{ label: "Morning", profileId: "p1" }], shownProfileIds: ["p1"]
   };
   let savedAnnotations: Record<string, unknown> = {};
-  let sendLifecycle: (state: string) => void = () => {};
+  let sendLifecycle: ((state: string) => void) | undefined;
 
   await page.routeWebSocket("**/ws/v1/**", (socket) => {
     let timer: ReturnType<typeof setInterval> | undefined;
@@ -90,6 +90,7 @@ test(`R2 ${scenario}: keeps diagnostics in logs and imports only completed readi
 
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Live graph" })).toBeVisible();
+  await expect.poll(() => Boolean(sendLifecycle)).toBe(true);
   saved = true;
   mode = "idle";
   const reviewHeading = page.getByRole("heading", { name: "Shot Review" });
@@ -97,11 +98,12 @@ test(`R2 ${scenario}: keeps diagnostics in logs and imports only completed readi
     // Machine idle can reach the skin before the sequencer's stopping event.
     await expect(reviewHeading).toBeVisible();
   }
-  sendLifecycle("stopping");
+  if (scenario !== "offline") sendLifecycle?.("stopping");
   await expect(reviewHeading).toBeVisible();
   if (scenario !== "connected") {
     if (scenario === "offline") {
-      await page.clock.runFor(60_000);
+      await expect(page.getByRole("button", { name: "Save Review" })).toBeEnabled();
+      await page.clock.runFor(2_000);
       await page.getByText("Measurements and R2", { exact: true }).click();
       await page.getByRole("button", { name: "Read from R2" }).click();
       await expect.poll(() => logs.some((line) => line.includes('"event":"r2_read_skipped"'))).toBe(true);
