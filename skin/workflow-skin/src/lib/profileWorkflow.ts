@@ -1,5 +1,7 @@
 import type { JsonMap, Profile, ProfileRecord, Workflow } from "../api/types";
 import type { ProfileWorkflowSettings } from "../state/skinSettings";
+import { drinkDeviceResetPatch } from "./drinkWorkflowDeviceSettings";
+import type { DrinkWorkflow } from "./drinkWorkflows";
 import { MAX_STEP_TEMPERATURE, profileNumber } from "./profileEditor";
 
 function isJsonMap(value: unknown): value is JsonMap {
@@ -30,10 +32,13 @@ export function profileWithTemperatureOffset(profile: Profile, offset = 0): Prof
   };
 }
 
-export function workflowForSelectedProfile(workflow: Workflow, profile: ProfileRecord, settings?: ProfileWorkflowSettings): Workflow {
-  const extras = workflow.context?.extras ?? {};
+export function workflowForSelectedProfile(workflow: Workflow, profile: ProfileRecord, settings?: ProfileWorkflowSettings,
+  drinkWorkflows?: readonly DrinkWorkflow[]): Workflow {
+  const reset = drinkWorkflows ? drinkDeviceResetPatch(workflow, drinkWorkflows) : {};
+  const extras = reset.context?.extras ?? workflow.context?.extras ?? {};
   const workflowSkin = isJsonMap(extras.workflowSkin) ? extras.workflowSkin : {};
   return {
+    ...reset,
     profile: profileWithTemperatureOffset(profile.profile, settings?.brewRecipe?.temperatureOffset),
     context: {
       ...workflow.context,

@@ -3,6 +3,8 @@ import { expect, test, type Page } from "@playwright/test";
 async function mockSleepGateway(page: Page, { initialMode = "sleeping", wifeMode = false } = {}) {
   let mode = initialMode;
   let wakeRequests = 0;
+  let sleepRequests = 0;
+  const brightnessRequests: number[] = [];
   let stateConnected = true;
   let disconnectedReads = 0;
   let connectedReads = 0;
@@ -22,7 +24,7 @@ async function mockSleepGateway(page: Page, { initialMode = "sleeping", wifeMode
     const path = new URL(req.url()).pathname;
     let body: unknown = {};
     if (path === "/api/v1/machine/state/idle") { wakeRequests++; mode = "idle"; }
-    else if (path === "/api/v1/machine/state/sleeping") mode = "sleeping";
+    else if (path === "/api/v1/machine/state/sleeping") { sleepRequests++; mode = "sleeping"; }
     else if (path === "/api/v1/machine/state") {
       if (stateConnected) connectedReads++;
       else disconnectedReads++;
@@ -38,6 +40,11 @@ async function mockSleepGateway(page: Page, { initialMode = "sleeping", wifeMode
     }
     else if (path === "/api/v1/info") body = { version: "0.8.5" };
     else if (path === "/api/v1/settings") body = { gatewayMode: "tracking" };
+    else if (path === "/api/v1/display/brightness" && req.method() === "PUT") {
+      const { brightness } = req.postDataJSON();
+      brightnessRequests.push(brightness);
+      body = { brightness };
+    }
     else if (path.startsWith("/api/v1/display")) body = { brightness: 100 };
     else if (path === "/api/v1/store/workflow-skin/settings") body = {
       autoSleepMinutes: 0, presetSlots: [], shownProfileIds: ["p1"],
@@ -53,6 +60,8 @@ async function mockSleepGateway(page: Page, { initialMode = "sleeping", wifeMode
   return {
     get mode() { return mode; },
     get wakeRequests() { return wakeRequests; },
+    get sleepRequests() { return sleepRequests; },
+    brightnessRequests,
     get connectedReads() { return connectedReads; },
     get disconnectedReads() { return disconnectedReads; },
     get recipe() { return workflow.context; },
@@ -94,6 +103,29 @@ test("browses while asleep through a transient machine disconnect and wakes only
   await expect(page.getByRole("heading", { name: "Brew", exact: true })).toBeVisible();
   await expect(page.getByLabel("Screensaver mode")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Sleep machine" })).toBeEnabled();
+});
+
+test("returns to the dim screensaver after one minute without interaction while browsing asleep", async ({ page }) => {
+  const gateway = await mockSleepGateway(page);
+  await page.clock.install();
+  await page.goto("/");
+  await page.getByRole("button", { name: "Open app without waking machine" }).click();
+  const wake = page.getByRole("button", { name: "Wake machine", exact: true });
+  await expect(wake).toBeVisible();
+  await expect.poll(() => gateway.brightnessRequests.at(-1)).toBe(100);
+
+  await page.clock.fastForward(59_000);
+  await page.getByRole("heading", { name: "Brew", exact: true }).dispatchEvent("touchstart");
+  await page.clock.fastForward(59_000);
+  await expect(wake).toBeVisible();
+
+  await page.clock.fastForward(1_000);
+  await expect(page.getByLabel("Screensaver mode")).toBeVisible();
+  await expect(page.getByText("Machine sleeping", { exact: true })).toBeVisible();
+  await expect.poll(() => gateway.brightnessRequests.at(-1)).toBe(8);
+  expect(gateway.mode).toBe("sleeping");
+  expect(gateway.wakeRequests).toBe(0);
+  expect(gateway.sleepRequests).toBe(0);
 });
 
 test("runs wake recovery after an external wake while keeping the page being browsed", async ({ page }) => {

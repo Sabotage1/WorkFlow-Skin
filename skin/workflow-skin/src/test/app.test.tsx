@@ -674,16 +674,17 @@ describe("App shell", () => {
     expect(screen.getByLabelText("Yield")).toHaveValue("40");
   });
 
-  it("saves a brew temperature with the recipe and applies it to every step of that profile only", async () => {
+  it.each([false, true])("saves a per-profile brew temperature (full-width recipe: %s)", async (fullWidth) => {
     profiles = profiles.map((record, index) => index === 0
       ? { ...record, profile: { ...record.profile, steps: [{ name: "Fill", temperature: 92 }, { name: "Pour", temperature: 91 }] } } : record);
     const fetchState = mockReaFetch({
       ...initialSettings,
+      ...(fullWidth && { brewHome: { ...initialSettings.brewHome!, fullWidthCards: ["recipe"] } }),
       presetSlots: [{ label: "Light", profileId: "p1" }, { label: "Sweet", profileId: "p2" }]
     }, { workflow: { profile: profiles[0].profile, context: { targetDoseWeight: 18, targetYield: 36, extras: { workflowSkin: { selectedProfileId: "p1" } } } } });
     render(<App />);
     await waitFor(() => expect(screen.getByRole("button", { name: "Light Blooming" })).toHaveAttribute("aria-current", "true"));
-    await openBrewEditing("Edit recipe");
+    if (!fullWidth) await openBrewEditing("Edit recipe");
     const temperatures = () => (fetchState.workflow as { profile?: { steps?: Array<{ temperature?: number }> } }).profile?.steps?.map((step) => step.temperature);
     expect(screen.getByLabelText("Temperature")).toHaveValue("92");
     fireEvent.change(screen.getByLabelText("Temperature"), { target: { value: "9" } });
@@ -702,6 +703,25 @@ describe("App shell", () => {
     await userEvent.click(screen.getByRole("button", { name: "Light Blooming" }));
     await waitFor(() => expect(temperatures()).toEqual([90, 89]));
     await waitFor(() => expect(screen.getByLabelText("Temperature")).toHaveValue("90"));
+  });
+
+  it("restores the default water settings when changing profiles after a legacy 200 mL Work Flow", async () => {
+    const fetchState = mockReaFetch({
+      ...initialSettings,
+      presetSlots: [{ label: "Light", profileId: "p1" }, { label: "Sweet", profileId: "p2" }],
+      drinkWorkflows: [{ id: "water", name: "200 mL water", steps: [{ id: "pour", type: "hotWater", volumeMl: 200, temperatureC: 82 }] }]
+    }, { workflow: {
+      profile: profiles[0].profile,
+      hotWaterData: { targetTemperature: 82, duration: 44, volume: 200, flow: 6 },
+      context: { beanBatchId: "batch-1", targetDoseWeight: 18, targetYield: 36, extras: { workflowSkin: { selectedProfileId: "p1" } } }
+    } });
+    render(<App />);
+    await userEvent.click(await screen.findByRole("button", { name: "Sweet Classic" }));
+    await waitFor(() => expect(fetchState.workflow).toMatchObject({
+      profile: { title: "Classic" },
+      hotWaterData: { targetTemperature: 75, duration: 30, volume: 50, flow: 10 },
+      context: { beanBatchId: "batch-1", extras: { workflowSkin: { selectedProfileId: "p2", drinkMachineDefaults: null } } }
+    }));
   });
 
   it("restores the startup profile's saved recipe even when its profile is already selected", async () => {

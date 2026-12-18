@@ -148,7 +148,7 @@ import { useScaleShotFallback } from "./state/useScaleShotFallback";
 type Page = MainMenuItemId;
 
 /** Idle time after which a browse-while-asleep session returns to the sleep overlay. */
-const BROWSE_WHILE_ASLEEP_IDLE_MS = 5 * 60_000;
+const BROWSE_WHILE_ASLEEP_IDLE_MS = 60_000;
 function hasWifeModeRecipe(mode: WifeModeSettings | null): boolean {
   return Boolean(mode && (mode.bagId || mode.grinderId || mode.grindSetting || mode.dose !== undefined || mode.yield !== undefined));
 }
@@ -801,6 +801,7 @@ export function App() {
   const wasSleepingRef = useRef<boolean | null>(null);
   const drinkWorkflowRunTokenRef = useRef(0);
   const drinkWorkflowBusyRef = useRef(false);
+  const drinkWorkflowExecutionRef = useRef<Promise<unknown> | null>(null);
   const scaleReconnectRef = useRef<{ signature: string | null; lastAttemptAt: number; pending: boolean }>({
     signature: null,
     lastAttemptAt: 0,
@@ -1365,8 +1366,8 @@ export function App() {
   ) => {
     const previousWorkflow = options.baseWorkflow ?? data.workflow;
     const profileSettings = (options.profileWorkflows ?? data.settings.profileWorkflows)[profile.id];
-    const nextWorkflow = workflowForSelectedProfile(previousWorkflow, profile, profileSettings);
-    const optimistic = options.optimistic && !flowCalibrationUsed;
+    const nextWorkflow = workflowForSelectedProfile(previousWorkflow, profile, profileSettings, data.settings.drinkWorkflows);
+    const optimistic = options.optimistic && !flowCalibrationUsed && !nextWorkflow.hotWaterData && !nextWorkflow.steamSettings;
     if (optimistic) data.setWorkflow(nextWorkflow);
 
     try {
@@ -1439,11 +1440,11 @@ export function App() {
 
     setStartupProfileHoldId(null);
     const profileSettings = data.settings.profileWorkflows[manualProfile.id];
-    const nextWorkflow = workflowForSelectedProfile(workflow, manualProfile, profileSettings);
+    const nextWorkflow = workflowForSelectedProfile(workflow, manualProfile, profileSettings, data.settings.drinkWorkflows);
     const updatedWorkflow = await flowCalibration.select(flowCalibrationUsed, profileSettings?.flowMultiplier,
       () => api.updateWorkflow(selection.bag ? workflowWithBrewBag(nextWorkflow, selection.bag) : nextWorkflow));
     if (selection === manualProfileSelectionRef.current) data.setWorkflow(updatedWorkflow);
-  }, [api, data.profiles, data.settings.profileWorkflows, data.setWorkflow, flowCalibration, flowCalibrationUsed, resetStartupProfileApply]);
+  }, [api, data.profiles, data.settings.drinkWorkflows, data.settings.profileWorkflows, data.setWorkflow, flowCalibration, flowCalibrationUsed, resetStartupProfileApply]);
 
   const enqueueDeviceConnection = useCallback(<T,>(task: () => Promise<T>): Promise<T> => {
     const result = deviceConnectionQueueRef.current.then(task, task);
@@ -1735,7 +1736,9 @@ export function App() {
         : undefined);
       const profileSettings = startupProfile && data.settings.profileWorkflows[startupProfile.id];
       let startupWorkflow: Workflow = startupProfile
-        ? workflowForSelectedProfile(workflow, startupProfile, profileSettings) : { context: workflow.context };
+        ? workflowForSelectedProfile(workflow, startupProfile, profileSettings, startupProfile.id !== currentProfileId
+          ? data.settings.drinkWorkflows : undefined)
+        : { context: workflow.context };
       const overrides: Partial<WorkflowContext> = {
         ...(bag ? { beanBatchId: bag.id, coffeeName: bag.bean ?? "", coffeeRoaster: bag.roaster ?? "" } : {}),
         ...(grinder ? { grinderId: grinder.id, grinderModel: grinder.model } : {}),
@@ -1822,7 +1825,7 @@ export function App() {
       attempt.pending = false;
       if (startupMountedRef.current && startupProfileApplyRef.current === attempt) setStartupApplyTick((tick) => tick + 1);
     });
-  }, [api, data.loaded, startupProfileId, wifeMode, wifeModeDisabled, data.profiles, data.settings.profileWorkflows, data.setWorkflow, flowCalibration, flowCalibrationUsed,
+  }, [api, data.loaded, startupProfileId, wifeMode, wifeModeDisabled, data.profiles, data.settings.drinkWorkflows, data.settings.profileWorkflows, data.setWorkflow, flowCalibration, flowCalibrationUsed,
     machineSleeping, page, startupApplyTick, reapplyManualProfileSelection]);
 
   useEffect(() => {
@@ -2479,10 +2482,11 @@ export function App() {
 
     const nativeScaleBlock = new Error("Decaid blocks brewing without a scale. Connect it and start again.");
     try {
-      const result = await executeDrinkWorkflow({
+      const execution = executeDrinkWorkflow({
         api,
         workflow,
         profiles: data.profiles,
+        savedWorkflows: data.settings.drinkWorkflows,
         profileWorkflows: data.settings.profileWorkflows,
         applyBrewProfile: (profile, next) => flowCalibration.select(flowCalibrationUsed,
           data.settings.profileWorkflows[profile.id]?.flowMultiplier, () => api.updateWorkflow(next)),
@@ -2510,6 +2514,8 @@ export function App() {
         onWorkflowUpdated: data.setWorkflow,
         getScaleSnapshot: liveTelemetry.getLatestScaleSnapshot
       });
+      drinkWorkflowExecutionRef.current = execution;
+      const result = await execution;
       if (drinkWorkflowRunTokenRef.current === token) {
         const completedAt = new Date().toISOString();
         let reviewTarget: ShotRecord | null = null;
@@ -2555,6 +2561,7 @@ export function App() {
       await api.requestMachineState("idle").catch(() => undefined);
     } finally {
       if (drinkWorkflowRunTokenRef.current === token) {
+        drinkWorkflowExecutionRef.current = null;
         drinkWorkflowBusyRef.current = false;
         setScalelessAccepted(false);
       }
@@ -2565,8 +2572,8 @@ export function App() {
   const cancelDrinkWorkflow = async () => {
     const workflow = drinkWorkflowRun.workflow;
     if (!workflow || !drinkWorkflowBusyRef.current) return;
+    const execution = drinkWorkflowExecutionRef.current;
     drinkWorkflowRunTokenRef.current += 1;
-    drinkWorkflowBusyRef.current = false;
     confirmScalelessStart.current?.(false);
     confirmScalelessStart.current = null;
     setScaleStartPrompt(false);
@@ -2579,6 +2586,10 @@ export function App() {
       setStatus({ type: "success", message: `${workflow.name} canceled.` });
     } catch (error) {
       setStatus({ type: "error", message: `Work Flow canceled, but the machine did not confirm idle: ${errorMessage(error)}` });
+    } finally {
+      await execution?.catch(() => undefined);
+      drinkWorkflowExecutionRef.current = null;
+      drinkWorkflowBusyRef.current = false;
     }
     await data.refresh().catch(() => undefined);
   };
@@ -2817,6 +2828,7 @@ export function App() {
   };
 
   const applyProfileForBrew = async (profile: ProfileRecord, bag?: Bag, currentWorkflow?: Workflow, profileWorkflows?: SkinSettings["profileWorkflows"]) => {
+    if (drinkWorkflowBusyRef.current) throw new Error("Wait for the Work Flow to finish before changing profiles.");
     setSelectedPresetWorkflowId(undefined);
     manualProfileSelectionRef.current = { version: manualProfileSelectionRef.current.version + 1, profileId: profile.id, bag };
     setStartupProfileHoldId(null);
@@ -3590,7 +3602,7 @@ export function App() {
   }, [api, data.machineState, data.settings.keepScreenAwake, data.settings.wifeMode?.enabled,
     resetStartupProfileApply, runStartupRecovery, savedWifeMode]);
 
-  const browseWhileAsleep = useCallback(async () => {
+  const browseWhileAsleep = useCallback(() => {
     browsingWhileAsleepRef.current = true;
     setBrowsingWhileAsleep(true);
     machineSleepRequestedRef.current = false;
@@ -3598,27 +3610,46 @@ export function App() {
     const now = Date.now();
     lastUseAtRef.current = now;
     setLastUseAt(now);
-    // Restore the backlight for browsing only; the machine stays asleep.
-    await api.setDisplayBrightness(savedWifeMode?.awakeBrightness ?? 100).catch(() => undefined);
-    if (data.settings.keepScreenAwake !== false) await api.requestWakeLock().catch(() => undefined);
+    const generation = sleepGenerationRef.current;
+    const previousDisplay = sleepDisplayRef.current;
+    const isCurrent = () => startupMountedRef.current && browsingWhileAsleepRef.current && generation === sleepGenerationRef.current;
+    sleepDisplayRef.current = (async () => {
+      await previousDisplay;
+      if (!isCurrent()) return;
+      await api.setDisplayBrightness(savedWifeMode?.awakeBrightness ?? 100).catch(() => undefined);
+      if (isCurrent() && data.settings.keepScreenAwake !== false) await api.requestWakeLock().catch(() => undefined);
+    })();
   }, [api, data.settings.keepScreenAwake, savedWifeMode]);
 
   const returnToSleepOverlay = useCallback(() => {
+    if (!browsingWhileAsleepRef.current) return;
     browsingWhileAsleepRef.current = false;
     setBrowsingWhileAsleep(false);
     machineSleepRequestedRef.current = true;
-    sleepConfirmedRef.current = true;
-    setSleepStatus("confirmed");
     setSleepOverlayOpen(true);
-    void applyScreensaverDisplay(() => true);
+    const generation = sleepGenerationRef.current;
+    const previousDisplay = sleepDisplayRef.current;
+    sleepDisplayRef.current = (async () => {
+      await previousDisplay;
+      await applyScreensaverDisplay(() => startupMountedRef.current && machineSleepRequestedRef.current &&
+        generation === sleepGenerationRef.current);
+    })();
   }, [applyScreensaverDisplay]);
 
   useEffect(() => {
     if (!browsingWhileAsleep) return;
-    const timer = window.setInterval(() => {
-      if (Date.now() - lastUseAtRef.current >= BROWSE_WHILE_ASLEEP_IDLE_MS) returnToSleepOverlay();
-    }, 15_000);
-    return () => window.clearInterval(timer);
+    let timer: number;
+    const restart = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(returnToSleepOverlay, BROWSE_WHILE_ASLEEP_IDLE_MS);
+    };
+    restart();
+    const activity = ["pointerdown", "touchstart", "keydown", "wheel"] as const;
+    for (const event of activity) window.addEventListener(event, restart, { capture: true, passive: true });
+    return () => {
+      window.clearTimeout(timer);
+      for (const event of activity) window.removeEventListener(event, restart, true);
+    };
   }, [browsingWhileAsleep, returnToSleepOverlay]);
 
   useEffect(() => {

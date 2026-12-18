@@ -1,5 +1,6 @@
 import type { MachineState, ProfileRecord, ShotRecord, WeightSnapshot, Workflow } from "../api/types";
 import type { ProfileWorkflowSettings } from "../state/skinSettings";
+import { temporaryDrinkDeviceSettings } from "./drinkWorkflowDeviceSettings";
 import { workflowForSelectedProfile } from "./profileWorkflow";
 import { SCALE_SECOND_TARE_DELAY_MS } from "./scaleConnection";
 import {
@@ -16,8 +17,6 @@ const TARE_SETTLE_MS = 600;
 const BETWEEN_STEPS_SETTLE_MS = 900;
 const HOT_WATER_SCALE_POLL_MS = 250;
 const HOT_WATER_WEIGHT_LOOKAHEAD_SECONDS = 0.3;
-const HOT_WATER_FLOW_ML_PER_SECOND = 6;
-const STEAM_FLOW = 0.8;
 const ABNORMAL_SHOT_STOP_REASONS = new Set(["apiStop", "appStop", "noScale", "error", "disconnected"]);
 
 export interface DrinkWorkflowRunnerApi {
@@ -33,6 +32,7 @@ export interface RunDrinkWorkflowOptions {
   api: DrinkWorkflowRunnerApi;
   workflow: DrinkWorkflow;
   profiles: ProfileRecord[];
+  savedWorkflows?: readonly DrinkWorkflow[];
   profileWorkflows?: Record<string, ProfileWorkflowSettings>;
   isCanceled: () => boolean;
   onState: (state: DrinkWorkflowRunState) => void;
@@ -202,12 +202,13 @@ async function prepareStep(
   api: DrinkWorkflowRunnerApi,
   step: DrinkWorkflowStep,
   profiles: ProfileRecord[],
-  callbacks: Pick<RunDrinkWorkflowOptions, "onBrewProfileSelected" | "onWorkflowUpdated" | "profileWorkflows" | "applyBrewProfile">
+  callbacks: RunDrinkWorkflowOptions
 ): Promise<BrewStartMarker | null> {
   if (step.type === "brew") {
     const profile = profiles.find((item) => item.id === step.profileId);
     if (!profile) throw new Error("The selected brew profile is no longer available.");
     const currentWorkflow = await api.getWorkflow();
+    assertNotCanceled(callbacks.isCanceled);
     callbacks.onBrewProfileSelected?.(profile.id);
     const next = workflowForSelectedProfile(currentWorkflow, profile, callbacks.profileWorkflows?.[profile.id]);
     const updated = await (callbacks.applyBrewProfile ? callbacks.applyBrewProfile(profile, next) : api.updateWorkflow(next));
@@ -217,27 +218,9 @@ async function prepareStep(
     return { previousShotId: latest?.id ?? null, startedAt, workflow: updated };
   }
 
-  if (step.type === "hotWater") {
-    const updated = await api.updateWorkflow({
-      hotWaterData: {
-        targetTemperature: step.temperatureC,
-        duration: hotWaterSafetyDurationSeconds(step.volumeMl),
-        volume: step.volumeMl,
-        flow: HOT_WATER_FLOW_ML_PER_SECOND
-      }
-    });
-    callbacks.onWorkflowUpdated?.(updated);
-    return null;
-  }
-
-  const updated = await api.updateWorkflow({
-    steamSettings: {
-      targetTemperature: step.temperatureC,
-      duration: step.durationSeconds,
-      flow: STEAM_FLOW,
-      stopAtTemperature: 0
-    }
-  });
+  const currentWorkflow = await api.getWorkflow();
+  assertNotCanceled(callbacks.isCanceled);
+  const updated = await api.updateWorkflow(temporaryDrinkDeviceSettings(currentWorkflow, step, callbacks.savedWorkflows ?? [callbacks.workflow]));
   callbacks.onWorkflowUpdated?.(updated);
   return null;
 }
@@ -282,6 +265,7 @@ export async function runDrinkWorkflow(options: RunDrinkWorkflowOptions): Promis
       await wait(BETWEEN_STEPS_SETTLE_MS, isCanceled);
     }
 
+    assertNotCanceled(isCanceled);
     const requestedMode = activeModeForStep(step);
     onState({ workflow, currentStepIndex: index, phase: "starting", message: `Starting ${stepName(step)}.` });
     await api.requestMachineState(requestedMode === "hotwater" ? "hotWater" : requestedMode);
