@@ -1969,6 +1969,8 @@ export function App() {
     if (scaleAvailable && blockedScaleKey) setDismissedScaleAbort(blockedScaleKey);
   }, [blockedScaleKey, scaleAvailable]);
 
+  const afterShotPage = data.settings.returnToBrewAfterShot ? "brew" : "review";
+
   const continueWithoutScale = useCallback(() => {
     setScalelessAccepted(true);
     confirmScalelessStart.current?.(true);
@@ -1990,11 +1992,11 @@ export function App() {
       const fallbackReviewShot = shotWithFallbackMeasurements(latestShot, liveTelemetry.measurements);
       setCompletedReviewShot(fallbackReviewShot);
       setLastCompletedProfileId(selectedProfileIdFromWorkflow(fallbackReviewShot.workflow, data.profiles));
-      setPage("review");
+      setPage(afterShotPage);
       return;
     }
     setPage("brew");
-  }, [brewingCoffee, data.loaded, data.profiles, latestShot, liveTelemetry.measurements, page]);
+  }, [afterShotPage, brewingCoffee, data.loaded, data.profiles, latestShot, liveTelemetry.measurements, page]);
 
   useEffect(() => {
     if (!data.loaded) return;
@@ -2042,13 +2044,13 @@ export function App() {
       setLastCompletedProfileId(completed.profileId ?? selectedProfileIdFromWorkflow(data.workflow, data.profiles));
       // A history refresh may already have armed the R2 timer for this shot.
       skinLog("brew_completed_pending_persistence", { shotId: completed.shotId ?? null, pendingShotId: pendingShot.id });
-      setPage("review");
+      setPage(afterShotPage);
     },
-    [data.profiles, data.workflow, liveTelemetry.measurements]
+    [afterShotPage, data.profiles, data.workflow, liveTelemetry.measurements]
   );
 
   useEffect(() => {
-    if (!pendingCompletedReview || completedReviewShot?.id !== pendingCompletedReview.shot.id || page !== "review" || brewingCoffee) return;
+    if (!pendingCompletedReview || completedReviewShot?.id !== pendingCompletedReview.shot.id || (page !== "review" && afterShotPage === "review") || brewingCoffee) return;
     const { capture, shot: pendingShot } = pendingCompletedReview;
     let cancelled = false;
     let timer: number | undefined;
@@ -2079,7 +2081,7 @@ export function App() {
     };
     void check();
     return () => { cancelled = true; if (timer !== undefined) window.clearTimeout(timer); };
-  }, [api, brewingCoffee, completedReviewShot?.id, data.cacheShot, data.profiles, page, pendingCompletedReview, r2DeviceConnected]);
+  }, [afterShotPage, api, brewingCoffee, completedReviewShot?.id, data.cacheShot, data.profiles, page, pendingCompletedReview, r2DeviceConnected]);
 
   useEffect(() => {
     if (!data.loaded) return;

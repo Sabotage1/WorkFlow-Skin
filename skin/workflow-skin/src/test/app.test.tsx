@@ -2266,6 +2266,29 @@ describe("App shell", () => {
     expect(screen.queryByText("Steam Workflow")).not.toBeInTheDocument();
   });
 
+  it("returns to Brew after a shot when that setting is on", async () => {
+    vi.useFakeTimers();
+    const shot: ShotRecord = {
+      id: "shot-back-to-brew",
+      timestamp: "2026-06-12T10:00:00.000Z",
+      workflow: { profile: profiles[0].profile, context: { extras: { workflowSkin: { selectedProfileId: "p1" } } } },
+      measurements: []
+    };
+    const fetchState = mockReaFetch({ ...initialSettings, returnToBrewAfterShot: true }, {
+      machineState: { connected: true, state: { state: "espresso", substate: "pouring" } },
+      shots: [shot]
+    });
+    render(<App />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(screen.getByRole("heading", { name: "Live graph" })).toBeInTheDocument();
+
+    fetchState.setMachineState({ connected: true, state: { state: "idle" } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(screen.queryByRole("heading", { name: "Live graph" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Shot Review" })).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Shot station" })).toBeInTheDocument();
+  });
+
   it("keeps Review stable when stale pouring state alternates with idle after the shot", async () => {
     AppFakeWebSocket.instances = [];
     Object.defineProperty(navigator, "userAgent", { configurable: true, value: "WorkFlow lifecycle integration test" });

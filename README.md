@@ -253,7 +253,7 @@ The Community search can filter recommendations by grinder name and by Flat or C
 
 ### Post-Shot Review
 
-After a shot, the Review page is the main place to understand and annotate the result.
+After a shot, the Review page is the main place to understand and annotate the result. To go back to Brew instead, turn on **Return to Brew after a shot instead of opening Review** in Settings. The shot stays available in Shots.
 
 It includes:
 
