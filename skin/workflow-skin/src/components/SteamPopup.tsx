@@ -6,6 +6,7 @@ import type { SteamTimers } from "../state/skinSettings";
 import type { SteamCountdown } from "../state/useSteamCountdown";
 import type { SteamTiming } from "../state/useSteamTiming";
 import { BrewStation } from "./BrewStation";
+import { SteamPowerButtons } from "./SteamPowerButtons";
 import { SteamPresetButtons } from "./SteamPresetButtons";
 
 type Position = { x: number; y: number };
@@ -18,13 +19,15 @@ function clampPosition({ x, y }: Position, { width, height }: DOMRect): Position
   };
 }
 
-export function SteamPopup({ visible, appearance, flowing, timing, timers, countdown, onOpenSteam }: {
+export function SteamPopup({ visible, appearance, flowing, timing, timers, countdown, steamFlow, onSteamFlow, onOpenSteam }: {
   visible: boolean;
   appearance: BrewHomeSettings;
   flowing: boolean;
   timing?: SteamTiming;
   timers: SteamTimers;
   countdown: SteamCountdown;
+  steamFlow?: number;
+  onSteamFlow: (flow: number) => void;
   onOpenSteam: () => void;
 }) {
   const panel = useRef<HTMLElement>(null);
@@ -96,5 +99,6 @@ export function SteamPopup({ visible, appearance, flowing, timing, timers, count
     </div>}
     <SteamPresetButtons presets={steamTimerPresets(timers)} selectedKey={countdown.armed ? countdown.presetKey : undefined}
       onSelect={(key) => countdown.select(key, true)} />
+    <SteamPowerButtons flow={steamFlow} onSelect={onSteamFlow} />
   </aside>;
 }

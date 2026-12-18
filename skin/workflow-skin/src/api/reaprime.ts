@@ -22,6 +22,7 @@ import type {
   ShotRecord,
   SteamRecord,
   UpdateDe1MachineSettings,
+  SteamSettings,
   Workflow,
   WorkflowContext
 } from "./types";
@@ -270,7 +271,8 @@ export class ReaPrimeApi {
     return this.request<Workflow>("/api/v1/workflow", {}, 10000);
   }
 
-  updateWorkflow(patch: Omit<Partial<Workflow>, "context"> & {
+  updateWorkflow(patch: Omit<Partial<Workflow>, "context" | "steamSettings"> & {
+    steamSettings?: Partial<SteamSettings>;
     context?: Omit<WorkflowContext, "targetDoseWeight" | "beanBatchId" | "coffeeName" | "coffeeRoaster"> & {
       targetDoseWeight?: number | null;
       beanBatchId?: string | null;

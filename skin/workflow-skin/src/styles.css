@@ -4185,6 +4185,16 @@ button.bag-list-row:active:not(:disabled) { border-color: var(--skin-accent); }
 }
 .steam-popup .jug-button span { color: var(--skin-muted); }
 .steam-popup .jug-button.active { border-color: var(--skin-accent); }
+.steam-power { display: grid; gap: 6px; }
+.steam-power-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; color: var(--skin-muted); }
+.steam-power-heading strong { color: var(--skin-text); }
+.steam-power-levels { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.steam-power-levels button { min-width: 0; min-height: 52px; padding: 4px; justify-content: center; }
+.apple-skin .steam-power-levels button[aria-pressed="true"] { border-color: var(--skin-accent); background: color-mix(in srgb, var(--skin-accent) 18%, var(--skin-surface)); color: var(--skin-accent); }
+.steam-popup .steam-power { gap: 4px; }
+.steam-popup .steam-power-heading { padding: 0 6px; font-size: 0.86rem; }
+.steam-popup .steam-power-levels { gap: 4px; }
+.steam-popup .steam-power-levels button { min-height: 44px; }
 .steam-popup-countdown { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 0 6px; color: var(--skin-muted); font-size: 0.86rem; }
 .steam-popup-countdown strong { color: var(--skin-text); font-variant-numeric: tabular-nums; }
 

@@ -1,6 +1,7 @@
 import { Pause, Play, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import type { SteamRecord } from "../api/types";
+import { SteamPowerButtons } from "../components/SteamPowerButtons";
 import { SteamPresetButtons } from "../components/SteamPresetButtons";
 import { formatSteamTime, normalizeTimerSeconds, steamTimerLabel, steamTimerPresets, type SteamTimerPreset } from "../lib/steamTimers";
 import type { SteamCountdown } from "../state/useSteamCountdown";
@@ -54,6 +55,8 @@ export function SteamPage({
   onUpdateTimers,
   steamActive = false,
   steamFlowing = false,
+  steamFlow,
+  onSteamFlow,
   station,
   steamHistory = []
 }: {
@@ -65,6 +68,8 @@ export function SteamPage({
   onUpdateTimers?: (timers: SteamTimers) => Promise<void> | void;
   steamActive?: boolean;
   steamFlowing?: boolean;
+  steamFlow?: number;
+  onSteamFlow?: (flow: number) => void;
   station?: ReactNode;
   steamHistory?: SteamRecord[];
 }) {
@@ -127,6 +132,7 @@ export function SteamPage({
           </button>
         </div>
         <SteamPresetButtons presets={timerEntries} selectedKey={selectedTimerKey} onSelect={(key) => countdown.select(key)} />
+        {onSteamFlow && <SteamPowerButtons flow={steamFlow} onSelect={onSteamFlow} />}
         <div className="steam-timer-editor" aria-label="Steam timers">
           {timerEntries.map((timer) => {
             const displayLabel = timer.label || steamTimerLabel(timer.key);

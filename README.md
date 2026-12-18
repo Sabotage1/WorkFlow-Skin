@@ -206,6 +206,7 @@ The Profiles page lets users:
 - Choose a startup profile.
 - Enable or disable post-shot review behavior per profile.
 - Mark profiles as milk-focused and configure steam timers.
+- Change steam power (1–5) on the Steam page or in the floating steam panel, including while steaming.
 - Save dose and yield from Brew per profile; switching profiles and startup selection restore the saved recipe.
 - Set each profile’s Atom65 grinder dose choice: leave unchanged (default), follow the Brew coffee dose, or use a fixed grind weight.
 

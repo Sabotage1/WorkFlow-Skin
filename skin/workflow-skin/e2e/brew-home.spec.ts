@@ -10,7 +10,7 @@ async function mockStation(page: Page, { targetYield = 36, scale = true, workFlo
   steamTimers?: SteamTimers; steamStartPhase?: string;
 } = {}) {
   const profile = { title: "Morning espresso", target_weight: targetYield };
-  const workflow = { profile, context: { targetDoseWeight: 18, targetYield, beanBatchId: bag ? "bag-1" : undefined } };
+  const workflow = { profile, steamSettings: { targetTemperature: 160, duration: 120, flow: 1 }, context: { targetDoseWeight: 18, targetYield, beanBatchId: bag ? "bag-1" : undefined } };
   let settings: Partial<SkinSettings> = { showScaleDisconnectionAlerts: scaleAlerts,
     ...(steamTimers ? { profileWorkflows: { p1: { milkBased: true, steamTimers } } } : {}) };
   let mode = "idle";
@@ -22,6 +22,8 @@ async function mockStation(page: Page, { targetYield = 36, scale = true, workFlo
   let blocked = false;
   let blockedDecisions = 0;
   const stateCommands: string[] = [];
+  const steamFlows: string[] = [];
+  let steamFlow = 1;
   const startedAt = Date.now();
   const timestamp = () => new Date(startedAt + elapsed * 1000).toISOString();
   await page.routeWebSocket("**/ws/v1/**", (socket) => {
@@ -59,7 +61,14 @@ async function mockStation(page: Page, { targetYield = 36, scale = true, workFlo
       body = { ...settings, presetSlots: settings.presetSlots ?? [workFlow ? { label: "Morning", drinkWorkflowId: "wf1" } : { label: "Morning", profileId: "p1" }],
         ...(workFlow ? { drinkWorkflows: [{ id: "wf1", name: "No-scale test", steps: [{ type: "brew", id: "brew1", profileId: "p1" }] }] } : {}),
         shownProfileIds: ["p1"], autoSleepMinutes: 0 };
-    } else if (path === "/api/v1/workflow") body = workflow;
+    } else if (path === "/api/v1/workflow") {
+      const flow = request.method() === "PUT" ? request.postDataJSON().steamSettings?.flow : undefined;
+      if (flow !== undefined) { workflow.steamSettings.flow = flow; steamFlows.push(`workflow ${flow}`); }
+      body = workflow;
+    } else if (path === "/api/v1/machine/settings") {
+      if (request.method() === "POST") { steamFlow = request.postDataJSON().steamFlow; steamFlows.push(`machine ${steamFlow}`); }
+      body = { steamFlow };
+    }
     else if (path === "/api/v1/profiles") body = [{ id: "p1", profile }];
     else if (path === "/api/v1/machine/info") body = { model: machineModel };
     else if (path === "/api/v1/machine/state") body = {
@@ -96,6 +105,7 @@ async function mockStation(page: Page, { targetYield = 36, scale = true, workFlo
     get scaleAlerts() { return settings.showScaleDisconnectionAlerts; },
     get blockedDecisions() { return blockedDecisions; },
     stateCommands,
+    steamFlows,
     blockShot() { blocked = true; },
     setMode(nextMode: string, nextPhase: string, restPhase?: string) {
       mode = nextMode;
@@ -968,6 +978,30 @@ const steamAppearances = [
   { model: "bengle", finish: "silver", x: 0.857, y: 0.698, angle: -7 },
   { model: "bengle", finish: "gold", x: 0.848, y: 0.698, angle: -7 }
 ] as const;
+
+test("changes steam power while steaming and keeps it", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1006, height: 600 });
+  const api = await mockStation(page, { steamStartPhase: "pouring" });
+  await page.goto("/");
+  api.setMode("steam", "pouring");
+  const popup = page.getByRole("complementary", { name: "Floating steam panel" });
+  const power = popup.getByRole("group", { name: "Steam power" });
+  await expect(power.getByRole("button", { name: "Steamy, power 2" })).toHaveAttribute("aria-pressed", "true");
+  await power.getByRole("button", { name: "Steamongous, power 5" }).click();
+  await expect(power.getByRole("button", { name: "Steamongous, power 5" })).toHaveAttribute("aria-pressed", "true");
+  await expect(power.getByText("Steamongous", { exact: true })).toBeVisible();
+  await expect.poll(() => api.steamFlows).toEqual(["machine 2.5", "workflow 2.5"]);
+  const bounds = (await popup.boundingBox())!;
+  expect(bounds.y).toBeGreaterThanOrEqual(0);
+  expect(await popup.evaluate((panel) => panel.scrollHeight - panel.clientHeight)).toBeLessThanOrEqual(0);
+  await page.screenshot({ path: testInfo.outputPath("steam-power-popup.png") });
+  await popup.getByRole("button", { name: "Open Steam" }).click();
+  const pagePower = page.locator(".steam-panel").getByRole("group", { name: "Steam power" });
+  await expect(pagePower.getByRole("button", { name: "Steamongous, power 5" })).toHaveAttribute("aria-pressed", "true");
+  await page.screenshot({ path: testInfo.outputPath("steam-power-page.png") });
+  await page.reload();
+  await expect(power.getByRole("button", { name: "Steamongous, power 5" })).toHaveAttribute("aria-pressed", "true");
+});
 
 test("shows a draggable Steam popup with shared presets and waits for actual steam flow", async ({ page }, testInfo) => {
   const api = await mockStation(page, { steamTimers: { cortado: 18, medium: 32, large: 44 }, steamStartPhase: "heating" });
