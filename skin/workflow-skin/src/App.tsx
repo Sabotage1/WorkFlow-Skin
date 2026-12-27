@@ -816,6 +816,7 @@ export function App() {
   const companionApiOnTablet = useMemo(() => new ReaPrimeApi(undefined, true), []);
   const isCompanionTablet = isOnDecaidHost(window.location.hostname);
   const listInstalledPlugins = useCallback(() => api.listPlugins(), [api]);
+  const loadShotRecord = useCallback((id: string) => api.getShot(id), [api]);
   const flowCalibration = useMemo(() => new FlowCalibration(api, SKIN_NAMESPACE), [api]);
   const [loadedFlowTest, setLoadedFlowTest] = useState(readFlowTestSession);
   const data = useReaData(api);
@@ -4189,7 +4190,8 @@ export function App() {
               setPresetEditorMode(slot?.comboId ? "combo" : slot?.drinkWorkflowId ? "workflow" : "profile");
               setEditingSlotIndex(index);
             }}
-            bagHistory={{ loadBrews: loadBagBrews, loadGrinds: loadBagGrinds, addGrind: addBagGrind }}
+            bagHistory={{ loadBrews: loadBagBrews, loadGrinds: loadBagGrinds, addGrind: addBagGrind, loadShot: loadShotRecord }}
+            loadShot={loadShotRecord}
             onOpenShot={(shot) => void openHistoryShotReview(shot)}
             onHomeEditorError={(message) => setStatus((current) => message ? { type: "error", message, source: "home-editor" }
               : current?.source === "home-editor" ? null : current)}

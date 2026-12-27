@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { ShotRecord } from "../api/types";
 import type { Bag, GrindEntry } from "../lib/bags";
 import { grindSizeFromShot, shotContext, shotStats } from "../lib/shotStats";
+import { useShotDurations } from "../lib/shotDuration";
 
 export type BagShotPage = { items: ShotRecord[]; nextOffset: number | null };
 
@@ -10,14 +11,16 @@ function displayDate(timestamp: string): string {
   return Number.isFinite(date.getTime()) ? date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "Date unavailable";
 }
 
-export function BagHistory({ bag, loadBrews, loadGrinds, addGrind, openShot }: {
+export function BagHistory({ bag, loadBrews, loadGrinds, addGrind, openShot, loadShot }: {
   bag: Bag;
   loadBrews?: (bagId: string, offset: number) => Promise<BagShotPage>;
   loadGrinds?: (bagId: string) => Promise<GrindEntry[]>;
   addGrind?: (bagId: string, entry: GrindEntry) => Promise<GrindEntry[]>;
   openShot?: (shot: ShotRecord) => void;
+  loadShot?: (id: string) => Promise<ShotRecord>;
 }) {
   const [brews, setBrews] = useState<ShotRecord[]>([]);
+  const durations = useShotDurations(brews, loadShot);
   const [loggedGrinds, setLoggedGrinds] = useState<GrindEntry[]>([]);
   const [nextOffset, setNextOffset] = useState<number | null>(null);
   const [loading, setLoading] = useState(Boolean(loadBrews || loadGrinds));
@@ -97,7 +100,8 @@ export function BagHistory({ bag, loadBrews, loadGrinds, addGrind, openShot }: {
       <h3>Brew history</h3>
       {!loading && brews.length === 0 && <p className="muted">No brews recorded for this bag.</p>}
       {brews.map((shot) => {
-        const { finalYield, durationSeconds } = shotStats(shot);
+        const { finalYield } = shotStats(shot);
+        const durationSeconds = durations[shot.id] ?? shotStats(shot).durationSeconds;
         const dose = shot.annotations?.actualDoseWeight ?? shotContext(shot)?.targetDoseWeight;
         const grind = grindSizeFromShot(shot);
         const ratio = `${dose ? `${dose} g` : "— g"} → ${finalYield !== null ? `${finalYield} g` : "— g"}`;

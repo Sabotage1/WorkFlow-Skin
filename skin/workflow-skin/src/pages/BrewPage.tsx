@@ -21,6 +21,7 @@ import { recommendProfiles } from "../lib/recommendations";
 import { grindSizeFromShot, previousFiveForBag, shotContext, shotStats } from "../lib/shotStats";
 import { brewTemperature } from "../lib/profileWorkflow";
 import { selectedProfileIdFromWorkflow } from "../lib/workflowRouting";
+import { useShotDurations } from "../lib/shotDuration";
 import { HOME_WIDGET_SIZES } from "../lib/widgetLayout";
 import { isProfileShown, visiblePresetSlots, type SkinSettings } from "../state/skinSettings";
 
@@ -122,6 +123,7 @@ export function BrewPage({
   onSelectBag,
   grindSetting,
   bagHistory,
+  loadShot,
   onSaveHome,
   onHomeEditorError,
   onOpenShot
@@ -147,6 +149,7 @@ export function BrewPage({
   onSelectBag?: (bagId: string) => Promise<void> | void;
   grindSetting?: { value: string; onChange: (grind: string) => void };
   bagHistory?: Omit<ComponentProps<typeof BagHistory>, "bag" | "openShot">;
+  loadShot?: (id: string) => Promise<ShotRecord>;
   onSaveHome?: (home: BrewHomeSettings) => Promise<void>;
   onHomeEditorError?: (message: string | null) => void;
   onOpenShot?: (shot: ShotRecord) => void;
@@ -185,7 +188,8 @@ export function BrewPage({
   const isFullWidth = (card: BrewMainCard) => !arrangingMain && fullWidthCards.includes(card);
   const widgetModel = gaugeModel ?? (homeDraft ?? home).model;
   const latestShot = shots[0];
-  const latestStats = latestShot ? shotStats(latestShot) : null;
+  const latestDurations = useShotDurations(latestShot ? [latestShot] : [], loadShot);
+  const latestStats = latestShot ? { ...shotStats(latestShot), durationSeconds: latestDurations[latestShot.id] ?? shotStats(latestShot).durationSeconds } : null;
   const latestExtraction = layoutHome.widgets.includes("extraction") ? shots.find((shot) =>
     Number.isFinite(shot.annotations?.drinkTds) || Number.isFinite(shot.annotations?.drinkEy)) : undefined;
   const weeklyShots = layoutHome.widgets.includes("shot-activity") ? shots.filter((shot) => {
