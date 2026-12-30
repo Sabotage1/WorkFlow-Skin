@@ -48,6 +48,13 @@ export function isFinishedShotLifecycle(value: ShotLifecycle | null | undefined)
   return value?.state === "finished";
 }
 
+/** Machine snapshots can arrive before or after the native sequencer event. */
+export function isPreparingBrew(machineSubstate: string | undefined, lifecycle: ShotLifecycle | null | undefined): boolean {
+  const substate = machineSubstate?.toLowerCase().replace(/[^a-z]/g, "");
+  if (substate === "preinfusion" || substate === "pouring" || substate === "pouringdone") return false;
+  return substate === "preparingforshot" || lifecycle?.state === "preheating";
+}
+
 export function retainLatestFinishedShotLifecycle(
   current: ShotLifecycle | null,
   next: ShotLifecycle

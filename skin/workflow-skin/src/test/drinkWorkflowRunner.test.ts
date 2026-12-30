@@ -62,7 +62,7 @@ describe("drink Work Flow runner", () => {
     await settle(runDrinkWorkflow({ api, workflow, profiles, profileWorkflows: { p1: { milkBased: false, steamTimers: {}, brewRecipe: { dose: 20, yield: 42 } } }, isCanceled: () => false, onState: (state) => states.push(state) }));
 
     expect(api.tareScale).toHaveBeenCalledTimes(4);
-    expect(tareTimes[1] - tareTimes[0]).toBe(500);
+    expect(tareTimes[1] - tareTimes[0]).toBe(1000);
     expect(tareTimes[3] - tareTimes[2]).toBe(500);
     expect(api.requestMachineState.mock.calls.map(([state]) => state)).toEqual(["espresso", "hotWater"]);
     expect(api.updateWorkflow).toHaveBeenCalledWith(expect.objectContaining({ profile: profiles[0].profile, context: expect.objectContaining({ targetDoseWeight: 20, targetYield: 42 }) }));

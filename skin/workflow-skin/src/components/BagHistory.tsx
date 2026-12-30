@@ -100,8 +100,9 @@ export function BagHistory({ bag, loadBrews, loadGrinds, addGrind, openShot, loa
       <h3>Brew history</h3>
       {!loading && brews.length === 0 && <p className="muted">No brews recorded for this bag.</p>}
       {brews.map((shot) => {
-        const { finalYield } = shotStats(shot);
-        const durationSeconds = durations[shot.id] ?? shotStats(shot).durationSeconds;
+        const stats = shotStats(shot);
+        const { finalYield } = stats;
+        const durationSeconds = stats.durationSeconds ?? durations[shot.id] ?? null;
         const dose = shot.annotations?.actualDoseWeight ?? shotContext(shot)?.targetDoseWeight;
         const grind = grindSizeFromShot(shot);
         const ratio = `${dose ? `${dose} g` : "— g"} → ${finalYield !== null ? `${finalYield} g` : "— g"}`;

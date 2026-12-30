@@ -8,6 +8,41 @@ import type { DrinkWorkflowRunState } from "../lib/drinkWorkflows";
 import type { BrewHomeSettings, MachineModel } from "../lib/brewHome";
 import { shotStats } from "../lib/shotStats";
 import { useEffect, useRef, type ReactNode } from "react";
+import { Scale, Thermometer, Waves } from "lucide-react";
+
+interface BrewPreparation {
+  groupTemperature?: number;
+  targetTemperature?: number;
+  scaleConnected: boolean;
+  message?: string;
+}
+
+function preparationTemperature(value: number | undefined): string {
+  return typeof value === "number" && Number.isFinite(value) ? value.toFixed(1) + " °C" : "—";
+}
+
+function BrewPreparationPanel({ groupTemperature, targetTemperature, scaleConnected, message }: BrewPreparation) {
+  return (
+    <section className="panel dark-graph-panel brew-preparation-panel" aria-label="Brew preparation">
+      <div className="brew-preparation-stage">
+        <div className="brew-heat-display" aria-hidden="true">
+          <div className="brew-heat-orbit" />
+          <div className="brew-heat-orbit brew-heat-orbit-inner" />
+          <div className="brew-heat-core"><Thermometer size={34} strokeWidth={1.5} /></div>
+        </div>
+        <h2>Preparing to brew</h2>
+        <p role="status">{message ?? "Getting the group ready. The graph starts with extraction."}</p>
+        <div className="brew-preparation-pulses" aria-hidden="true"><i /><i /><i /></div>
+      </div>
+      <div className="brew-preparation-readings">
+        <div><Thermometer aria-hidden="true" /><span>Group temperature</span><strong>{preparationTemperature(groupTemperature)}</strong>
+          {targetTemperature !== undefined && <small>Target {preparationTemperature(targetTemperature)}</small>}</div>
+        <div><Scale aria-hidden="true" /><span>Scale</span><strong>{scaleConnected ? "Connected" : "Not connected"}</strong></div>
+        <div><Waves aria-hidden="true" /><span>Extraction</span><strong>Waiting</strong></div>
+      </div>
+    </section>
+  );
+}
 
 function formatSeconds(value: number | null | undefined): string {
   return typeof value === "number" && Number.isFinite(value) ? String(Math.round(value)) : "—";
@@ -126,7 +161,8 @@ export function LivePage({
   onCancelDrinkWorkflow = () => undefined,
   station,
   brewGauges,
-  gaugeModel
+  gaugeModel,
+  preparation
 }: {
   workflow: Workflow;
   activeProfile?: ProfileRecord;
@@ -139,6 +175,7 @@ export function LivePage({
   station?: ReactNode;
   brewGauges?: BrewHomeSettings;
   gaugeModel?: MachineModel;
+  preparation?: BrewPreparation;
 }) {
   const measurements = liveMeasurements.length ? liveMeasurements : latestShot?.measurements ?? [];
   const stats = latestShot ? shotStats({ ...latestShot, measurements }) : shotStats({ id: "live", timestamp: new Date().toISOString(), workflow, measurements });
@@ -163,7 +200,7 @@ export function LivePage({
     }
   }, [hasStation, stepInfo]);
 
-  const graph = (
+  const graph = preparation ? <BrewPreparationPanel {...preparation} /> : (
     <section className={station ? "panel dark-graph-panel brew-live-chart"
       : showDrinkWorkflowRun ? "panel wide dark-graph-panel workflow-live-graph" : "panel wide dark-graph-panel"}>
       {station && <h2>Live graph</h2>}
@@ -231,12 +268,12 @@ export function LivePage({
         </section>
       )}
       {station ? <div className="brew-live-overview wide">{station}{graph}</div> : graph}
-      {station && !showDrinkWorkflowRun ? (
+      {!preparation && (station && !showDrinkWorkflowRun ? (
         <details className="brew-live-details wide">
           <summary>Shot details</summary>
           <div className="live-grid">{details}</div>
         </details>
-      ) : details}
+      ) : details)}
     </div>
   );
 }

@@ -103,8 +103,9 @@ function TabletBrewHome({ photo, machineTitle, tintCase, gradientId }: {
   </g>;
 }
 
-function MachineTablet({ shot, photo, machineTitle, tintCase, benglePanel, whiteChassis, clearChassis }: {
+function MachineTablet({ shot, preparing, photo, machineTitle, tintCase, benglePanel, whiteChassis, clearChassis }: {
   shot?: ShotProgress;
+  preparing?: boolean;
   photo: string;
   machineTitle: string;
   tintCase: boolean;
@@ -138,7 +139,7 @@ function MachineTablet({ shot, photo, machineTitle, tintCase, benglePanel, white
 
   const de1Tablet = clearChassis ? DE1_CLEAR_TABLET : whiteChassis ? DE1_WHITE_TABLET : DE1_BLACK_TABLET;
   const { screen, plot } = benglePanel ? BENGLE_TABLETS[benglePanel] : de1Tablet;
-  return <svg className="de1-tablet-graph" data-display={shot ? "graph" : "home"}
+  return <svg className="de1-tablet-graph" data-display={preparing ? "preparing" : shot ? "graph" : "home"}
     viewBox={benglePanel ? "0 0 1313 1198" : "0 0 960 852"} preserveAspectRatio="none" aria-hidden="true">
     <defs>
       <clipPath id={screenId}><path d={screen} /></clipPath>
@@ -150,7 +151,14 @@ function MachineTablet({ shot, photo, machineTitle, tintCase, benglePanel, white
     <g clipPath={`url(#${screenId})`} mask={benglePanel ? undefined : `url(#${wandMaskId})`}>
       <path fill="#172126" d={screen} />
       <g transform={plot}>
-        {shot ? <>
+        {preparing ? <g className="de1-tablet-preparation">
+          <circle cx="122" cy="62" r="33" fill="#f5b579" fillOpacity="0.12" stroke="#f5b579" strokeOpacity="0.24" />
+          <circle className="de1-tablet-heat-ring" cx="122" cy="62" r="29" fill="none" stroke="#f5b579" strokeWidth="3" strokeLinecap="round" strokeDasharray="35 147" />
+          <path d="M115 69V50a7 7 0 0 1 14 0v19a10 10 0 1 1-14 0Z" fill="none" stroke="#f8d4ad" strokeWidth="2.8" />
+          <path d="M122 57v18" stroke="#f8d4ad" strokeWidth="3" strokeLinecap="round" />
+          <text x="122" y="119" fill="#f8d4ad" fontSize="12" fontWeight="700" textAnchor="middle" letterSpacing="1.5">PREPARING</text>
+          {[110, 122, 134].map((x) => <circle className="de1-tablet-preparation-dot" key={x} cx={x} cy="136" r="2.5" fill="#f5b579" />)}
+        </g> : shot ? <>
           {[26, 66, 106, 146].map((y) => <path key={y} d={`M13 ${y}H231`} stroke="#3f535b" strokeWidth={0.9} />)}
           {series.map(({ key, color, points }) => points && <polyline key={key} data-series={key} points={points}
             fill="none" stroke={color} strokeWidth={2.7} strokeLinecap="round" strokeLinejoin="round" />)}
@@ -185,9 +193,10 @@ function SteamElapsed({ elapsedMs, flowingSince }: SteamTiming) {
   </div>;
 }
 
-export function BrewStation({ appearance, shot, bag, profileTitle, action, steamFlowing, steamTiming, label = "Shot station" }: {
+export function BrewStation({ appearance, shot, preparing, bag, profileTitle, action, steamFlowing, steamTiming, label = "Shot station" }: {
   appearance: BrewHomeSettings;
   shot?: ShotProgress;
+  preparing?: boolean;
   bag?: Bag;
   profileTitle?: string;
   action?: ReactNode;
@@ -230,7 +239,7 @@ export function BrewStation({ appearance, shot, bag, profileTitle, action, steam
   const title = bag ? showBagName ? bagTitle(bag) : "Current bag" : shot ? "No bag selected" : machineTitle;
   return (
     <section className="brew-station" aria-label={label} data-model={appearance.model} data-finish={appearance.finish}
-      data-chassis={whiteChassis ? "white" : "black"} data-bengle-panel={benglePanel}>
+      data-chassis={whiteChassis ? "white" : "black"} data-bengle-panel={benglePanel} data-preparing={preparing || undefined}>
       <header className="brew-station-heading">
         <div className="bag-artwork-row">
           {bag && appearance.liveBagFields.includes("artwork") && <BagArtwork bag={bag} />}
@@ -256,8 +265,9 @@ export function BrewStation({ appearance, shot, bag, profileTitle, action, steam
           <div className="de1-portafilter" data-material={appearance.portafilter} />
           <div className="de1-group-handle" data-material={appearance.groupHandle} />
         </>}
-        <MachineTablet shot={shot} photo={photo} machineTitle={machineTitle} tintCase={tintCase}
+        <MachineTablet shot={shot} preparing={preparing} photo={photo} machineTitle={machineTitle} tintCase={tintCase}
           benglePanel={benglePanel} whiteChassis={whiteChassis} clearChassis={appearance.finish === "clear"} />
+        {preparing && <div className="de1-preparation-glow" />}
         <div className="de1-stream" data-pouring={shot?.pouring || undefined} />
         <div className="de1-cup"><div className="de1-coffee" style={{ transform: surface }} /></div>
         {steamFlowing && <div className="steam-spray"><span /><span /><span /></div>}

@@ -72,7 +72,8 @@ test("confirms physical sleep and immediately reviews a scale-free shot while pe
 
     // A native preheating event with an idle machine must not finish the shot.
     sendLifecycle("preheating");
-    await expect(page.getByRole("heading", { name: "Live graph" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Preparing to brew" })).toBeVisible();
+    await expect(page.getByRole("img", { name: "Shot pressure graph" })).toHaveCount(0);
     await expect(page.getByRole("progressbar", { name: "Shot yield progress" })).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Shot Review" })).toHaveCount(0);
     mode = "espresso";

@@ -122,6 +122,60 @@ async function mockStation(page: Page, { targetYield = 36, scale = true, workFlo
   };
 }
 
+test("shows brew preparation until extraction and starts the graph at real preinfusion", async ({ page }, testInfo) => {
+  const api = await mockStation(page);
+  await page.goto("/");
+  const station = page.getByRole("region", { name: "Shot station" });
+  await expect(station).toBeVisible();
+  const panel = page.getByRole("region", { name: "Brew preparation" });
+  const graph = page.getByRole("img", { name: "Shot pressure graph" });
+  api.measure("preparingForShot", 0, 0);
+  await expect(panel.getByRole("heading", { name: "Preparing to brew" })).toBeVisible();
+  await expect(station.locator(".de1-tablet-graph")).toHaveAttribute("data-display", "preparing");
+  await expect(station.locator(".de1-stream")).not.toHaveAttribute("data-pouring");
+  await expect(graph).toHaveCount(0);
+  api.measure("preparingForShot", 8, 0);
+  await expect(panel).toContainText("93.0 °C");
+  await expect(panel.getByText("Connected", { exact: true })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("brew-preparing.png") });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(panel.locator(".brew-heat-core")).toHaveCSS("animation-name", "none");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  api.measure("preinfusion", 9, 0);
+  await expect(graph).toBeVisible();
+  await expect(panel).toHaveCount(0);
+  await expect(station.locator(".de1-tablet-graph")).toHaveAttribute("data-display", "graph");
+  api.measure("pouring", 22, 18);
+  await expect(graph.getByText("13s", { exact: true })).toBeVisible();
+  await expect(station.locator(".de1-stream")).toHaveAttribute("data-pouring", "true");
+  await expect(station).toContainText("13 s");
+  await page.screenshot({ path: testInfo.outputPath("brew-after-preparation.png") });
+});
+
+test("shares loaded shot duration between the Last shot widget and bag history", async ({ page }) => {
+  const shot: ShotRecord = { id: "shot-pr18", timestamp: "2026-12-27T09:00:00Z",
+    workflow: { profile: { title: "Morning espresso" }, context: { beanBatchId: "bag-1", targetDoseWeight: 20, grinderSetting: "44" } },
+    annotations: { actualDoseWeight: 20, actualYield: 37.6 } };
+  await mockStation(page, { shots: [shot], bag: { icon: "leaf" } });
+  let detailRequests = 0;
+  await page.route("**/api/v1/shots/shot-pr18", async (route) => {
+    detailRequests++;
+    await route.fulfill({ json: { ...shot, measurements: [
+      { machine: { timestamp: shot.timestamp, state: { state: "espresso", substate: "preinfusion" } } },
+      { machine: { timestamp: "2026-12-27T09:00:42.200Z", state: { state: "espresso", substate: "pouring" } } }
+    ] } });
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Widgets", exact: true }).click();
+  await page.getByLabel("Last shot", { exact: true }).check();
+  await page.getByRole("button", { name: "Save home" }).click();
+  await expect(page.getByText("20 g → 37.6 g (42.2 s) · grind 44", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Bag history" }).click();
+  await expect(page.getByText("Grind 44 · 20 g → 37.6 g (42.2 s)", { exact: true })).toBeVisible();
+  expect(detailRequests).toBe(1);
+});
+
 test("keeps Brew compact and remembers widgets and the DE1 appearance", async ({ page }, testInfo) => {
   const api = await mockStation(page);
   await page.goto("/");

@@ -85,7 +85,7 @@ import {
   shouldPollMachineState,
   workflowActivityForMode
 } from "./lib/machineMode";
-import { isActiveShotLifecycle, isFinishedShotLifecycle } from "./lib/shotLifecycle";
+import { isActiveShotLifecycle, isFinishedShotLifecycle, isPreparingBrew } from "./lib/shotLifecycle";
 import { grindSizeFromShot, shotStats } from "./lib/shotStats";
 import { lastGrindForBagAndProfile, profileKeyForWorkflow } from "./lib/grindMemory";
 import { resolveDisplayedProfileId, selectedProfileIdFromWorkflow } from "./lib/workflowRouting";
@@ -1049,6 +1049,11 @@ export function App() {
   const holdingCompletedBrewOnLivePage = page === "live" && !brewingCoffee && brewCaptureRef.current !== null;
   const workflowLiveVisible = Boolean(drinkWorkflowRun.workflow && drinkWorkflowBusy);
   const showLivePage = page === "live" && (brewingCoffee || holdingCompletedBrewOnLivePage || workflowLiveVisible);
+  const preparingWorkflowBrew = workflowLiveVisible &&
+    drinkWorkflowRun.workflow?.steps[drinkWorkflowRun.currentStepIndex]?.type === "brew" &&
+    ["preparing", "between", "starting"].includes(drinkWorkflowRun.phase) && !brewingCoffee;
+  const preparingBrew = showLivePage && (preparingWorkflowBrew ||
+    (brewingCoffee && isPreparingBrew(currentMachineSubstate, liveTelemetry.shotLifecycle)));
   const steamingMilk = isSteamingMode(currentMachineMode);
   // Follow the live phase for the visual so a short puff between polls is visible.
   const steamMode = liveMachineState?.state ? liveMachineState : resolvedMachineMode;
@@ -3948,14 +3953,14 @@ export function App() {
     if (!reviewPending && latestShot && reviewShot?.id !== latestShot.id) void openHistoryShotReview(latestShot);
     else setPage("review");
   };
-  const currentShotSamples = showLivePage && (holdingCompletedBrewOnLivePage || isBrewingMode(currentMachineMode)) ? liveTelemetry.measurements : [];
+  const currentShotSamples = showLivePage && !preparingBrew && (holdingCompletedBrewOnLivePage || isBrewingMode(currentMachineMode)) ? liveTelemetry.measurements : [];
   const firstLiveSample = currentShotSamples[0];
   const liveSample = currentShotSamples[currentShotSamples.length - 1];
   const shotStarted = firstLiveSample ? machineTimestampMs(firstLiveSample) : null;
   const scaleReadAt = liveSample ? scaleTimestampMs(liveSample) : null;
   const hasCurrentScaleReading = Boolean(liveSample?.scale) && (scaleReadAt === null || shotStarted === null || scaleReadAt >= shotStarted);
   const currentShotWeight = hasCurrentScaleReading ? liveSample?.scale?.weight : undefined;
-  const liveStationShot = showLivePage && (brewingCoffee || holdingCompletedBrewOnLivePage) ? {
+  const liveStationShot = showLivePage && !preparingBrew && (brewingCoffee || holdingCompletedBrewOnLivePage) ? {
     state: brewingCoffee ? "brewing" as const : "finishing" as const,
     elapsed: shotWindowDurationSeconds(currentShotSamples),
     measurements: currentShotSamples,
@@ -3965,7 +3970,7 @@ export function App() {
     pouring: brewingCoffee && ((currentMachineSubstate ?? liveSample?.machine?.state?.substate)?.toLowerCase() === "pouring" ||
       (scaleConnectedForShot && hasCurrentScaleReading && (liveSample?.scale?.weightFlow ?? 0) > 0.15))
   } : undefined;
-  const liveBag = liveStationShot ? data.bags.find((bag) => bag.id === data.workflow.context?.beanBatchId) : undefined;
+  const liveBag = liveStationShot || preparingBrew ? data.bags.find((bag) => bag.id === data.workflow.context?.beanBatchId) : undefined;
   const primaryPage = page === "live" ? "brew" : page === "history" ? "review" : page;
   const navigateFromMenu = (item: MainMenuItemId) => {
     setMoreOpen(false);
@@ -4261,15 +4266,21 @@ export function App() {
         {showLivePage && <LivePage
           workflow={data.workflow}
           activeProfile={activeProfile}
-          latestShot={liveStationShot ? null : reviewShot ?? latestShot}
-          liveMeasurements={liveStationShot?.measurements ?? liveTelemetry.measurements}
+          latestShot={liveStationShot || preparingBrew ? null : reviewShot ?? latestShot}
+          liveMeasurements={preparingBrew ? [] : liveStationShot?.measurements ?? liveTelemetry.measurements}
           scaleSnapshot={liveTelemetry.scaleSnapshot}
+          preparation={preparingBrew ? {
+            groupTemperature: topLiveMachine?.groupTemperature,
+            targetTemperature: topLiveMachine?.targetGroupTemperature,
+            scaleConnected: scaleAvailable,
+            message: preparingWorkflowBrew ? drinkWorkflowRun.message : undefined
+          } : undefined}
           drinkWorkflowRun={workflowLiveVisible ? drinkWorkflowRun : undefined}
           drinkWorkflowProfiles={data.profiles}
           onCancelDrinkWorkflow={cancelDrinkWorkflow}
-          brewGauges={brewingCoffee ? data.settings.brewHome : undefined}
+          brewGauges={brewingCoffee && !preparingBrew ? data.settings.brewHome : undefined}
           gaugeModel={brewGaugeModel}
-          station={<BrewStation appearance={data.settings.brewHome} shot={liveStationShot} bag={liveBag} steamFlowing={steamFlowing}
+          station={<BrewStation appearance={data.settings.brewHome} shot={liveStationShot} preparing={preparingBrew} bag={liveBag} steamFlowing={steamFlowing}
             profileTitle={activeProfile?.profile.title ?? data.workflow.profile?.title} />}
         />}
         {page === "review" &&

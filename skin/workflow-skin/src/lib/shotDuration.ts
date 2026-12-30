@@ -6,12 +6,27 @@ import { shotStats } from "./shotStats";
  * Shot lists don't include measurements, so their durations are unknown. This loads
  * the full record for a shot once and keeps the duration, so every row can show it.
  */
-const cache = new Map<string, Promise<number | null>>();
+type ShotLoader = (id: string) => Promise<ShotRecord>;
+const caches = new WeakMap<ShotLoader, Map<string, Promise<number | null>>>();
+const MAX_CONCURRENT_LOADS = 4;
 
-export function shotDurationSeconds(id: string, loadShot: (id: string) => Promise<ShotRecord>): Promise<number | null> {
+export function shotDurationSeconds(id: string, loadShot: ShotLoader): Promise<number | null> {
+  let cache = caches.get(loadShot);
+  if (!cache) {
+    cache = new Map();
+    caches.set(loadShot, cache);
+  }
   let pending = cache.get(id);
   if (!pending) {
-    pending = loadShot(id).then((shot) => shotStats(shot).durationSeconds).catch(() => null);
+    const loaderCache = cache;
+    pending = Promise.resolve().then(() => loadShot(id))
+      .then((shot) => shotStats(shot).durationSeconds)
+      .catch(() => null)
+      .then((duration) => {
+        // A recent shot may still be saving, and failed requests must be retryable.
+        if (duration === null) loaderCache.delete(id);
+        return duration;
+      });
     cache.set(id, pending);
   }
   return pending;
@@ -25,11 +40,16 @@ export function useShotDurations(shots: ShotRecord[], loadShot?: (id: string) =>
   useEffect(() => {
     if (!loadShot || !missing) return;
     let alive = true;
-    for (const id of missing.split(",")) {
-      void shotDurationSeconds(id, loadShot).then((seconds) => {
-        if (alive) setDurations((current) => ({ ...current, [id]: seconds }));
-      });
-    }
+    const ids = missing.split(",");
+    let next = 0;
+    const loadNext = async () => {
+      while (alive && next < ids.length) {
+        const id = ids[next++];
+        const seconds = await shotDurationSeconds(id, loadShot);
+        if (alive && seconds !== null) setDurations((current) => ({ ...current, [id]: seconds }));
+      }
+    };
+    for (let index = 0; index < Math.min(MAX_CONCURRENT_LOADS, ids.length); index++) void loadNext();
     return () => { alive = false; };
   }, [missing, loadShot]);
 

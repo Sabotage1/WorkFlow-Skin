@@ -14,6 +14,7 @@ const STATE_POLL_INTERVAL_MS = 400;
 const STATE_START_TIMEOUT_MS = 120_000;
 const SHOT_PERSIST_TIMEOUT_MS = 8_000;
 const TARE_SETTLE_MS = 600;
+const BREW_SECOND_TARE_DELAY_MS = 1000;
 const BETWEEN_STEPS_SETTLE_MS = 900;
 const HOT_WATER_SCALE_POLL_MS = 250;
 const HOT_WATER_WEIGHT_LOOKAHEAD_SECONDS = 0.3;
@@ -248,7 +249,8 @@ export async function runDrinkWorkflow(options: RunDrinkWorkflowOptions): Promis
       try {
         tareRequestedAt = Date.now();
         await api.tareScale();
-        await wait(tareRequestedAt + SCALE_SECOND_TARE_DELAY_MS - Date.now(), isCanceled);
+        const tareInterval = step.type === "brew" ? BREW_SECOND_TARE_DELAY_MS : SCALE_SECOND_TARE_DELAY_MS;
+        await wait(tareRequestedAt + tareInterval - Date.now(), isCanceled);
         assertNotCanceled(isCanceled);
         tareRequestedAt = Date.now();
         await api.tareScale();

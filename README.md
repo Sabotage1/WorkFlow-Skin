@@ -10,13 +10,19 @@ WorkFlow Companion brings the shot planner, live extraction, shot reviews, coffe
 bags, and the visual profile editor to your phone. The web app runs from Decaid
 on your local Wi-Fi and requires no app store installation.
 
-- [WorkFlow Skin v0.7.5 release](https://github.com/Sabotage1/WorkFlow-Skin/releases/tag/v0.7.5)
-- [Download the installable skin ZIP](https://github.com/Sabotage1/WorkFlow-Skin/releases/download/v0.7.5/workflow-skin.zip)
+- [WorkFlow Skin v0.7.6 release](https://github.com/Sabotage1/WorkFlow-Skin/releases/tag/v0.7.6)
+- [Download the installable skin ZIP](https://github.com/Sabotage1/WorkFlow-Skin/releases/download/v0.7.6/workflow-skin.zip)
 - [Companion setup, features, and screenshots](docs/releases/workflow-0.7.0.md)
 
 Selecting a regular brew profile after a Work Flow restores the usual hot-water
 and steam settings. If you open the skin without waking the machine, WorkFlow
 returns to the dim sleep screen after one minute without interaction.
+
+The Brew screen shows an animated preparation panel while the group heats,
+then opens the live graph from the first extraction samples. The Last shot
+widget and Brew bag history include extraction time when the full shot record
+has measurements. Espresso steps started by a Work Flow tare twice, one second
+apart, before requesting the brew.
 
 ## WorkFlow Companion
 
@@ -81,7 +87,8 @@ steps, drag their handles. The grabbed step follows your finger and the other
 steps move aside as you drag. You can also focus a handle and use the arrow keys.
 
 Tap **WorkFlow** at the top of the menu to collapse it. Tap **WF** to expand it again.
-The **Scale** button and the scale preparation for Work Flows send a second tare 0.5 seconds after the first.
+The **Scale** button and hot-water Work Flow preparation send a second tare 0.5 seconds after the first.
+For espresso Work Flow preparation, the interval is one second.
 
 Version 0.5.0 adds a visual profile editor. In **Profiles**, choose **Edit** on
 an existing profile or **New Profile** to start from an espresso template. The

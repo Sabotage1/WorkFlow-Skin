@@ -188,8 +188,11 @@ export function BrewPage({
   const isFullWidth = (card: BrewMainCard) => !arrangingMain && fullWidthCards.includes(card);
   const widgetModel = gaugeModel ?? (homeDraft ?? home).model;
   const latestShot = shots[0];
-  const latestDurations = useShotDurations(latestShot ? [latestShot] : [], loadShot);
-  const latestStats = latestShot ? { ...shotStats(latestShot), durationSeconds: latestDurations[latestShot.id] ?? shotStats(latestShot).durationSeconds } : null;
+  const latestDurations = useShotDurations(latestShot && layoutHome.widgets.includes("last-shot") ? [latestShot] : [], loadShot);
+  const latestShotStats = latestShot ? shotStats(latestShot) : null;
+  const latestStats = latestShot && latestShotStats ? {
+    ...latestShotStats, durationSeconds: latestShotStats.durationSeconds ?? latestDurations[latestShot.id] ?? null
+  } : null;
   const latestExtraction = layoutHome.widgets.includes("extraction") ? shots.find((shot) =>
     Number.isFinite(shot.annotations?.drinkTds) || Number.isFinite(shot.annotations?.drinkEy)) : undefined;
   const weeklyShots = layoutHome.widgets.includes("shot-activity") ? shots.filter((shot) => {
