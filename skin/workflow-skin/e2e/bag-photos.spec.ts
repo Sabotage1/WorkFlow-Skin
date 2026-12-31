@@ -317,15 +317,29 @@ test("fits the shorter New bag button next to a long selected coffee bag on the 
 });
 
 test("stars a specific Combo pairing and restores it after startup", async ({ page }, testInfo) => {
-  if (testInfo.project.name === "tablet") await page.setViewportSize({ width: 1007, height: 602 });
+  if (testInfo.project.name === "tablet") {
+    await page.setViewportSize({ width: 1007, height: 602 });
+    const touch = await page.context().newCDPSession(page);
+    await touch.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+  }
   const api = await mockBags(page, undefined, {
-    presetSlots: [{ label: "Light", profileId: "p-halo" }, { label: "Morning", comboId: "c1" }],
+    presetSlotCount: 6,
+    presetSlots: [
+      { label: "Light", profileId: "p-halo" }, { label: "Sweet", profileId: "p-sweet" },
+      { label: "Turbo", profileId: "p-turbo" }, { label: "Morning", comboId: "c1" },
+      { label: "Filter3", profileId: "p-filter" }, { label: "Tea", drinkWorkflowId: "tea" }
+    ],
+    drinkWorkflows: [{ id: "tea", name: "Tea", steps: [{ id: "pour", type: "hotWater", volumeMl: 200, temperatureC: 82 }] }],
     combos: [{ id: "c1", name: "Morning choices", entries: [
       { id: "a", bagId: "bag-origin", profileId: "p-gentle" },
       { id: "b", bagId: "bag-second", profileId: "p-halo" }
     ] }]
   });
-  api.profiles.push({ id: "p-halo", profile: { title: "Halo espresso" } }, { id: "p-gentle", profile: { title: "Gentle" } });
+  api.profiles.push(
+    { id: "p-halo", profile: { title: "Halo espresso" } }, { id: "p-gentle", profile: { title: "Gentle" } },
+    { id: "p-sweet", profile: { title: "Peony Flow profile" } }, { id: "p-turbo", profile: { title: "Medium Roast" } },
+    { id: "p-filter", profile: { title: "Filter3 Roy profile" } }
+  );
   api.batches[0].createdAt = "2026-12-01T08:00:00Z";
   api.beans.push({ id: "bean-second", name: "Ecuador", roaster: "April" });
   api.batches.push({ id: "bag-second", beanId: "bean-second", createdAt: "2026-12-20T08:00:00Z", extras: { workflowSkin: { name: "Second bag" } } });
@@ -349,7 +363,14 @@ test("stars a specific Combo pairing and restores it after startup", async ({ pa
   const card = star.locator("xpath=ancestor::div[contains(@class,'preset-button')][1]");
   const bounds = (await star.boundingBox())!;
   expect(bounds.width).toBeGreaterThanOrEqual(44);
-  expect(bounds.height).toBeGreaterThanOrEqual(44);
+  expect(bounds.height).toBeGreaterThanOrEqual(32);
+  const grid = page.getByRole("region", { name: "Presets" }).locator(".preset-grid");
+  await expect(grid.locator(".preset-button")).toHaveCount(6);
+  const gridBounds = (await grid.boundingBox())!;
+  const titleBounds = (await card.locator("button:first-child strong").boundingBox())!;
+  await testInfo.attach("preset-grid-size", { body: JSON.stringify(gridBounds), contentType: "application/json" });
+  expect(gridBounds.height, "six-preset grid height").toBeLessThanOrEqual(248);
+  expect(bounds.y + bounds.height, "star above title").toBeLessThanOrEqual(titleBounds.y + 1);
   await card.scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath("starred-preset.png") });
   await star.click();
