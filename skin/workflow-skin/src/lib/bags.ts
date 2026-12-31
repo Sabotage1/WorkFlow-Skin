@@ -10,6 +10,7 @@ export type GrindEntry = { id: string; timestamp: string; setting: string; grind
 export interface Bag extends BagAppearance {
   id: string;
   beanId: string;
+  createdAt?: string;
   name?: string;
   roaster?: string;
   bean?: string;
@@ -41,6 +42,7 @@ export function buildBag(bean: Bean, batch: BeanBatch): Bag {
   return {
     id: batch.id,
     beanId: bean.id,
+    ...(batch.createdAt ? { createdAt: batch.createdAt } : {}),
     name: typeof workflowSkin.name === "string" ? workflowSkin.name : undefined,
     ...(icon ? { icon } : {}),
     ...(photo ? { photo } : {}),
@@ -72,6 +74,19 @@ export function bagBatchExtras(bag: Bag, current?: JsonMap): JsonMap {
       ...(bag.photo ? { photo: bag.photo } : {})
     }
   };
+}
+
+/** Use creation time independently of the user’s library display order. */
+export function latestCoffeeBag(bags: Bag[], currentBagId?: string): Bag | undefined {
+  const dated = bags.filter((bag) => Number.isFinite(Date.parse(bag.createdAt ?? "")));
+  if (dated.length) return dated.reduce((latest, bag) =>
+    Date.parse(bag.createdAt!) > Date.parse(latest.createdAt!) ? bag : latest);
+  // Older records may have no creation timestamp. Prefer the newest roast,
+  // then the current available bag when there is no date to distinguish them.
+  const roasted = bags.filter((bag) => Number.isFinite(Date.parse(bag.roastDate ?? "")));
+  if (roasted.length) return roasted.reduce((latest, bag) =>
+    Date.parse(bag.roastDate!) > Date.parse(latest.roastDate!) ? bag : latest);
+  return bags.find((bag) => bag.id === currentBagId) ?? bags[0];
 }
 
 export function bagTitle(bag: Bag): string {

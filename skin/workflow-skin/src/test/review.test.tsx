@@ -644,6 +644,12 @@ describe("ReviewPage", () => {
     expect(screen.getByLabelText("Grinder")).toHaveValue("g2");
   });
 
+  it.each(["", "unavailable"])("uses the default grinder when the shot context grinder is %j", (grinderId) => {
+    render(<ReviewPage shot={{ ...shot, workflow: { context: { ...shot.workflow.context, grinderId } } }}
+      previousShots={[]} r2Sensor={null} onReadR2={vi.fn()} grinders={grinders} defaultGrinderId="g2" />);
+    expect(screen.getByLabelText("Grinder")).toHaveValue("g2");
+  });
+
   it("shows the default grinder first when review has no saved shot grinder", () => {
     render(
       <ReviewPage

@@ -5,7 +5,7 @@ import type { SkinSettings } from "../src/state/skinSettings";
 import { GEMINI_BAG_SCAN_URL } from "../src/api/geminiBagScan";
 
 async function mockBags(page: Page, sourcePhoto?: string) {
-  let workflow: Workflow = { profile: { title: "Halo espresso" }, context: { beanBatchId: "bag-origin", targetYield: 0 } };
+  let workflow: Workflow = { profile: { title: "Halo espresso" }, context: { beanBatchId: "bag-origin", coffeeName: "Hálô", coffeeRoaster: "Pilot", targetYield: 0 } };
   let settings: Partial<SkinSettings> = { autoSleepMinutes: 0 };
   const beans: Bean[] = [
     { id: "bean-origin", roaster: "Pilot", name: "Hálô", country: "Ethiopia", region: "Sidama", processing: "Washed" },
@@ -201,7 +201,11 @@ for (const processOnLabel of [false, true]) test(
 
   await page.getByRole("button", { name: "Shots", exact: true }).click();
   await page.getByRole("textbox", { name: "Tasting Notes" }).fill("Keep this unsaved review note");
-  await page.getByRole("button", { name: "Add new bag" }).click();
+  const newBagButton = page.getByRole("button", { name: "New bag", exact: true });
+  const bagControls = newBagButton.locator("..");
+  const [buttonBox, controlsBox] = await Promise.all([newBagButton.boundingBox(), bagControls.boundingBox()]);
+  expect(buttonBox!.x + buttonBox!.width).toBeLessThanOrEqual(controlsBox!.x + controlsBox!.width + 1);
+  await newBagButton.click();
   const form = page.getByRole("form", { name: "Create a bag" });
   await form.getByRole("button", { name: "Scan bag", exact: true }).click();
   const scan = page.getByRole("dialog", { name: "Scan bag", exact: true });
@@ -290,6 +294,26 @@ for (const processOnLabel of [false, true]) test(
   await page.getByRole("button", { name: "Save Review", exact: true }).click();
   await expect.poll(() => api.shots[0].workflow.context?.beanBatchId).toBe(bag.id);
   await expect.poll(() => api.shots[0].annotations?.espressoNotes).toBe("Keep this unsaved review note");
+});
+
+test("fits the shorter New bag button next to a long selected coffee bag on the review page", async ({ page }, testInfo) => {
+  if (testInfo.project.name === "tablet") await page.setViewportSize({ width: 1007, height: 602 });
+  const api = await mockBags(page);
+  const name = "Peony coffee roasters Colombia anaerobic experimental lot";
+  api.batches[0].extras = { workflowSkin: { name } };
+  await page.goto("/");
+  await page.getByRole("button", { name: "Shots", exact: true }).click();
+  const bagPicker = page.getByRole("button", { name: `Shot bag: ${name}` });
+  const newBag = page.getByRole("button", { name: "New bag", exact: true });
+  await expect(bagPicker).toBeVisible();
+  await expect(newBag).toBeVisible();
+  const [pickerBox, buttonBox, panelBox] = await Promise.all([
+    bagPicker.boundingBox(), newBag.boundingBox(), newBag.locator("xpath=ancestor::section[1]").boundingBox()
+  ]);
+  expect(buttonBox!.x).toBeGreaterThanOrEqual(pickerBox!.x + pickerBox!.width);
+  expect(Math.abs(buttonBox!.y + buttonBox!.height / 2 - pickerBox!.y - pickerBox!.height / 2)).toBeLessThan(2);
+  expect(buttonBox!.x + buttonBox!.width).toBeLessThanOrEqual(panelBox!.x + panelBox!.width);
+  await page.screenshot({ path: testInfo.outputPath("review-new-bag.png") });
 });
 
 test("assigns multiple bags to one Combo profile, groups them, and applies a Brew preset", async ({ page }, testInfo) => {

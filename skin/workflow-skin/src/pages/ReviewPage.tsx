@@ -144,7 +144,7 @@ export function ReviewPage({
   const savedWorkflowSkin = workflowSkinExtras(shot.annotations);
   const savedGrinderId = "grinderId" in savedWorkflowSkin
     ? typeof savedWorkflowSkin.grinderId === "string" ? savedWorkflowSkin.grinderId : ""
-    : context?.grinderId ?? (defaultGrinderId && grinderById.has(defaultGrinderId) ? defaultGrinderId : "");
+    : [context?.grinderId, defaultGrinderId].find((id) => id && grinderById.has(id) && !grinderById.get(id)?.archived) ?? "";
   const savedDetails = {
     tds: String(shot.annotations?.drinkTds ?? ""),
     dose: String(shot.annotations?.actualDoseWeight ?? context?.targetDoseWeight ?? ""),
@@ -569,7 +569,7 @@ export function ReviewPage({
             <div className="review-bag-controls">
               {availableBags.length > 0 && <BagPicker label="Shot bag" bags={availableBags} value={selectedBagId} onSelect={(id) => changeDetail("bagId", id)} />}
               {onCreateBag && <button type="button" className="ghost-button compact-button" disabled={pending} onClick={() => setCreatingBag(true)}>
-                <Plus size={16} aria-hidden="true" /> Add new bag
+                <Plus size={16} aria-hidden="true" /> New bag
               </button>}
             </div>
             {selectedBagId !== shotBagId && createdBags.some(({ id }) => id === selectedBagId) &&

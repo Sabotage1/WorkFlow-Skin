@@ -10,8 +10,8 @@ WorkFlow Companion brings the shot planner, live extraction, shot reviews, coffe
 bags, and the visual profile editor to your phone. The web app runs from Decaid
 on your local Wi-Fi and requires no app store installation.
 
-- [WorkFlow Skin v0.7.6 release](https://github.com/Sabotage1/WorkFlow-Skin/releases/tag/v0.7.6)
-- [Download the installable skin ZIP](https://github.com/Sabotage1/WorkFlow-Skin/releases/download/v0.7.6/workflow-skin.zip)
+- [WorkFlow Skin v0.7.7 release](https://github.com/Sabotage1/WorkFlow-Skin/releases/tag/v0.7.7)
+- [Download the installable skin ZIP](https://github.com/Sabotage1/WorkFlow-Skin/releases/download/v0.7.7/workflow-skin.zip)
 - [Companion setup, features, and screenshots](docs/releases/workflow-0.7.0.md)
 
 Selecting a regular brew profile after a Work Flow restores the usual hot-water
@@ -23,6 +23,11 @@ then opens the live graph from the first extraction samples. The Last shot
 widget and Brew bag history include extraction time when the full shot record
 has measurements. Espresso steps started by a Work Flow tare twice, one second
 apart, before requesting the brew.
+
+On startup and wake, WorkFlow selects the default grinder and the newest active
+coffee bag by creation time. Wife Mode and manually chosen preset or Combo bags
+can override these defaults. Shot Review uses the default grinder when no
+available grinder is recorded and provides a shorter **+ New bag** button.
 
 ## WorkFlow Companion
 

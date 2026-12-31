@@ -84,6 +84,7 @@ export interface Bean {
 export interface BeanBatch {
   id: string;
   beanId: string;
+  createdAt?: string;
   roastDate?: string;
   roastLevel?: string;
   harvestDate?: string;

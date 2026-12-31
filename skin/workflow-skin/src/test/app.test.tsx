@@ -1567,6 +1567,60 @@ describe("App shell", () => {
     expect(localStorage.getItem("reaprime-skin:workflow-skin:settings")).toContain('"profileId":"p2"');
   });
 
+  it("selects the newest active bag and default grinder on boot and wake without a startup profile", async () => {
+    const fetchState = mockReaFetch({ ...initialSettings, startupProfileId: undefined, defaultGrinderId: "g-default",
+      presetSlots: [{ label: "Light", profileId: "p1" }, { label: "Sweet", profileId: "p2" }] }, {
+      workflow: { profile: profiles[0].profile, context: { beanBatchId: "old", grinderId: "g-other", targetDoseWeight: 18 } },
+      beans: [{ id: "bean-1", roaster: "Pilot", name: "Halo" }, { id: "bean-2", roaster: "April", name: "Nova" }],
+      batchesByBeanId: {
+        "bean-1": [{ id: "old", beanId: "bean-1", createdAt: "2026-12-10T08:00:00Z", roastDate: "2026-12-09" }],
+        "bean-2": [
+          { id: "new", beanId: "bean-2", createdAt: "2026-12-20T08:00:00Z", roastDate: "2026-12-01" },
+          { id: "archived", beanId: "bean-2", createdAt: "2026-12-30T08:00:00Z", archived: true }
+        ]
+      },
+      grinders: [{ id: "g-other", model: "Other" }, { id: "g-default", model: "Atom" }]
+    });
+    render(<App />);
+    const defaults = { beanBatchId: "new", coffeeName: "Nova", coffeeRoaster: "April", grinderId: "g-default", grinderModel: "Atom" };
+    await waitFor(() => expect(fetchState.workflow).toMatchObject({ profile: { title: "Blooming" }, context: defaults }));
+    await userEvent.click(await screen.findByRole("button", { name: "Current bag: April Nova" }));
+    await userEvent.click(within(screen.getByRole("dialog", { name: "Choose a bag" })).getByRole("button", { name: /^Pilot Halo/ }));
+    await waitFor(() => expect(fetchState.workflow).toMatchObject({ context: { beanBatchId: "old", grinderId: "g-default" } }));
+    await userEvent.click(screen.getByRole("button", { name: "Sweet Classic" }));
+    await waitFor(() => expect(fetchState.workflow).toMatchObject({ profile: { title: "Classic" }, context: { beanBatchId: "old", grinderId: "g-default" } }));
+    await userEvent.click(screen.getByRole("button", { name: "Sleep machine" }));
+    await screen.findByText("Machine sleeping");
+    await userEvent.click(screen.getByRole("button", { name: "Tap the screen to wake" }));
+    await waitFor(() => expect(fetchState.workflow).toMatchObject({ profile: { title: "Classic" }, context: defaults }));
+  });
+
+  it("waits for the initial settings after a failed boot read before applying coffee defaults", async () => {
+    const fetchState = mockReaFetch({ ...initialSettings, defaultGrinderId: "g-default",
+      wifeMode: { enabled: true, bagId: "wife", grinderId: "g-wife" } }, {
+      beans: [{ id: "bean-1", roaster: "Pilot", name: "Halo" }],
+      batchesByBeanId: { "bean-1": [
+        { id: "wife", beanId: "bean-1", createdAt: "2026-12-01T08:00:00Z" },
+        { id: "new", beanId: "bean-1", createdAt: "2026-12-20T08:00:00Z" }
+      ] },
+      grinders: [{ id: "g-default", model: "Atom" }, { id: "g-wife", model: "Niche" }]
+    });
+    const originalFetch = fetchState.fetchMock.getMockImplementation()!;
+    let failed = false;
+    fetchState.fetchMock.mockImplementation((input, init) => {
+      if (!failed && new URL(String(input)).pathname === "/api/v1/profiles") {
+        failed = true;
+        return Promise.reject(new TypeError("Failed to fetch"));
+      }
+      return originalFetch(input, init);
+    });
+    render(<App />);
+    await waitFor(() => expect(failed).toBe(true));
+    expect(fetchState.workflowUpdateCount).toBe(0);
+    await waitFor(() => expect(fetchState.workflow).toMatchObject({ context: { beanBatchId: "wife", grinderId: "g-wife" } }), { timeout: 3000 });
+    expect(fetchState.workflowUpdateCount).toBe(1);
+  });
+
   it("applies the usual startup profile with Wife Mode disabled", async () => {
     const fetchState = mockReaFetch({ ...initialSettings, startupProfileId: "p2", wifeMode: { enabled: false, profileId: "p1", dose: 19 } });
     render(<App />);
@@ -1604,7 +1658,8 @@ describe("App shell", () => {
 
     render(<App />);
     expect(await screen.findByRole("textbox", { name: "Current grind" })).toHaveValue("old");
-    expect(fetchState.workflowUpdateCount).toBe(0);
+    await waitFor(() => expect(fetchState.workflow).toMatchObject({ context: { beanBatchId: "batch-1", coffeeName: "Halo", grinderSetting: "old" } }));
+    expect(fetchState.workflowUpdateCount).toBe(1);
 
     releaseHistory();
     await waitFor(() => expect(screen.getByRole("textbox", { name: "Current grind" })).toHaveValue("5.2"));
@@ -1617,13 +1672,17 @@ describe("App shell", () => {
   it("applies the Wife Mode profile, coffee recipe, and display defaults on boot", async () => {
     const fetchState = mockReaFetch({
       ...initialSettings,
+      defaultGrinderId: "g-default",
       wifeMode: { enabled: true, buttonLabel: "Milk Bar", profileId: "p2", bagId: "batch-1", grinderId: "g1", grindSetting: "4.2",
         dose: 19, yield: 0, awakeBrightness: 68, openingScreen: "steam" }
     }, {
       workflow: { profile: profiles[0].profile, context: { baristaName: "Home", targetDoseWeight: 18, targetYield: 36 } },
-      beans: [{ id: "bean-1", roaster: "Pilot", name: "Halo" }],
-      batchesByBeanId: { "bean-1": [{ id: "batch-1", beanId: "bean-1" }] },
-      grinders: [{ id: "g1", model: "Atom" }]
+      beans: [{ id: "bean-1", roaster: "Pilot", name: "Halo" }, { id: "bean-2", roaster: "April", name: "Nova" }],
+      batchesByBeanId: {
+        "bean-1": [{ id: "batch-1", beanId: "bean-1", createdAt: "2026-12-10T08:00:00Z" }],
+        "bean-2": [{ id: "batch-2", beanId: "bean-2", createdAt: "2026-12-20T08:00:00Z" }]
+      },
+      grinders: [{ id: "g1", model: "Atom" }, { id: "g-default", model: "Niche" }]
     });
     render(<App />);
 
@@ -1651,7 +1710,7 @@ describe("App shell", () => {
     await userEvent.click(screen.getByRole("checkbox", { name: "Enable Wife Mode" }));
     await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
     await waitFor(() => expect(fetchState.workflow).toMatchObject({
-      profile: { title: "Blooming" }, context: { targetDoseWeight: 18, targetYield: 36 }
+      profile: { title: "Blooming" }, context: { targetDoseWeight: 18, targetYield: 36, beanBatchId: "batch-2", grinderId: "g-default", grinderModel: "Niche" }
     }));
     expect(fetchState.savedSettings.wifeMode).toMatchObject({ enabled: false, profileId: "p2", dose: 19, yield: 0 });
   });
@@ -1663,6 +1722,8 @@ describe("App shell", () => {
       batchesByBeanId: { "bean-1": [{ id: "batch-1", beanId: "bean-1" }] }
     });
     render(<App />);
+    await waitFor(() => expect(fetchState.workflow).toMatchObject({ context: { beanBatchId: "batch-1", targetYield: 36 } }));
+    const startupWrites = fetchState.workflowUpdateCount;
     openMore();
     await userEvent.click(await screen.findByRole("button", { name: "Settings" }));
     await userEvent.click(screen.getByRole("tab", { name: "Wife Mode" }));
@@ -1674,7 +1735,7 @@ describe("App shell", () => {
     fireEvent.change(screen.getByRole("spinbutton", { name: "Awake brightness (%)" }), { target: { value: "72" } });
     await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
     await waitFor(() => expect(fetchState.savedSettings.wifeMode).toEqual({ enabled: true, buttonLabel: "Morning coffee", bagId: "batch-1", yield: 42, awakeBrightness: 72 }));
-    expect(fetchState.workflowUpdateCount).toBe(0);
+    expect(fetchState.workflowUpdateCount).toBe(startupWrites);
 
     await userEvent.click(screen.getByRole("button", { name: "Sleep machine" }));
     await screen.findByText("Machine sleeping");

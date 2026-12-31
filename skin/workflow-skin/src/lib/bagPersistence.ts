@@ -62,11 +62,14 @@ export async function updateStoredBag(api: ReaPrimeApi, bag: Bag, existing: Bag,
 }
 
 export async function readBags(api: ReaPrimeApi) {
-  const [beans, batches] = await Promise.all([api.listBeans(), api.listAllBatches()]);
+  const beans = (await api.listBeans()).filter((bean) => !bean.archived);
+  if (!beans.length) return { bags: [], batches: [] };
+  const allBatches = await api.listAllBatches();
+  const batches = Array.isArray(allBatches) ? allBatches : (await Promise.all(beans.map((bean) => api.listBatches(bean.id)))).flat();
   const beanById = new Map(beans.map((bean) => [bean.id, bean]));
   const bags = batches.flatMap((batch) => {
     const bean = beanById.get(batch.beanId);
-    return bean ? [buildBag(bean, batch)] : [];
+    return bean && !batch.archived ? [buildBag(bean, batch)] : [];
   });
   return { bags, batches };
 }

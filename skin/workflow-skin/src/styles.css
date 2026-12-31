@@ -3882,6 +3882,9 @@ button.bag-list-row:active:not(:disabled) { border-color: var(--skin-accent); }
 .bag-scan-dialog button, .bag-scan-dialog .bag-photo-upload { min-height: 44px; }
 .review-bag-content .bag-form { border: 0; }
 .review-bag-controls, .bag-roaster-lookup { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.review-bag-controls { min-width: 0; align-items: center; }
+.review-bag-controls > .bag-picker-trigger { width: auto; min-width: 0; }
+.review-bag-controls > .compact-button { flex: none; white-space: nowrap; }
 .bag-roaster-lookup { margin: 10px 0 12px; }
 .bag-roaster-lookup label { min-width: min(14rem, 100%); flex: 1; }
 .bag-scan-settings .row-actions a { align-self: center; }

@@ -89,6 +89,7 @@ export function useReaData(api: ReaPrimeApi) {
   const settingsRevisionRef = useRef(0);
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [initialReady, setInitialReady] = useState(false);
 
   const refreshConnectivity = useCallback(async () => {
     // Publish each result as it arrives so an optional display/sensor read
@@ -150,6 +151,7 @@ export function useReaData(api: ReaPrimeApi) {
       setMachineState(state);
       if (settingsRevisionRef.current === settingsRevision) setSettings(savedSettings);
       setError(null);
+      setInitialReady(true);
       setLoaded(true);
       // Optional display and peripheral reads must not block presets at boot.
       void refreshConnectivity();
@@ -224,6 +226,7 @@ export function useReaData(api: ReaPrimeApi) {
       setSteams(steamList);
       if (settingsRevisionRef.current === settingsRevision) setSettings(savedSettings);
       setError(shotResult.error);
+      setInitialReady(true);
       setLoaded(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -342,6 +345,7 @@ export function useReaData(api: ReaPrimeApi) {
     settings,
     error,
     loaded,
+    initialReady,
     shotsLoaded,
     refresh,
     refreshConnectivity,

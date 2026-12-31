@@ -53,7 +53,7 @@ import { publicNameFromDecentAccount } from "./community/identity";
 import { installCommunityProfile } from "./community/profileInstall";
 import { rateCommunityProfile } from "./community/ratings";
 import type { CommunityRecommendation, DownloadedCommunityProfile, UploadedCommunityProfile } from "./community/types";
-import { buildBag, type Bag, type GrindEntry } from "./lib/bags";
+import { buildBag, latestCoffeeBag, type Bag, type GrindEntry } from "./lib/bags";
 import { comboEntryDetails, type Combo, type ComboEntry } from "./lib/combos";
 import { ComboChoiceDialog } from "./components/ComboDialog";
 import type { MachineModel } from "./lib/brewHome";
@@ -149,8 +149,22 @@ type Page = MainMenuItemId;
 
 /** Idle time after which a browse-while-asleep session returns to the sleep overlay. */
 const BROWSE_WHILE_ASLEEP_IDLE_MS = 60_000;
-function hasWifeModeRecipe(mode: WifeModeSettings | null): boolean {
-  return Boolean(mode && (mode.bagId || mode.grinderId || mode.grindSetting || mode.dose !== undefined || mode.yield !== undefined));
+
+async function startupCoffeeContext(api: ReaPrimeApi, workflow: Workflow, mode: WifeModeSettings | null,
+  defaultGrinderId?: string, selectBag = true): Promise<Partial<WorkflowContext>> {
+  const grinderId = mode ? mode.grinderId : defaultGrinderId;
+  const [bag, grinder] = await Promise.all([
+    selectBag && (!mode || mode.bagId) ? readBags(api).then(({ bags }) => mode
+      ? bags.find((entry) => entry.id === mode.bagId)
+      : latestCoffeeBag(bags, workflow.context?.beanBatchId)) : undefined,
+    grinderId ? api.listGrinders().then((grinders) =>
+      grinders.find((entry) => entry.id === grinderId && !entry.archived)) : undefined
+  ]);
+  return {
+    ...(bag ? { beanBatchId: bag.id, coffeeName: bag.bean ?? "", coffeeRoaster: bag.roaster ?? "" } : {}),
+    ...(grinder ? { grinderId: grinder.id, grinderModel: grinder.model } : {}),
+    ...(mode?.grindSetting && (!mode.grinderId || grinder) ? { grinderSetting: mode.grindSetting } : {})
+  };
 }
 
 type BrewCapture = {
@@ -762,7 +776,7 @@ export function App() {
   const [comboError, setComboError] = useState("");
   const [applyingCombo, setApplyingCombo] = useState(false);
   const comboApplyPending = useRef(false);
-  const startupProfileApplyRef = useRef<{ profileId: string | null; attempts: number; pending: boolean; complete: boolean; retryAt?: number; manualWifeMode?: boolean }>({
+  const startupProfileApplyRef = useRef<{ profileId: string | null; attempts: number; pending: boolean; complete: boolean; retryAt?: number; manualWifeMode?: boolean; manualBagSelected?: boolean }>({
     profileId: null,
     attempts: 0,
     pending: false,
@@ -837,9 +851,12 @@ export function App() {
   const startupPreferencesRef = useRef({ wifeMode, wifeModeDisabled, usualProfileId: data.settings.startupProfileId });
   startupPreferencesRef.current = { wifeMode, wifeModeDisabled, usualProfileId: data.settings.startupProfileId };
   const startupProfileId = wifeMode?.profileId ?? data.settings.startupProfileId;
+  const defaultGrinderId = data.settings.defaultGrinderId ?? data.settings.lastGrinderId;
+  const defaultGrinderIdRef = useRef(defaultGrinderId);
+  defaultGrinderIdRef.current = defaultGrinderId;
   useEffect(() => {
-    if (data.loaded && sessionWifeMode === undefined) setSessionWifeMode(savedWifeMode);
-  }, [data.loaded, savedWifeMode, sessionWifeMode]);
+    if (data.initialReady && sessionWifeMode === undefined) setSessionWifeMode(savedWifeMode);
+  }, [data.initialReady, savedWifeMode, sessionWifeMode]);
   const flowCalibrationUsed = data.settings.flowCalibrationUsed === true;
   const softwareUpdates = useSoftwareUpdates(api);
   const communityApi = useMemo(() => new CommunityApi(data.settings.communityApiBaseUrl), [data.settings.communityApiBaseUrl]);
@@ -1395,10 +1412,6 @@ export function App() {
 
   const resetStartupProfileApply = useCallback((restart = false, mode = startupPreferencesRef.current.wifeMode, manualWifeMode = false) => {
     const profileId = mode?.profileId ?? startupPreferencesRef.current.usualProfileId ?? null;
-    if (!manualWifeMode && !profileId && !hasWifeModeRecipe(mode) && !startupPreferencesRef.current.wifeModeDisabled) {
-      setStartupProfileHoldId(null);
-      return;
-    }
     if (restart) {
       // A wake or an explicit Wife Mode request supersedes the previous choice.
       manualProfileSelectionRef.current = { version: manualProfileSelectionRef.current.version + 1, profileId: null };
@@ -1672,7 +1685,7 @@ export function App() {
   }, [api, connectConfiguredStartupDevices, data.devices, data.machineState, data.refreshConnectivity, data.sensors, data.settings.r2SensorId, liveTelemetry.reconnect, liveTelemetry.scaleVerificationActive, nativePreferredScaleId]);
 
   useEffect(() => {
-    if (!data.loaded || (!startupProfileApplyRef.current.manualWifeMode && !startupProfileId && !hasWifeModeRecipe(wifeMode) && !wifeModeDisabled)) {
+    if (!data.initialReady) {
       startupProfileApplyRef.current = { profileId: null, attempts: 0, pending: false, complete: false };
       setStartupProfileHoldId(null);
       return;
@@ -1694,12 +1707,11 @@ export function App() {
     }
 
     const configuredProfile = data.profiles.find((profile) => profile.id === startupProfileId);
-    if (!configuredProfile && !hasWifeModeRecipe(wifeMode) && !wifeModeDisabled && !attempt.manualWifeMode) return;
     const selectionVersion = manualProfileSelectionRef.current.version;
     const generation = sleepGenerationRef.current;
     const isCurrent = () => startupMountedRef.current && startupProfileApplyRef.current === attempt &&
       manualProfileSelectionRef.current.version === selectionVersion && !attempt.complete &&
-      (!(wifeMode || wifeModeDisabled) || sleepGenerationRef.current === generation);
+      sleepGenerationRef.current === generation;
     const errorPrefix = wifeMode ? "Could not apply Wife Mode:" : "Could not apply startup profile:";
     const clearStartupError = () => setStatus((current) => current?.message.startsWith(errorPrefix) ? null : current);
     attempt.pending = true;
@@ -1710,7 +1722,7 @@ export function App() {
       if (!isCurrent()) return;
       // A resumed WebView can retain a selected preset while the gateway and
       // machine are still reconnecting. Confirm both through fresh reads.
-      const [workflow, machine] = await Promise.all([api.getWorkflow(), api.getMachineState()]);
+      let [workflow, machine] = await Promise.all([api.getWorkflow(), api.getMachineState()]);
       if (!isCurrent()) return;
       setFastMachineState(machine);
       if (machine.connected === false) throw new ReaPrimeApiError("Waiting for the machine to reconnect", 503);
@@ -1719,16 +1731,19 @@ export function App() {
         attempt.retryAt = Date.now() + 2000;
         return;
       }
-      const [bag, grinder] = await Promise.all([
-        wifeMode?.bagId ? Promise.all([api.listBeans(), api.listAllBatches()]).then(([beans, batches]) => {
-          const batch = batches.find((entry) => entry.id === wifeMode.bagId && !entry.archived);
-          const bean = batch && beans.find((entry) => entry.id === batch.beanId && !entry.archived);
-          return batch && bean ? buildBag(bean, batch) : undefined;
-        }) : undefined,
-        wifeMode?.grinderId ? api.listGrinders().then((grinders) =>
-          grinders.find((entry) => entry.id === wifeMode.grinderId && !entry.archived)) : undefined
-      ]);
-      if (!isCurrent()) return;
+      const coffeeContext = await startupCoffeeContext(api, workflow, wifeMode, defaultGrinderId);
+      if (!isCurrent() || (!wifeMode && defaultGrinderId !== defaultGrinderIdRef.current)) return;
+      if (!wifeMode && attempt.manualBagSelected) {
+        const manuallyUpdated = bagWorkflowWriteRef.current
+          ? await bagWorkflowWriteRef.current.catch(() => undefined) : await api.getWorkflow();
+        if (!isCurrent()) return;
+        if (manuallyUpdated) {
+          workflow = manuallyUpdated;
+          delete coffeeContext.beanBatchId;
+          delete coffeeContext.coffeeName;
+          delete coffeeContext.coffeeRoaster;
+        }
+      }
       if (startupProfilePausedRef.current || drinkWorkflowBusyRef.current || document.hidden) {
         attempt.retryAt = Date.now() + 2000;
         return;
@@ -1746,9 +1761,7 @@ export function App() {
           ? data.settings.drinkWorkflows : undefined)
         : { context: workflow.context };
       const overrides: Partial<WorkflowContext> = {
-        ...(bag ? { beanBatchId: bag.id, coffeeName: bag.bean ?? "", coffeeRoaster: bag.roaster ?? "" } : {}),
-        ...(grinder ? { grinderId: grinder.id, grinderModel: grinder.model } : {}),
-        ...(wifeMode?.grindSetting && (!wifeMode.grinderId || grinder) ? { grinderSetting: wifeMode.grindSetting } : {}),
+        ...coffeeContext,
         ...(wifeMode?.dose !== undefined ? { targetDoseWeight: wifeMode.dose } : {}),
         ...(wifeMode?.yield !== undefined ? { targetYield: wifeMode.yield } : {})
       };
@@ -1831,7 +1844,7 @@ export function App() {
       attempt.pending = false;
       if (startupMountedRef.current && startupProfileApplyRef.current === attempt) setStartupApplyTick((tick) => tick + 1);
     });
-  }, [api, data.loaded, startupProfileId, wifeMode, wifeModeDisabled, data.profiles, data.settings.drinkWorkflows, data.settings.profileWorkflows, data.setWorkflow, flowCalibration, flowCalibrationUsed,
+  }, [api, data.initialReady, startupProfileId, wifeMode, wifeModeDisabled, defaultGrinderId, data.profiles, data.settings.drinkWorkflows, data.settings.profileWorkflows, data.setWorkflow, flowCalibration, flowCalibrationUsed,
     machineSleeping, page, startupApplyTick, reapplyManualProfileSelection]);
 
   useEffect(() => {
@@ -1851,12 +1864,12 @@ export function App() {
     flowCalibrationUsed, liveTelemetry.machineStreamConnected, machineConnected, workflowSelectedProfileId]);
 
   useEffect(() => {
-    if (startupConnectRef.current || !data.loaded || machineSleeping || machineSleepRequestedRef.current || wakeMachinePendingRef.current) return;
+    if (startupConnectRef.current || !data.initialReady || machineSleeping || machineSleepRequestedRef.current || wakeMachinePendingRef.current) return;
     startupConnectRef.current = true;
     if (wifeMode?.openingScreen === "steam") setPage((current) => current === "brew" ? "steam" : current);
     if (wifeMode?.awakeBrightness !== undefined) void api.setDisplayBrightness(wifeMode.awakeBrightness).catch(() => undefined);
     void runStartupRecovery();
-  }, [api, data.loaded, machineSleeping, runStartupRecovery, wifeMode]);
+  }, [api, data.initialReady, machineSleeping, runStartupRecovery, wifeMode]);
 
   useEffect(() => {
     if (!data.loaded) return;
@@ -2835,6 +2848,8 @@ export function App() {
 
   const applyProfileForBrew = async (profile: ProfileRecord, bag?: Bag, currentWorkflow?: Workflow, profileWorkflows?: SkinSettings["profileWorkflows"]) => {
     if (drinkWorkflowBusyRef.current) throw new Error("Wait for the Work Flow to finish before changing profiles.");
+    const startupIncomplete = !startupProfileApplyRef.current.complete;
+    const useDefaultBag = !bag && !startupProfileApplyRef.current.manualBagSelected;
     setSelectedPresetWorkflowId(undefined);
     manualProfileSelectionRef.current = { version: manualProfileSelectionRef.current.version + 1, profileId: profile.id, bag };
     setStartupProfileHoldId(null);
@@ -2843,7 +2858,12 @@ export function App() {
       : current?.message.startsWith("Could not apply startup profile:") ? null : current);
     const selectionVersion = manualProfileSelectionRef.current.version;
     try {
-      const baseWorkflow = ((wifeMode || wifeModeDisabled) ? await settleWifeModeWorkflow() : undefined) ?? currentWorkflow;
+      let baseWorkflow = ((wifeMode || wifeModeDisabled) ? await settleWifeModeWorkflow() : undefined) ?? currentWorkflow;
+      if (startupIncomplete && !wifeMode) {
+        baseWorkflow = baseWorkflow ?? await api.getWorkflow();
+        const coffeeContext = await startupCoffeeContext(api, baseWorkflow, null, defaultGrinderId, useDefaultBag);
+        baseWorkflow = { ...baseWorkflow, context: { ...baseWorkflow.context, ...coffeeContext } };
+      }
       if (manualProfileSelectionRef.current.version !== selectionVersion) return false;
       await applyProfile(profile, {
         optimistic: !bag,
@@ -2883,9 +2903,15 @@ export function App() {
   const applyBrewBag = async (bagId: string, currentWorkflow?: Workflow, bags = data.bags) => {
     const bag = bags.find((item) => item.id === bagId);
     if (bagId && !bag) throw new Error("This bag is no longer available.");
+    const startupAttempt = startupProfileApplyRef.current;
+    const startupIncomplete = !startupAttempt.complete;
+    startupAttempt.manualBagSelected = true;
     const pending = (async () => {
-      const workflow = ((wifeMode || wifeModeDisabled) ? await settleWifeModeWorkflow() : undefined) ?? currentWorkflow ?? data.workflow;
-      return api.updateWorkflow(workflowWithBrewBag({ context: workflow.context }, bag));
+      const workflow = ((wifeMode || wifeModeDisabled) ? await settleWifeModeWorkflow() : undefined)
+        ?? await startupWorkflowWriteRef.current?.catch(() => undefined) ?? currentWorkflow ?? await api.getWorkflow();
+      const coffeeContext = startupIncomplete && !wifeMode && defaultGrinderId
+        ? await startupCoffeeContext(api, workflow, null, defaultGrinderId, false) : {};
+      return api.updateWorkflow(workflowWithBrewBag({ context: { ...workflow.context, ...coffeeContext } }, bag));
     })();
     bagWorkflowWriteRef.current = pending;
     try {
@@ -2894,6 +2920,9 @@ export function App() {
       data.setWorkflow(updated);
       if (manualProfileSelectionRef.current.profileId) manualProfileSelectionRef.current.bag = bag;
       await data.refresh({ afterWrite: Boolean(currentWorkflow) });
+    } catch (error) {
+      if (bagWorkflowWriteRef.current === pending) startupAttempt.manualBagSelected = false;
+      throw error;
     } finally {
       if (bagWorkflowWriteRef.current === pending) bagWorkflowWriteRef.current = null;
     }
@@ -3256,7 +3285,18 @@ export function App() {
   };
 
   const setDefaultGrinder = async (grinderId: string) => {
-    await persistSettings({ ...data.settings, defaultGrinderId: grinderId, lastGrinderId: grinderId }, "Default grinder saved.");
+    const saved = await persistSettings({ ...data.settings, defaultGrinderId: grinderId, lastGrinderId: grinderId }, "Default grinder saved.");
+    const grinder = data.grinders.find((entry) => entry.id === grinderId && !entry.archived);
+    if (!saved || !grinder || wifeMode || !isIdleMode(currentMachineModeRef.current) || drinkWorkflowBusyRef.current) return;
+    try {
+      await Promise.all([startupWorkflowWriteRef.current?.catch(() => undefined), brewProfileWriteRef.current, bagWorkflowWriteRef.current?.catch(() => undefined)]);
+      if (!isIdleMode(currentMachineModeRef.current) || drinkWorkflowBusyRef.current) return;
+      const updated = await api.updateWorkflow({ context: { grinderId: grinder.id, grinderModel: grinder.model } });
+      if (updated.context?.grinderId !== grinder.id) throw new Error("Decaid did not confirm the grinder.");
+      data.setWorkflow(updated);
+    } catch (error) {
+      setStatus({ type: "error", message: `Could not select default grinder: ${errorMessage(error)}` });
+    }
   };
 
   const saveReview = async (shotId: string, annotations: ShotAnnotations) => {
