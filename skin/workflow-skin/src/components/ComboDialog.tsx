@@ -132,8 +132,9 @@ export function ComboEditorDialog({ combo, bags, profiles, editing, onSave, onCl
   </ComboDialog>;
 }
 
-export function ComboChoiceDialog({ combo, bags, profiles, busy, error, onChoose, onClose }: {
+export function ComboChoiceDialog({ combo, title = combo.name, bags, profiles, busy, error, onChoose, onClose }: {
   combo: Combo;
+  title?: string;
   bags: Bag[];
   profiles: ProfileRecord[];
   busy: boolean;
@@ -141,7 +142,7 @@ export function ComboChoiceDialog({ combo, bags, profiles, busy, error, onChoose
   onChoose: (entry: ComboEntry) => void;
   onClose: () => void;
 }) {
-  return <ComboDialog title={combo.name} busy={busy} onClose={onClose}>
+  return <ComboDialog title={title} busy={busy} onClose={onClose}>
     {error && <p role="alert" className="status-message error">{error}</p>}
     <div className="combo-form">
       {comboEntriesByBag(combo.entries, bags).map((entry) => {

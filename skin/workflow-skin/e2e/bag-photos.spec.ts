@@ -4,9 +4,9 @@ import type { GrindEntry } from "../src/lib/bags";
 import type { SkinSettings } from "../src/state/skinSettings";
 import { GEMINI_BAG_SCAN_URL } from "../src/api/geminiBagScan";
 
-async function mockBags(page: Page, sourcePhoto?: string) {
+async function mockBags(page: Page, sourcePhoto?: string, initialSettings: Partial<SkinSettings> = {}) {
   let workflow: Workflow = { profile: { title: "Halo espresso" }, context: { beanBatchId: "bag-origin", coffeeName: "Hálô", coffeeRoaster: "Pilot", targetYield: 0 } };
-  let settings: Partial<SkinSettings> = { autoSleepMinutes: 0 };
+  let settings: Partial<SkinSettings> = { autoSleepMinutes: 0, ...initialSettings };
   const beans: Bean[] = [
     { id: "bean-origin", roaster: "Pilot", name: "Hálô", country: "Ethiopia", region: "Sidama", processing: "Washed" },
     { id: "bean-archive", roaster: "Other Roaster", name: "Reserve", country: "Kenya", processing: "Washed", archived: true }
@@ -314,6 +314,49 @@ test("fits the shorter New bag button next to a long selected coffee bag on the 
   expect(Math.abs(buttonBox!.y + buttonBox!.height / 2 - pickerBox!.y - pickerBox!.height / 2)).toBeLessThan(2);
   expect(buttonBox!.x + buttonBox!.width).toBeLessThanOrEqual(panelBox!.x + panelBox!.width);
   await page.screenshot({ path: testInfo.outputPath("review-new-bag.png") });
+});
+
+test("stars a specific Combo pairing and restores it after startup", async ({ page }, testInfo) => {
+  if (testInfo.project.name === "tablet") await page.setViewportSize({ width: 1007, height: 602 });
+  const api = await mockBags(page, undefined, {
+    presetSlots: [{ label: "Light", profileId: "p-halo" }, { label: "Morning", comboId: "c1" }],
+    combos: [{ id: "c1", name: "Morning choices", entries: [
+      { id: "a", bagId: "bag-origin", profileId: "p-gentle" },
+      { id: "b", bagId: "bag-second", profileId: "p-halo" }
+    ] }]
+  });
+  api.profiles.push({ id: "p-halo", profile: { title: "Halo espresso" } }, { id: "p-gentle", profile: { title: "Gentle" } });
+  api.batches[0].createdAt = "2026-12-01T08:00:00Z";
+  api.beans.push({ id: "bean-second", name: "Ecuador", roaster: "April" });
+  api.batches.push({ id: "bag-second", beanId: "bean-second", createdAt: "2026-12-20T08:00:00Z", extras: { workflowSkin: { name: "Second bag" } } });
+  const machineCommands: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "PUT" && new URL(request.url()).pathname.startsWith("/api/v1/machine/state/")) machineCommands.push(request.url());
+  });
+  await page.goto("/");
+  const star = page.getByRole("button", { name: "Star Morning for startup" });
+  await expect(page.getByRole("button", { name: "Current bag: Second bag" })).toBeVisible();
+  await star.click();
+  const pairing = page.getByRole("dialog", { name: "Startup pairing for Morning choices" });
+  await pairing.getByRole("button", { name: "Original Halo Gentle", exact: true }).click();
+  await expect(star).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "Current bag: Second bag" })).toBeVisible();
+  await page.reload();
+  await expect(star).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "Morning Morning choices" })).toHaveAttribute("aria-current", "true");
+  await expect(page.getByRole("button", { name: "Current bag: Original Halo" })).toBeVisible();
+  expect(api.workflow).toMatchObject({ profile: { title: "Gentle" }, context: { beanBatchId: "bag-origin" } });
+  const card = star.locator("xpath=ancestor::div[contains(@class,'preset-button')][1]");
+  const bounds = (await star.boundingBox())!;
+  expect(bounds.width).toBeGreaterThanOrEqual(44);
+  expect(bounds.height).toBeGreaterThanOrEqual(44);
+  await card.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath("starred-preset.png") });
+  await star.click();
+  await expect(star).toHaveAttribute("aria-pressed", "false");
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Current bag: Second bag" })).toBeVisible();
+  expect(machineCommands).toEqual([]);
 });
 
 test("assigns multiple bags to one Combo profile, groups them, and applies a Brew preset", async ({ page }, testInfo) => {

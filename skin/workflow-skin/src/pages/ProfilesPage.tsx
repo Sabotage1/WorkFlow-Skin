@@ -3,7 +3,7 @@ import { Atom65DoseEditor, type Atom65DoseIntegration } from "../components/Atom
 import { ProfileEditor } from "../components/ProfileEditor";
 import { ProfileFlowCalibration } from "../components/FlowCalibrationSettings";
 import type { Profile, ProfileRecord } from "../api/types";
-import { DEFAULT_STEAM_TIMERS, isProfileShown, profileWorkflowFor, type ProfileWorkflowSettings, type SkinSettings, type SteamTimers } from "../state/skinSettings";
+import { DEFAULT_STEAM_TIMERS, isProfileShown, profileWorkflowFor, startupPresetForSettings, type ProfileWorkflowSettings, type SkinSettings, type SteamTimers } from "../state/skinSettings";
 
 function profileTitle(profile: ProfileRecord): string {
   return profile.profile.title?.trim() || profile.id;
@@ -116,7 +116,7 @@ export function ProfilesPage({
                   <input
                     type="radio"
                     name="startup-profile"
-                    checked={settings.startupProfileId === profile.id}
+                    checked={!startupPresetForSettings(settings) && settings.startupProfileId === profile.id}
                     onChange={() => onSetStartupProfile(profile.id)}
                   />
                   Use {title} at startup

@@ -1,4 +1,4 @@
-import { Pencil } from "lucide-react";
+import { Pencil, Star } from "lucide-react";
 import type { ProfileRecord } from "../api/types";
 import type { Combo } from "../lib/combos";
 import type { DrinkWorkflow } from "../lib/drinkWorkflows";
@@ -16,6 +16,9 @@ export function ProfilePresetGrid({
   selectedProfileId,
   selectedDrinkWorkflowId,
   selectedComboId,
+  startupPresetIndex,
+  startupPresetSaving = false,
+  onToggleStartupPreset,
   onApply,
   onSelectDrinkWorkflow = () => undefined,
   onSelectCombo,
@@ -29,6 +32,9 @@ export function ProfilePresetGrid({
   selectedProfileId?: string;
   selectedDrinkWorkflowId?: string;
   selectedComboId?: string;
+  startupPresetIndex?: number;
+  startupPresetSaving?: boolean;
+  onToggleStartupPreset?: (index: number) => void;
   onApply: (profile: ProfileRecord) => void;
   onSelectDrinkWorkflow?: (workflow: DrinkWorkflow) => void;
   onSelectCombo?: (combo: Combo) => void;
@@ -46,8 +52,11 @@ export function ProfilePresetGrid({
           ? selectedDrinkWorkflowId === drinkWorkflow.id
           : Boolean(profile && selectedProfileId && slot.profileId === selectedProfileId && !selectedDrinkWorkflowId && !selectedComboId);
         const enabled = Boolean(profile || drinkWorkflow || combo);
+        const starred = startupPresetIndex === index;
+        const showStar = enabled && Boolean(onToggleStartupPreset);
         return (
-          <div className={["preset-button", drinkWorkflow ? "workflow-preset" : "", isSelected ? "selected" : ""].filter(Boolean).join(" ")} key={`${slot.label}-${index}`}>
+          <div className={["preset-button", drinkWorkflow ? "workflow-preset" : "", isSelected ? "selected" : "",
+            showStar || editing ? "has-preset-actions" : "", showStar && editing ? "has-two-preset-actions" : ""].filter(Boolean).join(" ")} key={`${slot.label}-${index}`}>
             <button
               type="button"
               aria-label={!enabled && !editing ? `Edit ${slot.label}` : `${slot.label} ${title}`}
@@ -65,9 +74,16 @@ export function ProfilePresetGrid({
               {drinkWorkflow && <small>Work Flow</small>}
               {combo && <small>Combo</small>}
             </button>
-            {editing && <button type="button" className="icon-button" aria-label={`Edit ${slot.label}`} onClick={() => onEditSlot(index)}>
-              <Pencil size={18} />
-            </button>}
+            {(showStar || editing) && <div className="preset-actions">
+              {showStar && <button type="button" className="preset-star" aria-label={`Star ${slot.label} for startup`}
+                title={starred ? "Remove startup preset" : "Use this preset at startup"} aria-pressed={starred}
+                disabled={startupPresetSaving} onClick={() => onToggleStartupPreset?.(index)}>
+                <Star size={19} fill={starred ? "currentColor" : "none"} aria-hidden="true" />
+              </button>}
+              {editing && <button type="button" className="preset-edit-button" aria-label={`Edit ${slot.label}`} onClick={() => onEditSlot(index)}>
+                <Pencil size={18} aria-hidden="true" />
+              </button>}
+            </div>}
           </div>
         );
       })}

@@ -1567,6 +1567,98 @@ describe("App shell", () => {
     expect(localStorage.getItem("reaprime-skin:workflow-skin:settings")).toContain('"profileId":"p2"');
   });
 
+  it("stars only one preset, without applying it immediately, and restores it on wake", async () => {
+    const fetchState = mockReaFetch({ ...initialSettings,
+      presetSlots: [{ label: "Light", profileId: "p1" }, { label: "Sweet", profileId: "p2" }]
+    }, { workflow: { profile: profiles[0].profile, context: { extras: { workflowSkin: { selectedProfileId: "p1" } } } } });
+    render(<App />);
+    const lightStar = await screen.findByRole("button", { name: "Star Light for startup" });
+    const sweetStar = screen.getByRole("button", { name: "Star Sweet for startup" });
+    await userEvent.click(lightStar);
+    await waitFor(() => expect(lightStar).toHaveAttribute("aria-pressed", "true"));
+    await userEvent.click(sweetStar);
+    await waitFor(() => expect(sweetStar).toHaveAttribute("aria-pressed", "true"));
+    expect(lightStar).toHaveAttribute("aria-pressed", "false");
+    expect(fetchState.savedSettings.startupPreset).toEqual({ slotIndex: 1, profileId: "p2" });
+    expect(fetchState.workflow).toMatchObject({ profile: { title: "Blooming" } });
+    await userEvent.click(sweetStar);
+    await waitFor(() => expect(sweetStar).toHaveAttribute("aria-pressed", "false"));
+    expect(fetchState.savedSettings.startupPreset).toBeUndefined();
+    await userEvent.click(sweetStar);
+    await waitFor(() => expect(sweetStar).toHaveAttribute("aria-pressed", "true"));
+    await userEvent.click(screen.getByRole("button", { name: "Sleep machine" }));
+    await screen.findByText("Machine sleeping");
+    await userEvent.click(screen.getByRole("button", { name: "Tap the screen to wake" }));
+    await waitFor(() => expect(fetchState.workflow).toMatchObject({ profile: { title: "Classic" } }));
+    expect(screen.getByRole("button", { name: "Sweet Classic" })).toHaveAttribute("aria-current", "true");
+  });
+
+  it("saves the selected startup Combo pairing and restores its profile and older bag on boot", async () => {
+    const fetchState = mockReaFetch({ ...initialSettings, defaultGrinderId: "g-default",
+      presetSlots: [{ label: "Light", profileId: "p1" }, { label: "Morning", comboId: "combo-1" }],
+      combos: [{ id: "combo-1", name: "Morning coffee", entries: [
+        { id: "old-pair", bagId: "old", profileId: "p2" }, { id: "new-pair", bagId: "new", profileId: "p1" }
+      ] }]
+    }, {
+      workflow: { profile: profiles[0].profile, context: { beanBatchId: "new", coffeeName: "Nova", coffeeRoaster: "April", grinderId: "g-default", grinderModel: "Atom" } },
+      beans: [{ id: "b1", roaster: "Pilot", name: "Halo" }, { id: "b2", roaster: "April", name: "Nova" }],
+      batchesByBeanId: {
+        b1: [{ id: "old", beanId: "b1", createdAt: "2026-12-01T08:00:00Z" }],
+        b2: [{ id: "new", beanId: "b2", createdAt: "2026-12-20T08:00:00Z" }]
+      },
+      grinders: [{ id: "g-default", model: "Atom" }]
+    });
+    const view = render(<App />);
+    await screen.findByRole("button", { name: "Current bag: April Nova" });
+    await userEvent.click(screen.getByRole("button", { name: "Star Morning for startup" }));
+    const dialog = screen.getByRole("dialog", { name: "Startup pairing for Morning coffee" });
+    await userEvent.click(within(dialog).getByRole("button", { name: /Pilot Halo.*Classic/ }));
+    await waitFor(() => expect(fetchState.savedSettings.startupPreset).toEqual({ slotIndex: 1, comboId: "combo-1", bagId: "old", profileId: "p2" }));
+    expect(screen.getByRole("button", { name: "Star Morning for startup" })).toHaveAttribute("aria-pressed", "true");
+    expect(fetchState.workflow).toMatchObject({ profile: { title: "Blooming" }, context: { beanBatchId: "new" } });
+    view.unmount();
+    render(<App />);
+    await waitFor(() => expect(fetchState.workflow).toMatchObject({ profile: { title: "Classic" }, context: { beanBatchId: "old", coffeeName: "Halo", coffeeRoaster: "Pilot", grinderId: "g-default" } }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Morning Morning coffee" })).toHaveAttribute("aria-current", "true"));
+    expect(await screen.findByRole("button", { name: "Current bag: Pilot Halo" })).toBeVisible();
+  });
+
+  it("gives Wife Mode priority over the starred Combo and restores the pairing when disabled", async () => {
+    const fetchState = mockReaFetch({ ...initialSettings, defaultGrinderId: "g-default",
+      presetSlots: [{ label: "Morning", comboId: "c1" }],
+      combos: [{ id: "c1", name: "Morning", entries: [{ id: "pair", bagId: "normal", profileId: "p2" }] }],
+      startupPreset: { slotIndex: 0, comboId: "c1", bagId: "normal", profileId: "p2" },
+      wifeMode: { enabled: true, profileId: "p1", bagId: "wife", grinderId: "g-wife" }
+    }, {
+      beans: [{ id: "b1", roaster: "Pilot", name: "Halo" }, { id: "b2", roaster: "April", name: "Nova" }],
+      batchesByBeanId: { b1: [{ id: "normal", beanId: "b1" }], b2: [{ id: "wife", beanId: "b2" }] },
+      grinders: [{ id: "g-default", model: "Atom" }, { id: "g-wife", model: "Niche" }]
+    });
+    render(<App />);
+    await waitFor(() => expect(fetchState.workflow).toMatchObject({ profile: { title: "Blooming" }, context: { beanBatchId: "wife", grinderId: "g-wife" } }));
+    expect(screen.getByRole("button", { name: "Morning Morning" })).not.toHaveAttribute("aria-current");
+    openMore();
+    await userEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    await userEvent.click(screen.getByRole("tab", { name: "Wife Mode" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Enable Wife Mode" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    await waitFor(() => expect(fetchState.workflow).toMatchObject({ profile: { title: "Classic" }, context: { beanBatchId: "normal", grinderId: "g-default" } }));
+    await userEvent.click(screen.getByRole("button", { name: "Brew" }));
+    expect(await screen.findByRole("button", { name: "Morning Morning" })).toHaveAttribute("aria-current", "true");
+  });
+
+  it("selects a starred Work Flow on boot without starting the machine", async () => {
+    const fetchState = mockReaFetch({ ...initialSettings,
+      presetSlots: [{ label: "Morning", drinkWorkflowId: "water" }],
+      drinkWorkflows: [{ id: "water", name: "Morning water", steps: [{ id: "pour", type: "hotWater", volumeMl: 200, temperatureC: 82 }] }],
+      startupPreset: { slotIndex: 0, drinkWorkflowId: "water" }
+    });
+    render(<App />);
+    const preset = await screen.findByRole("button", { name: "Morning Morning water" });
+    await waitFor(() => expect(preset).toHaveAttribute("aria-current", "true"));
+    expect(fetchState.fetchMock.mock.calls.some(([url, options]) => options?.method === "PUT" && /machine\/state\/(espresso|hotwater|steam)$/.test(String(url)))).toBe(false);
+  });
+
   it("selects the newest active bag and default grinder on boot and wake without a startup profile", async () => {
     const fetchState = mockReaFetch({ ...initialSettings, startupProfileId: undefined, defaultGrinderId: "g-default",
       presetSlots: [{ label: "Light", profileId: "p1" }, { label: "Sweet", profileId: "p2" }] }, {

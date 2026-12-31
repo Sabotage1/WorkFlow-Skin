@@ -669,7 +669,8 @@ button {
 
 .preset-button {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 52px;
+  grid-template-columns: minmax(0, 1fr);
+  position: relative;
   min-width: 0;
   border: 1px solid #34414b;
   border-radius: 8px;
@@ -707,7 +708,7 @@ button {
   cursor: not-allowed;
 }
 
-.preset-button.selected button:first-child {
+.preset-button.selected > button:first-child {
   background: rgb(91 209 121 / 8%);
 }
 
@@ -833,11 +834,35 @@ button {
   border-left: 1px solid #34414b !important;
 }
 
-.preset-button > .icon-button {
-  min-width: 52px;
-  width: 52px;
-  padding: 0 !important;
+.preset-button.has-preset-actions > button:first-child {
+  padding-top: 0;
+  min-height: 72px;
 }
+.preset-button.has-preset-actions > button:first-child > span {
+  line-height: 44px;
+  padding-right: 39px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.preset-button.has-two-preset-actions > button:first-child > span { padding-right: 83px; }
+.preset-actions {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: flex;
+}
+.preset-button .preset-actions button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+  color: var(--skin-muted);
+}
+.preset-actions .preset-star[aria-pressed="true"] { color: var(--skin-accent); }
+.preset-actions button:focus-visible { outline: 2px solid var(--skin-accent); outline-offset: -2px; }
 
 .metric-tile {
   display: flex;
@@ -3757,7 +3782,7 @@ textarea {
   border-color: var(--skin-border);
   background: var(--skin-surface);
   border-radius: 10px;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .brew-home .preset-button.selected {

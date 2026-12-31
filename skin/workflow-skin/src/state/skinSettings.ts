@@ -11,6 +11,15 @@ export interface PresetSlot {
   comboId?: string;
 }
 
+/** The saved target is tied to a slot and, for a Combo, one concrete pairing. */
+export interface StartupPreset {
+  slotIndex: number;
+  profileId?: string;
+  drinkWorkflowId?: string;
+  comboId?: string;
+  bagId?: string;
+}
+
 export type SteamTimers = Record<string, number>;
 
 export interface BrewRecipe {
@@ -102,6 +111,7 @@ export interface SkinSettings {
   hiddenMainMenuItemIds: MainMenuItemId[];
   menuLayout: MenuLayout;
   startupProfileId?: string;
+  startupPreset?: StartupPreset;
   wifeMode?: WifeModeSettings;
   r2SensorId?: string;
   shownProfileIds: string[];
@@ -371,6 +381,24 @@ export function visiblePresetSlots(settings: SkinSettings): PresetSlot[] {
   return ensurePresetSlots(settings.presetSlots, settings.presetSlotCount).slice(0, settings.presetSlotCount);
 }
 
+export function startupPresetForSettings(settings: SkinSettings): StartupPreset | undefined {
+  const preset = settings.startupPreset;
+  if (!preset || !Number.isInteger(preset.slotIndex) || preset.slotIndex < 0 || preset.slotIndex >= settings.presetSlotCount) return;
+  const slot = settings.presetSlots[preset.slotIndex];
+  if (!slot) return;
+  if (preset.comboId) {
+    const combo = settings.combos.find(({ id }) => id === preset.comboId);
+    if (slot.comboId === preset.comboId && combo?.entries.some((entry) =>
+      entry.bagId === preset.bagId && entry.profileId === preset.profileId)) return preset;
+    return;
+  }
+  if (preset.drinkWorkflowId) {
+    if (slot.drinkWorkflowId === preset.drinkWorkflowId && settings.drinkWorkflows.some(({ id }) => id === preset.drinkWorkflowId)) return preset;
+    return;
+  }
+  if (preset.profileId && slot.profileId === preset.profileId) return preset;
+}
+
 function normalizeString(value: unknown, fallback = ""): string {
   return typeof value === "string" ? value.trim() : fallback;
 }
@@ -541,6 +569,16 @@ export function normalizeSkinSettings(value: unknown): SkinSettings {
   if (Array.isArray(requiredBagFields)) settings.requiredBagFields = BAG_FIELDS.filter((field) => requiredBagFields.includes(field));
   if (isPlainRecord(value.defaultSteamTimers)) settings.defaultSteamTimers = normalizeSteamTimers(value.defaultSteamTimers);
   if (typeof value.startupProfileId === "string") settings.startupProfileId = value.startupProfileId;
+  if (isPlainRecord(value.startupPreset) && typeof value.startupPreset.slotIndex === "number") {
+    const source = value.startupPreset;
+    const preset: StartupPreset = { slotIndex: source.slotIndex as number };
+    for (const key of ["profileId", "drinkWorkflowId", "comboId", "bagId"] as const) {
+      if (typeof source[key] === "string" && source[key].trim()) preset[key] = source[key].trim();
+    }
+    settings.startupPreset = preset;
+    const validPreset = startupPresetForSettings(settings);
+    if (!validPreset) delete settings.startupPreset;
+  }
   if (isPlainRecord(value.wifeMode)) {
     const mode = value.wifeMode;
     const wifeMode: WifeModeSettings = { enabled: mode.enabled === true };
@@ -642,6 +680,7 @@ export function replaceProfileIdInSettings(settings: SkinSettings, fromId: strin
       entries: combo.entries.map((entry) => entry.profileId === fromId ? { ...entry, profileId: toId } : entry)
     })),
     startupProfileId: settings.startupProfileId === fromId ? toId : settings.startupProfileId,
+    ...(settings.startupPreset?.profileId === fromId ? { startupPreset: { ...settings.startupPreset, profileId: toId } } : {}),
     ...(settings.wifeMode?.profileId === fromId ? { wifeMode: { ...settings.wifeMode, profileId: toId } } : {}),
     shownProfileIds: Array.from(new Set(settings.shownProfileIds.map((id) => (id === fromId ? toId : id)))),
     reviewEnabledByProfile,

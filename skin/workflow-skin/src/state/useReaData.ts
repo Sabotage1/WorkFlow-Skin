@@ -19,7 +19,7 @@ import type {
   Workflow
 } from "../api/types";
 import { buildBag, compareBags, type Bag } from "../lib/bags";
-import { defaultSkinSettings, loadSkinSettings, saveSkinSettings, type SkinSettings } from "./skinSettings";
+import { defaultSkinSettings, loadSkinSettings, saveSkinSettings, startupPresetForSettings, type SkinSettings } from "./skinSettings";
 
 const FULL_REFRESH_INTERVAL_MS = 30000;
 
@@ -295,9 +295,10 @@ export function useReaData(api: ReaPrimeApi) {
 
   const persistSettings = useCallback(
     async (next: SkinSettings) => {
-      await saveSkinSettings(api, next);
+      const validSettings = { ...next, startupPreset: startupPresetForSettings(next) };
+      await saveSkinSettings(api, validSettings);
       settingsRevisionRef.current += 1;
-      setSettings(next);
+      setSettings(validSettings);
     },
     [api]
   );

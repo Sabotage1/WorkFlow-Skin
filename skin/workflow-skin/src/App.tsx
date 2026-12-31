@@ -123,6 +123,8 @@ import {
   loadSkinSettings,
   profileWorkflowFor,
   replaceProfileIdInSettings,
+  startupPresetForSettings,
+  type StartupPreset,
   type MainMenuItemId,
   type ProfileWorkflowSettings,
   type SkinSettings,
@@ -151,12 +153,12 @@ type Page = MainMenuItemId;
 const BROWSE_WHILE_ASLEEP_IDLE_MS = 60_000;
 
 async function startupCoffeeContext(api: ReaPrimeApi, workflow: Workflow, mode: WifeModeSettings | null,
-  defaultGrinderId?: string, selectBag = true): Promise<Partial<WorkflowContext>> {
+  defaultGrinderId?: string, selectBag = true, preferredBagId?: string): Promise<Partial<WorkflowContext>> {
   const grinderId = mode ? mode.grinderId : defaultGrinderId;
   const [bag, grinder] = await Promise.all([
     selectBag && (!mode || mode.bagId) ? readBags(api).then(({ bags }) => mode
       ? bags.find((entry) => entry.id === mode.bagId)
-      : latestCoffeeBag(bags, workflow.context?.beanBatchId)) : undefined,
+      : bags.find((entry) => entry.id === preferredBagId) ?? latestCoffeeBag(bags, workflow.context?.beanBatchId)) : undefined,
     grinderId ? api.listGrinders().then((grinders) =>
       grinders.find((entry) => entry.id === grinderId && !entry.archived)) : undefined
   ]);
@@ -772,11 +774,15 @@ export function App() {
   const steamFlowRequestRef = useRef(0);
   const [presetEditorMode, setPresetEditorMode] = useState<"profile" | "workflow" | "combo">("profile");
   const [choosingComboId, setChoosingComboId] = useState<string>();
+  const [choosingStartupPresetIndex, setChoosingStartupPresetIndex] = useState<number>();
+  const [startupPresetSaving, setStartupPresetSaving] = useState(false);
+  const [startupPresetError, setStartupPresetError] = useState("");
+  const startupPresetSavePending = useRef(false);
   const [selectedComboId, setSelectedComboId] = useState<string>();
   const [comboError, setComboError] = useState("");
   const [applyingCombo, setApplyingCombo] = useState(false);
   const comboApplyPending = useRef(false);
-  const startupProfileApplyRef = useRef<{ profileId: string | null; attempts: number; pending: boolean; complete: boolean; retryAt?: number; manualWifeMode?: boolean; manualBagSelected?: boolean }>({
+  const startupProfileApplyRef = useRef<{ profileId: string | null; attempts: number; pending: boolean; complete: boolean; retryAt?: number; manualWifeMode?: boolean; manualBagSelected?: boolean; manualPresetSelected?: boolean }>({
     profileId: null,
     attempts: 0,
     pending: false,
@@ -785,7 +791,7 @@ export function App() {
   const startupWorkflowWriteRef = useRef<Promise<Workflow> | null>(null);
   const bagWorkflowWriteRef = useRef<Promise<Workflow> | null>(null);
   const brewProfileWriteRef = useRef<Promise<void> | null>(null);
-  const manualProfileSelectionRef = useRef<{ version: number; profileId: string | null; bag?: Bag }>({ version: 0, profileId: null });
+  const manualProfileSelectionRef = useRef<{ version: number; profileId: string | null; bag?: Bag; coffeeContext?: Partial<WorkflowContext> }>({ version: 0, profileId: null });
   const startupConnectRef = useRef(false);
   const startupMountedRef = useRef(true);
   useEffect(() => {
@@ -848,15 +854,21 @@ export function App() {
   const [sessionWifeMode, setSessionWifeMode] = useState<WifeModeSettings | null>();
   const wifeMode = sessionWifeMode === undefined ? savedWifeMode : sessionWifeMode;
   const wifeModeDisabled = !wifeMode && data.settings.wifeMode?.enabled === false;
-  const startupPreferencesRef = useRef({ wifeMode, wifeModeDisabled, usualProfileId: data.settings.startupProfileId });
-  startupPreferencesRef.current = { wifeMode, wifeModeDisabled, usualProfileId: data.settings.startupProfileId };
-  const startupProfileId = wifeMode?.profileId ?? data.settings.startupProfileId;
+  const savedStartupPreset = startupPresetForSettings(data.settings);
+  const [sessionStartupPreset, setSessionStartupPreset] = useState<StartupPreset | null>();
+  const startupPreset = sessionStartupPreset === undefined ? savedStartupPreset : sessionStartupPreset;
+  const usualStartupProfileId = startupPreset ? startupPreset.profileId : data.settings.startupProfileId;
+  const startupPreferencesRef = useRef({ wifeMode, wifeModeDisabled, usualProfileId: usualStartupProfileId });
+  startupPreferencesRef.current = { wifeMode, wifeModeDisabled, usualProfileId: usualStartupProfileId };
+  const startupProfileId = wifeMode?.profileId ?? usualStartupProfileId;
   const defaultGrinderId = data.settings.defaultGrinderId ?? data.settings.lastGrinderId;
   const defaultGrinderIdRef = useRef(defaultGrinderId);
   defaultGrinderIdRef.current = defaultGrinderId;
   useEffect(() => {
-    if (data.initialReady && sessionWifeMode === undefined) setSessionWifeMode(savedWifeMode);
-  }, [data.initialReady, savedWifeMode, sessionWifeMode]);
+    if (!data.initialReady) return;
+    if (sessionWifeMode === undefined) setSessionWifeMode(savedWifeMode);
+    if (sessionStartupPreset === undefined) setSessionStartupPreset(savedStartupPreset ?? null);
+  }, [data.initialReady, savedWifeMode, sessionWifeMode, savedStartupPreset, sessionStartupPreset]);
   const flowCalibrationUsed = data.settings.flowCalibrationUsed === true;
   const softwareUpdates = useSoftwareUpdates(api);
   const communityApi = useMemo(() => new CommunityApi(data.settings.communityApiBaseUrl), [data.settings.communityApiBaseUrl]);
@@ -1460,6 +1472,7 @@ export function App() {
     setStartupProfileHoldId(null);
     const profileSettings = data.settings.profileWorkflows[manualProfile.id];
     const nextWorkflow = workflowForSelectedProfile(workflow, manualProfile, profileSettings, data.settings.drinkWorkflows);
+    if (selection.coffeeContext) nextWorkflow.context = { ...nextWorkflow.context, ...selection.coffeeContext };
     const updatedWorkflow = await flowCalibration.select(flowCalibrationUsed, profileSettings?.flowMultiplier,
       () => api.updateWorkflow(selection.bag ? workflowWithBrewBag(nextWorkflow, selection.bag) : nextWorkflow));
     if (selection === manualProfileSelectionRef.current) data.setWorkflow(updatedWorkflow);
@@ -1706,7 +1719,8 @@ export function App() {
       return () => window.clearTimeout(timer);
     }
 
-    const configuredProfile = data.profiles.find((profile) => profile.id === startupProfileId);
+    const requestedStartupPreset = wifeMode ? undefined : startupPreset;
+    let configuredProfile = data.profiles.find((profile) => profile.id === startupProfileId);
     const selectionVersion = manualProfileSelectionRef.current.version;
     const generation = sleepGenerationRef.current;
     const isCurrent = () => startupMountedRef.current && startupProfileApplyRef.current === attempt &&
@@ -1731,8 +1745,15 @@ export function App() {
         attempt.retryAt = Date.now() + 2000;
         return;
       }
-      const coffeeContext = await startupCoffeeContext(api, workflow, wifeMode, defaultGrinderId);
+      const comboProfileAvailable = !requestedStartupPreset?.comboId || !requestedStartupPreset.profileId || Boolean(configuredProfile);
+      const coffeeContext = await startupCoffeeContext(api, workflow, wifeMode, defaultGrinderId, true,
+        comboProfileAvailable ? requestedStartupPreset?.bagId : undefined);
       if (!isCurrent() || (!wifeMode && defaultGrinderId !== defaultGrinderIdRef.current)) return;
+      const startupComboAvailable = !requestedStartupPreset?.comboId || (comboProfileAvailable &&
+        (!requestedStartupPreset.bagId || coffeeContext.beanBatchId === requestedStartupPreset.bagId));
+      if (!startupComboAvailable) {
+        configuredProfile = data.profiles.find((profile) => profile.id === data.settings.startupProfileId);
+      }
       if (!wifeMode && attempt.manualBagSelected) {
         const manuallyUpdated = bagWorkflowWriteRef.current
           ? await bagWorkflowWriteRef.current.catch(() => undefined) : await api.getWorkflow();
@@ -1817,11 +1838,17 @@ export function App() {
         throw new ReaPrimeApiError("Decaid has not confirmed the startup settings yet", 503);
       }
       data.setWorkflow(confirmed);
+      if (requestedStartupPreset && startupComboAvailable && !attempt.manualPresetSelected) {
+        if (requestedStartupPreset.comboId && !attempt.manualBagSelected) setSelectedComboId(requestedStartupPreset.comboId);
+        if (requestedStartupPreset.drinkWorkflowId) setSelectedPresetWorkflowId(requestedStartupPreset.drinkWorkflowId);
+      }
       if (attempt.manualWifeMode && wifeMode) {
         if (wifeMode.awakeBrightness !== undefined) await api.setDisplayBrightness(wifeMode.awakeBrightness);
         if (!isCurrent()) return;
         if (wifeMode.openingScreen === "steam") setPage((current) => current === "brew" ? "steam" : current);
         setStatus({ type: "success", message: "Wife Mode applied." });
+      } else if (!startupComboAvailable) {
+        setStatus({ type: "error", message: "The startup Combo pairing is unavailable. Normal startup defaults were applied." });
       } else clearStartupError();
       attempt.complete = true;
       setStartupProfileHoldId((current) => current === startupProfileId ? null : current);
@@ -1844,7 +1871,7 @@ export function App() {
       attempt.pending = false;
       if (startupMountedRef.current && startupProfileApplyRef.current === attempt) setStartupApplyTick((tick) => tick + 1);
     });
-  }, [api, data.initialReady, startupProfileId, wifeMode, wifeModeDisabled, defaultGrinderId, data.profiles, data.settings.drinkWorkflows, data.settings.profileWorkflows, data.setWorkflow, flowCalibration, flowCalibrationUsed,
+  }, [api, data.initialReady, startupProfileId, startupPreset, wifeMode, wifeModeDisabled, defaultGrinderId, data.settings.startupProfileId, data.profiles, data.settings.drinkWorkflows, data.settings.profileWorkflows, data.setWorkflow, flowCalibration, flowCalibrationUsed,
     machineSleeping, page, startupApplyTick, reapplyManualProfileSelection]);
 
   useEffect(() => {
@@ -2285,7 +2312,9 @@ export function App() {
   const saveAppSettings = async (next: SkinSettings) => {
     const disabling = next.wifeMode?.enabled === false && (data.settings.wifeMode?.enabled === true || Boolean(wifeMode));
     if (await persistSettings(next, "Settings saved.") && disabling) {
-      startupPreferencesRef.current = { wifeMode: null, wifeModeDisabled: true, usualProfileId: next.startupProfileId };
+      const preset = startupPresetForSettings(next);
+      startupPreferencesRef.current = { wifeMode: null, wifeModeDisabled: true, usualProfileId: preset ? preset.profileId : next.startupProfileId };
+      setSessionStartupPreset(preset ?? null);
       setSessionWifeMode(null);
       resetStartupProfileApply(true, null);
     }
@@ -2318,7 +2347,9 @@ export function App() {
   };
 
   const setStartupProfile = async (profileId?: string) => {
-    await persistSettings({ ...data.settings, startupProfileId: profileId }, "Startup profile saved.");
+    if (await persistSettings({ ...data.settings, startupPreset: undefined, startupProfileId: profileId }, "Startup profile saved.")) {
+      setSessionStartupPreset(null);
+    }
   };
 
   const updateProfileWorkflow = async (profileId: string, workflow: ProfileWorkflowSettings) => {
@@ -2846,6 +2877,54 @@ export function App() {
     }
   };
 
+  const saveStartupPreset = async (preset?: StartupPreset) => {
+    if (startupPresetSavePending.current) return;
+    startupPresetSavePending.current = true;
+    setStartupPresetSaving(true);
+    setStartupPresetError("");
+    try {
+      await data.persistSettings({ ...data.settings, startupPreset: preset });
+      setChoosingStartupPresetIndex(undefined);
+      setStatus({ type: "success", message: preset ? `${presetSlots[preset.slotIndex].label} will be selected at startup.` : "Startup preset removed." });
+    } catch (error) {
+      const message = `Could not save startup preset: ${errorMessage(error)}`;
+      setStartupPresetError(message);
+      setStatus({ type: "error", message });
+    } finally {
+      startupPresetSavePending.current = false;
+      setStartupPresetSaving(false);
+    }
+  };
+
+  const chooseStartupComboPairing = (index: number, combo: Combo, entry: ComboEntry) => {
+    if (presetSlots[index]?.comboId !== combo.id || !comboEntryDetails(entry, data.bags, data.profiles).available) return;
+    void saveStartupPreset({ slotIndex: index, comboId: combo.id, bagId: entry.bagId, profileId: entry.profileId });
+  };
+
+  const toggleStartupPreset = (index: number) => {
+    if (startupPresetSavePending.current) return;
+    if (savedStartupPreset?.slotIndex === index) {
+      void saveStartupPreset();
+      return;
+    }
+    const slot = presetSlots[index];
+    if (!slot || index >= data.settings.presetSlotCount) return;
+    if (slot.comboId) {
+      const combo = data.settings.combos.find(({ id }) => id === slot.comboId);
+      if (!combo) return;
+      setStartupPresetError("");
+      if (combo.entries.length === 1 && comboEntryDetails(combo.entries[0], data.bags, data.profiles).available) {
+        chooseStartupComboPairing(index, combo, combo.entries[0]);
+      } else {
+        setChoosingStartupPresetIndex(index);
+      }
+    } else if (slot.drinkWorkflowId) {
+      void saveStartupPreset({ slotIndex: index, drinkWorkflowId: slot.drinkWorkflowId });
+    } else if (slot.profileId) {
+      void saveStartupPreset({ slotIndex: index, profileId: slot.profileId });
+    }
+  };
+
   const applyProfileForBrew = async (profile: ProfileRecord, bag?: Bag, currentWorkflow?: Workflow, profileWorkflows?: SkinSettings["profileWorkflows"]) => {
     if (drinkWorkflowBusyRef.current) throw new Error("Wait for the Work Flow to finish before changing profiles.");
     const startupIncomplete = !startupProfileApplyRef.current.complete;
@@ -2862,6 +2941,8 @@ export function App() {
       if (startupIncomplete && !wifeMode) {
         baseWorkflow = baseWorkflow ?? await api.getWorkflow();
         const coffeeContext = await startupCoffeeContext(api, baseWorkflow, null, defaultGrinderId, useDefaultBag);
+        if (manualProfileSelectionRef.current.version !== selectionVersion) return false;
+        manualProfileSelectionRef.current.coffeeContext = coffeeContext;
         baseWorkflow = { ...baseWorkflow, context: { ...baseWorkflow.context, ...coffeeContext } };
       }
       if (manualProfileSelectionRef.current.version !== selectionVersion) return false;
@@ -2974,6 +3055,7 @@ export function App() {
   };
 
   const selectDrinkWorkflow = (workflow: DrinkWorkflow) => {
+    startupProfileApplyRef.current.manualPresetSelected = true;
     setSelectedPresetWorkflowId(workflow.id);
     setSelectedComboId(undefined);
     setStatus({ type: "success", message: `${workflow.name} selected.` });
@@ -3602,6 +3684,8 @@ export function App() {
     wakeMachinePendingRef.current = true;
     startupPreferencesRef.current.wifeMode = savedWifeMode;
     startupPreferencesRef.current.wifeModeDisabled = data.settings.wifeMode?.enabled === false;
+    startupPreferencesRef.current.usualProfileId = savedStartupPreset ? savedStartupPreset.profileId : data.settings.startupProfileId;
+    setSessionStartupPreset(savedStartupPreset ?? null);
     setSessionWifeMode(savedWifeMode);
     resetStartupProfileApply(true, savedWifeMode);
     autoSleepPendingRef.current = false;
@@ -3645,8 +3729,8 @@ export function App() {
       startupConnectRef.current = true;
       await runStartupRecovery({ recoverDevices });
     }
-  }, [api, data.machineState, data.settings.keepScreenAwake, data.settings.wifeMode?.enabled,
-    resetStartupProfileApply, runStartupRecovery, savedWifeMode]);
+  }, [api, data.machineState, data.settings.keepScreenAwake, data.settings.wifeMode?.enabled, data.settings.startupProfileId,
+    resetStartupProfileApply, runStartupRecovery, savedWifeMode, savedStartupPreset]);
 
   const browseWhileAsleep = useCallback(() => {
     browsingWhileAsleepRef.current = true;
@@ -3888,6 +3972,8 @@ export function App() {
 
   const editingSlot = editingSlotIndex === null ? undefined : presetSlots[editingSlotIndex];
   const choosingCombo = data.settings.combos.find(({ id }) => id === choosingComboId);
+  const choosingStartupCombo = choosingStartupPresetIndex === undefined ? undefined
+    : data.settings.combos.find(({ id }) => id === presetSlots[choosingStartupPresetIndex]?.comboId);
   const activeComboId = data.settings.combos.find(({ id, entries }) => id === selectedComboId && entries.some((entry) =>
     (!entry.bagId || entry.bagId === data.workflow.context?.beanBatchId) &&
     (!entry.profileId || entry.profileId === selectedProfileId)))?.id;
@@ -4221,6 +4307,8 @@ export function App() {
             drinkWorkflows={data.settings.drinkWorkflows}
             selectedDrinkWorkflowId={selectedPresetWorkflowId}
             selectedComboId={activeComboId}
+            onToggleStartupPreset={toggleStartupPreset}
+            startupPresetSaving={startupPresetSaving}
             applyingCombo={applyingCombo}
             drinkWorkflowBusy={drinkWorkflowBusy}
             onSelectCombo={chooseCombo}
@@ -4577,6 +4665,11 @@ export function App() {
         {choosingCombo && <ComboChoiceDialog combo={choosingCombo} bags={data.bags} profiles={data.profiles}
           busy={applyingCombo} error={comboError} onChoose={(entry) => void applyCombo(choosingCombo, entry)}
           onClose={() => setChoosingComboId(undefined)} />}
+        {choosingStartupCombo && choosingStartupPresetIndex !== undefined && <ComboChoiceDialog combo={choosingStartupCombo}
+          title={`Startup pairing for ${choosingStartupCombo.name}`} bags={data.bags} profiles={data.profiles}
+          busy={startupPresetSaving} error={startupPresetError}
+          onChoose={(entry) => chooseStartupComboPairing(choosingStartupPresetIndex, choosingStartupCombo, entry)}
+          onClose={() => setChoosingStartupPresetIndex(undefined)} />}
       </section>
     </main>
   );

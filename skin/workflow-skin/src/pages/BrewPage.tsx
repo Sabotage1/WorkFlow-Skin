@@ -23,7 +23,7 @@ import { brewTemperature } from "../lib/profileWorkflow";
 import { selectedProfileIdFromWorkflow } from "../lib/workflowRouting";
 import { useShotDurations } from "../lib/shotDuration";
 import { HOME_WIDGET_SIZES } from "../lib/widgetLayout";
-import { isProfileShown, visiblePresetSlots, type SkinSettings } from "../state/skinSettings";
+import { isProfileShown, startupPresetForSettings, visiblePresetSlots, type SkinSettings } from "../state/skinSettings";
 
 const DEFAULT_BREW_RATIO = 2;
 
@@ -118,6 +118,8 @@ export function BrewPage({
   onSelectDrinkWorkflow = () => undefined,
   onActivateDrinkWorkflow = () => undefined,
   onSelectCombo,
+  onToggleStartupPreset,
+  startupPresetSaving = false,
   onEditSlot,
   onUpdateRecipe,
   onSelectBag,
@@ -144,6 +146,8 @@ export function BrewPage({
   onSelectDrinkWorkflow?: (workflow: DrinkWorkflow) => void;
   onActivateDrinkWorkflow?: (workflow: DrinkWorkflow) => void;
   onSelectCombo?: (combo: Combo) => void;
+  onToggleStartupPreset?: (index: number) => void;
+  startupPresetSaving?: boolean;
   onEditSlot: (index: number) => void;
   onUpdateRecipe?: (recipe: { dose?: number; yield?: number; temperature?: number }) => Promise<void> | void;
   onSelectBag?: (bagId: string) => Promise<void> | void;
@@ -337,6 +341,8 @@ export function BrewPage({
       <ProfilePresetGrid slots={slots} profiles={profiles} drinkWorkflows={drinkWorkflows} combos={settings.combos}
         selectedProfileId={selectedProfileId} selectedDrinkWorkflowId={selectedDrinkWorkflowId}
         selectedComboId={selectedComboId} onSelectCombo={onSelectCombo}
+        startupPresetIndex={startupPresetForSettings(settings)?.slotIndex} startupPresetSaving={startupPresetSaving}
+        onToggleStartupPreset={onToggleStartupPreset}
         onApply={onApplyProfile} onSelectDrinkWorkflow={onSelectDrinkWorkflow} onEditSlot={onEditSlot} editing={editingPresets} />
       {selectedDrinkWorkflow && (
         <div className="workflow-preset-activation">

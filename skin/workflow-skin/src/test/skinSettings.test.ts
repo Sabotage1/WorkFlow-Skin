@@ -15,10 +15,26 @@ import {
   normalizeSkinSettings,
   profileWorkflowFor,
   saveSkinSettings,
+  startupPresetForSettings,
+  replaceProfileIdInSettings,
   visibleMainMenuItems
 } from "../state/skinSettings";
 
 describe("skin settings", () => {
+  it("retains the startup Combo pairing even when its entry ID changes, and remaps copied profiles", () => {
+    const raw = {
+      presetSlots: [{ label: "Morning", comboId: "c1" }],
+      combos: [{ id: "c1", name: "Morning", entries: [{ id: "new-id", bagId: "b1", profileId: "p1" }] }],
+      startupPreset: { slotIndex: 0, comboId: "c1", bagId: "b1", profileId: "p1" }
+    };
+    const settings = normalizeSkinSettings(raw);
+    expect(startupPresetForSettings(settings)).toEqual(raw.startupPreset);
+    expect(startupPresetForSettings(replaceProfileIdInSettings(settings, "p1", "p1-copy"))).toMatchObject({ profileId: "p1-copy" });
+    expect(normalizeSkinSettings({ ...raw, combos: [{ id: "c1", name: "Morning", entries: [{ id: "other", bagId: "b2", profileId: "p1" }] }] }).startupPreset).toBeUndefined();
+    expect(normalizeSkinSettings({ ...raw, presetSlots: [{ label: "Morning", profileId: "p1" }] }).startupPreset).toBeUndefined();
+  });
+
+
   it("adds Combos to the main menu on upgrade and respects later placement", () => {
     const legacy = normalizeSkinSettings({
       mainMenuItems: ["brew", "review", "settings"],
