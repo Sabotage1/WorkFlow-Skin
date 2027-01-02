@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { bundledSkinNotes, CURRENT_SKIN_VERSION } from "../api/skinReleases";
 import { ReaPrimeApi, ReaPrimeApiError } from "../api/reaprime";
 import type { FirmwareCatalog, FirmwareProgressEvent } from "../api/updateTypes";
 import { UpdatesPanel } from "../components/UpdatesPanel";
@@ -21,6 +22,10 @@ class UpdateSocket {
   emit(value: unknown) { act(() => this.onmessage?.({ data: JSON.stringify(value) })); }
 }
 
+const nextVersion = "99.0.0";
+const release = (version = CURRENT_SKIN_VERSION, notes = "Current release notes") => ({
+  tag_name: `v${version}`, draft: false, prerelease: false, body: notes, assets: [{ name: "workflow-skin.zip" }]
+});
 const app = { phase: "idle", currentVersion: "0.9.2", installable: false, releaseUrl: "https://github.com/decentespresso/decaid/releases" };
 function fixture() {
   const catalog: FirmwareCatalog = {
@@ -33,6 +38,8 @@ function fixture() {
     getAppUpdateState: vi.fn().mockResolvedValue(app), getAppInfo: vi.fn().mockResolvedValue({ version: "0.9.2" }),
     appUpdateSocketUrl: () => "ws://tablet:8080/ws/v1/update",
     getMachineState: vi.fn().mockResolvedValue({ connected: true, state: { state: "idle" } }),
+    getInstalledWorkFlowSkin: vi.fn().mockResolvedValue({ id: "workflow-skin", version: CURRENT_SKIN_VERSION }),
+    installWorkFlowSkin: vi.fn().mockResolvedValue({ success: true }),
     streamFirmwareUpdate: vi.fn().mockImplementation(async (_source, progress: (event: FirmwareProgressEvent) => void) => progress({ status: "done", progress: 1 })),
     cancelFirmwareUpdate: vi.fn().mockResolvedValue({ operation: { state: "idle" } })
   };
@@ -44,7 +51,10 @@ function Harness({ api, visible = true }: { api: object; visible?: boolean }) {
   return <>{visible && <UpdatesPanel updates={updates} />}</>;
 }
 
-beforeEach(() => vi.stubGlobal("WebSocket", UpdateSocket));
+beforeEach(() => {
+  vi.stubGlobal("WebSocket", UpdateSocket);
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(release()))));
+});
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 async function install() {
@@ -53,6 +63,64 @@ async function install() {
 }
 
 describe("software updates", () => {
+  it("shows the packaged current notes while offline", async () => {
+    vi.mocked(fetch).mockRejectedValue(new TypeError("offline"));
+    const { api } = fixture();
+    render(<Harness api={api} />);
+    expect(await screen.findByText("WorkFlow update check unavailable")).toBeInTheDocument();
+    expect(screen.getByText(bundledSkinNotes.replace(/^[-*][ \t]+/gm, "• "), { normalizer: (value) => value })).toBeInTheDocument();
+    expect(api.installWorkFlowSkin).not.toHaveBeenCalled();
+  });
+
+  it("shows both releases, installs once and defers reload when preparation starts", async () => {
+    vi.mocked(fetch).mockImplementation(async () => new Response(JSON.stringify(release(nextVersion, "New skin features"))));
+    const { api } = fixture();
+    let finish!: () => void;
+    api.installWorkFlowSkin.mockImplementationOnce(() => new Promise<{ success: boolean }>((resolve) => { finish = () => resolve({ success: true }); }));
+    render(<Harness api={api} />);
+    expect(await screen.findByText("New skin features")).toBeInTheDocument();
+    expect(screen.getByText(bundledSkinNotes.replace(/^[-*][ \t]+/gm, "• "), { normalizer: (value) => value })).toBeInTheDocument();
+    expect(api.installWorkFlowSkin).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: `Update WorkFlow to v${nextVersion}` }));
+    await waitFor(() => expect(api.installWorkFlowSkin).toHaveBeenCalledOnce());
+    expect(screen.getByRole("progressbar", { name: "WorkFlow update progress" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Install firmware 1358" })).toBeDisabled();
+    api.getInstalledWorkFlowSkin.mockResolvedValue({ id: "workflow-skin", version: nextVersion });
+    api.getMachineState.mockResolvedValue({ connected: true, state: { state: "espresso" } });
+    await act(async () => finish());
+    expect(await screen.findByRole("button", { name: "Reload WorkFlow" })).toBeInTheDocument();
+    expect(api.installWorkFlowSkin).toHaveBeenCalledOnce();
+  });
+
+  it("does not report installed when Decaid still reports the old version", async () => {
+    vi.mocked(fetch).mockImplementation(async () => new Response(JSON.stringify(release(nextVersion))));
+    const { api } = fixture();
+    render(<Harness api={api} />);
+    await userEvent.click(await screen.findByRole("button", { name: `Update WorkFlow to v${nextVersion}` }));
+    expect(await screen.findByText(/did not confirm the new WorkFlow version/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reload WorkFlow" })).not.toBeInTheDocument();
+  });
+
+  it("handles native authorization denial and allows retry", async () => {
+    vi.mocked(fetch).mockImplementation(async () => new Response(JSON.stringify(release(nextVersion))));
+    const { api } = fixture();
+    api.installWorkFlowSkin.mockRejectedValueOnce(new ReaPrimeApiError("denied", 403));
+    render(<Harness api={api} />);
+    await userEvent.click(await screen.findByRole("button", { name: `Update WorkFlow to v${nextVersion}` }));
+    expect(await screen.findByText(/Decaid blocked the skin installation/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: `Update WorkFlow to v${nextVersion}` })).toBeEnabled();
+  });
+
+  it("blocks skin installation while the machine is brewing", async () => {
+    vi.mocked(fetch).mockImplementation(async () => new Response(JSON.stringify(release(nextVersion))));
+    const { api } = fixture();
+    api.getMachineState.mockResolvedValue({ connected: true, state: { state: "espresso" } });
+    render(<Harness api={api} />);
+    await userEvent.click(await screen.findByRole("button", { name: `Update WorkFlow to v${nextVersion}` }));
+    expect(await screen.findByText(/Wait until the machine is idle or asleep before updating WorkFlow/)).toBeInTheDocument();
+    expect(api.installWorkFlowSkin).not.toHaveBeenCalled();
+  });
+
   it("requires confirmation, validates current machine state, and reports verified completion", async () => {
     const { api } = fixture();
     render(<Harness api={api} />);

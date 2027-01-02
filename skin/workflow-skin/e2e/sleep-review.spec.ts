@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 test("confirms physical sleep and immediately reviews a scale-free shot while persistence is delayed", async ({ page }, testInfo) => {
   let mode = "idle";

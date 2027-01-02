@@ -472,14 +472,32 @@ button {
   display: grid;
   gap: 3px;
   margin-top: auto;
+  background: transparent;
+  border: 0;
   border-top: 1px solid rgb(255 255 255 / 10%);
   padding: 12px 4px 0;
+  cursor: pointer;
   color: var(--skin-text);
   font-size: 11px;
   font-weight: 950;
   line-height: 1.2;
   text-align: center;
   text-transform: uppercase;
+}
+
+.menu-version-footer:focus-visible {
+  outline: 2px solid var(--skin-accent);
+  outline-offset: 2px;
+}
+
+.skin-update-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-left: 5px;
+  vertical-align: 1px;
+  background: currentColor;
 }
 
 .menu-version-footer strong {
@@ -489,7 +507,15 @@ button {
 }
 
 .menu-version-footer.update-available {
-  color: #f4d56c;
+  --skin-update-green: #75d5a2;
+  min-height: 44px;
+  align-content: center;
+  justify-items: center;
+  padding: 7px 4px;
+  border: 1px solid var(--skin-update-green);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--skin-update-green) 14%, var(--skin-panel));
+  color: var(--skin-update-green);
 }
 
 .menu-collapsed .nav-button {
@@ -498,8 +524,13 @@ button {
   padding: 8px;
 }
 
-.menu-collapsed .menu-version-footer {
+.menu-collapsed .menu-version-footer:not(.update-available) {
   display: none;
+}
+
+.menu-collapsed .menu-version-footer.update-available {
+  padding-inline: 0;
+  overflow-wrap: anywhere;
 }
 
 .menu-collapsed .nav-edit-row {
@@ -1565,6 +1596,7 @@ textarea {
 .update-link { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 .update-notes, .update-manual { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--skin-border); }
 .update-notes summary, .update-manual summary { cursor: pointer; padding: 8px 0; font-weight: 700; }
+.skin-release-notes h4 { margin: 0 0 8px; }
 .update-notes p { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; }
 .update-manual p { color: var(--skin-muted); }
 .update-manual input { max-width: 100%; min-width: 0; }
@@ -3004,8 +3036,16 @@ textarea {
     touch-action: pan-x;
   }
 
-  .menu-version-footer {
+  .menu-version-footer:not(.update-available) {
     display: none;
+  }
+
+  .menu-version-footer.update-available {
+    align-content: center;
+    min-width: 64px;
+    padding: 4px;
+    margin: 0;
+    border-top: 0;
   }
 
   .side-nav .menu-brand {

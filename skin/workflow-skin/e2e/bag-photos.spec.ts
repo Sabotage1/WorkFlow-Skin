@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures";
 import type { Bean, BeanBatch, ProfileRecord, ShotRecord, Workflow } from "../src/api/types";
 import type { GrindEntry } from "../src/lib/bags";
 import type { SkinSettings } from "../src/state/skinSettings";

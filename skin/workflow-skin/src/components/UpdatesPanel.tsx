@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { CURRENT_SKIN_VERSION, SKIN_RELEASES_URL } from "../api/skinReleases";
 import { MAX_FIRMWARE_BYTES, supportsDe1Firmware, type SoftwareUpdates } from "../state/useSoftwareUpdates";
 
 function firmwareSummary(updates: SoftwareUpdates): string {
@@ -15,13 +16,17 @@ function releaseUrl(value?: string): string | null {
   try { const url = new URL(value ?? ""); return url.protocol === "https:" ? url.href : null; } catch { return null; }
 }
 
+function releaseNotesText(notes: string | undefined): string {
+  return (notes ?? "").trim().replace(/^#{1,6}[ \t]+/gm, "").replace(/^[-*][ \t]+/gm, "• ");
+}
+
 const firmwareLabels = {
   idle: "", starting: "Preparing firmware update…", erasing: "Preparing machine memory…",
   uploading: "Uploading firmware…", verifying: "Verifying firmware on the machine…",
   done: "Firmware update verified and complete.", error: "Firmware update not completed.", cancelled: "Firmware update cancelled."
 };
 
-export function UpdatesPanel({ updates }: { updates: SoftwareUpdates }) {
+export function UpdatesPanel({ updates, skinBlocked = false }: { updates: SoftwareUpdates; skinBlocked?: boolean }) {
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<"firmware" | "file" | "app" | null>(null);
@@ -38,7 +43,7 @@ export function UpdatesPanel({ updates }: { updates: SoftwareUpdates }) {
   const artifact = updates.catalog?.artifacts.find((item) => item.id === updates.catalog?.recommendedArtifactId && item.eligibility.status === "applicable");
   const connected = Boolean(updates.catalog?.machine || updates.machineInfo?.model);
   const manualSupported = supportsDe1Firmware(updates.catalog?.machine?.model ?? updates.machineInfo?.model);
-  const busy = updates.firmwareBusy || updates.appBusy;
+  const busy = updates.firmwareBusy || updates.appBusy || updates.skinBusy;
   const app = updates.appState;
   const appChecking = updates.pendingCommand === "check" || app?.phase === "checking";
   const appRelease = releaseUrl(app?.releaseUrl) ?? "https://github.com/decentespresso/decaid/releases";
@@ -54,11 +59,46 @@ export function UpdatesPanel({ updates }: { updates: SoftwareUpdates }) {
   return (
     <div className="updates-panel">
       <div className="updates-heading">
-        <div><h3>Updates</h3><p>Machine firmware and the Decaid app.</p></div>
-        <button type="button" className="ghost-button" disabled={updates.refreshing} onClick={() => void updates.refresh()}>
+        <div><h3>Updates</h3><p>WorkFlow Skin, machine firmware and the Decaid app.</p></div>
+        <button type="button" className="ghost-button" disabled={updates.refreshing} onClick={() => { void updates.refresh(); void updates.checkSkin(); }}>
           {updates.refreshing ? "Refreshing…" : "Refresh status"}
         </button>
       </div>
+
+      <section className="update-card" aria-labelledby="skin-heading">
+        <div className="updates-heading">
+          <div><p className="update-kicker">SKIN</p><h3 id="skin-heading">WorkFlow Skin</h3></div>
+          <span className="update-version">v{CURRENT_SKIN_VERSION}</span>
+        </div>
+        <p className="update-summary" role="status">{updates.skinBusy ? (updates.skinInstalledVersion ? "Reloading WorkFlow…" : "Downloading and installing WorkFlow…") :
+          updates.skinInstalledVersion ? `WorkFlow v${updates.skinInstalledVersion} installed. Reload to finish.` :
+          updates.skinAvailable ? `WorkFlow v${updates.skinLatest?.version} is available` :
+          updates.skinChecking ? "Checking WorkFlow releases…" :
+          updates.skinCheckError ? "WorkFlow update check unavailable" :
+          updates.skinLatest ? "WorkFlow is up to date" : "Check for a newer WorkFlow version"}</p>
+        {updates.skinCheckError && <p className="update-detail">{updates.skinCheckError}</p>}
+        {updates.skinError && <p className="update-error" role="alert">{updates.skinError}</p>}
+        {updates.skinBusy && <progress aria-label="WorkFlow update progress" />}
+        {skinBlocked && (updates.skinAvailable || updates.skinInstalledVersion) && <p className="update-detail">Wait until coffee preparation has finished.</p>}
+        <div className="update-actions">
+          <button type="button" className="ghost-button" disabled={busy || updates.skinChecking} onClick={() => void updates.checkSkin()}>
+            {updates.skinChecking ? "Checking…" : "Check for WorkFlow updates"}
+          </button>
+          {updates.skinAvailable && <button type="button" className="primary-button" disabled={busy || skinBlocked} onClick={() => void updates.installSkin()}>
+            Update WorkFlow to v{updates.skinLatest?.version}
+          </button>}
+          {updates.skinInstalledVersion && <button type="button" className="primary-button" disabled={busy || skinBlocked} onClick={() => void updates.reloadSkin()}>Reload WorkFlow</button>}
+        </div>
+        {updates.skinLatest && (updates.skinAvailable || updates.skinInstalledVersion) && <div className="update-notes skin-release-notes">
+          <h4>What's new in v{updates.skinLatest?.version}</h4>
+          <p>{releaseNotesText(updates.skinLatest.notes) || "Release notes are unavailable."}</p>
+        </div>}
+        <div className="update-notes skin-release-notes">
+          <h4>Changes in your version (v{CURRENT_SKIN_VERSION})</h4>
+          <p>{releaseNotesText(updates.skinNotes) || "Release notes are unavailable for this version."}</p>
+          <a className="update-link" href={SKIN_RELEASES_URL} target="_blank" rel="noopener noreferrer">View WorkFlow release history</a>
+        </div>
+      </section>
 
       <section className="update-card" aria-labelledby="firmware-heading">
         <div className="updates-heading">

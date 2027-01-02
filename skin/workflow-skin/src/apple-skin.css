@@ -142,12 +142,15 @@
   border-color: transparent;
   box-shadow: inset 0 1px var(--highlight);
 }
-.apple-skin .menu-version-footer {
+.apple-skin .menu-version-footer:not(.update-available) {
   padding-block: 10px 3px;
   border: 0;
   color: var(--skin-muted);
   opacity: 0.68;
   font-weight: 550;
+}
+.apple-skin .menu-version-footer.update-available {
+  font-weight: 750;
 }
 
 .apple-skin .page-surface { padding: 10px clamp(18px, 3.1vw, 42px) 24px; }

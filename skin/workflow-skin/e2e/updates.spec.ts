@@ -1,9 +1,23 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures";
+import { readFileSync } from "node:fs";
 
-async function updateApi(page: Page, options: { holdFirmware?: boolean; oldDecaid?: boolean } = {}) {
+const skinManifest = JSON.parse(readFileSync(new URL("../skin-manifest.json", import.meta.url), "utf8"));
+const releaseNotes = JSON.parse(readFileSync(new URL("../release-notes.json", import.meta.url), "utf8"));
+
+const nextSkinVersion = "99.0.0";
+
+async function updateApi(page: Page, options: { holdFirmware?: boolean; oldDecaid?: boolean; newSkin?: boolean; holdSkin?: boolean; denySkin?: boolean; stayOnMenu?: boolean } = {}) {
   const writes: Array<{ path: string; body: unknown }> = [];
   const commands: string[] = [];
   let cancelled = false;
+  let installedSkinVersion = skinManifest.version;
+  let finishSkin!: () => void;
+  const heldSkin = new Promise<void>((resolve) => { finishSkin = resolve; });
+  await page.route("https://api.github.com/repos/Sabotage1/WorkFlow-Skin/releases/**", (route) => route.fulfill({ json: {
+    tag_name: `v${options.newSkin ? nextSkinVersion : skinManifest.version}`,
+    draft: false, prerelease: false, assets: [{ name: "workflow-skin.zip" }],
+    body: options.newSkin ? "New update notes for the next release." : releaseNotes.notes
+  } }));
   let finish: (() => void) | undefined;
   const held = new Promise<void>((resolve) => { finish = resolve; });
   let app = { phase: "idle", currentVersion: "0.9.2", latestVersion: null as string | null, releaseUrl: "https://github.com/decentespresso/decaid/releases", installable: false };
@@ -32,7 +46,15 @@ async function updateApi(page: Page, options: { holdFirmware?: boolean; oldDecai
     const req = route.request(), path = new URL(req.url()).pathname;
     let body: unknown = {};
     if (req.method() !== "GET") writes.push({ path, body: req.postData() });
-    if (path === "/api/v1/machine/firmware" && req.method() === "DELETE") {
+    if (path === "/api/v1/webui/skins/workflow-skin") {
+      body = { id: "workflow-skin", version: installedSkinVersion };
+    } else if (path === "/api/v1/webui/skins/install/github-release") {
+      expect(req.postDataJSON()).toEqual({ repo: "Sabotage1/WorkFlow-Skin", asset: "workflow-skin.zip", prerelease: false });
+      if (options.denySkin) { await route.fulfill({ status: 403, json: { error: "Authorization required" } }); return; }
+      if (options.holdSkin) await heldSkin;
+      installedSkinVersion = nextSkinVersion;
+      body = { success: true };
+    } else if (path === "/api/v1/machine/firmware" && req.method() === "DELETE") {
       cancelled = true; finish?.(); body = { operation: { state: "idle" } };
     } else if (path === "/api/v1/machine/firmware/apply") {
       expect(req.postDataJSON()).toEqual({ artifactId: "de1-1358", force: false });
@@ -58,10 +80,12 @@ async function updateApi(page: Page, options: { holdFirmware?: boolean; oldDecai
     await route.fulfill({ status: 200, json: body });
   });
   await page.goto("/");
-  await page.getByRole("button", { name: "More", exact: true }).click();
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await page.getByRole("tab", { name: "Updates", exact: true }).click();
-  return { writes, commands };
+  if (!options.stayOnMenu) {
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page.getByRole("tab", { name: "Updates", exact: true }).click();
+  }
+  return { finishSkin, writes, commands };
 }
 
 test("updates show firmware and app versions, require confirmation, and report verified success", async ({ page }, testInfo) => {
@@ -112,4 +136,48 @@ test("old Decaid shows unavailable firmware checks without claiming the machine 
   await expect(page.getByRole("button", { name: "Install firmware 1358" })).toHaveCount(0);
   await page.getByText("Upload a firmware file", { exact: true }).click();
   await expect(page.getByLabel("Firmware file", { exact: true })).toBeVisible();
+});
+
+
+test("skin version notification opens Updates, downloads once, verifies and reloads", async ({ page }) => {
+  const api = await updateApi(page, { newSkin: true, holdSkin: true, stayOnMenu: true });
+  const badge = page.getByRole("button", { name: `Skin version, update available to v${nextSkinVersion}` });
+  await expect(badge).toBeVisible();
+  await expect(badge).toHaveCSS("color", "rgb(117, 213, 162)");
+  const alignment = await badge.evaluate((element) => {
+    const bounds = element.getBoundingClientRect();
+    const [current, available] = Array.from(element.children, (child) => child.getBoundingClientRect());
+    const centerX = bounds.left + bounds.width / 2;
+    const centerY = bounds.top + bounds.height / 2;
+    return {
+      currentX: Math.abs(current.left + current.width / 2 - centerX),
+      availableX: Math.abs(available.left + available.width / 2 - centerX),
+      groupY: Math.abs((current.top + available.bottom) / 2 - centerY)
+    };
+  });
+  expect(alignment.currentX).toBeLessThan(1);
+  expect(alignment.availableX).toBeLessThan(1);
+  expect(alignment.groupY).toBeLessThan(1);
+  expect(api.writes.filter((write) => write.path.includes("/skins/install/"))).toHaveLength(0);
+  await badge.click();
+  await expect(page.getByRole("tab", { name: "Updates", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByText("New update notes for the next release.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: `Changes in your version (v${skinManifest.version})` })).toBeVisible();
+  await expect(page.getByRole("progressbar", { name: "WorkFlow update progress" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Install firmware 1358" })).toBeDisabled();
+  await expect.poll(() => api.writes.filter((write) => write.path.includes("/skins/install/")).length).toBe(1);
+  const reload = page.waitForEvent("framenavigated", { predicate: (frame) => frame === page.mainFrame() });
+  api.finishSkin();
+  await reload;
+  expect(api.writes.filter((write) => write.path.includes("/skins/install/"))).toHaveLength(1);
+});
+
+test("skin update installation error leaves current and upcoming release notes visible", async ({ page }) => {
+  const api = await updateApi(page, { newSkin: true, denySkin: true });
+  await expect(page.getByRole("heading", { name: `What's new in v${nextSkinVersion}` })).toBeVisible();
+  await expect(page.getByRole("heading", { name: `Changes in your version (v${skinManifest.version})` })).toBeVisible();
+  await page.getByRole("button", { name: `Update WorkFlow to v${nextSkinVersion}` }).click();
+  await expect(page.getByText(/Decaid blocked the skin installation/)).toBeVisible();
+  await expect(page.getByRole("button", { name: `Update WorkFlow to v${nextSkinVersion}` })).toBeEnabled();
+  expect(api.writes.filter((write) => write.path.includes("/skins/install/"))).toHaveLength(1);
 });

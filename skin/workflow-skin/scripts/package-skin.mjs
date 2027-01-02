@@ -6,6 +6,10 @@ import JSZip from "jszip";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const dist = join(root, "dist");
 const manifest = JSON.parse(await readFile(join(root, "skin-manifest.json"), "utf8"));
+const releaseNotes = JSON.parse(await readFile(join(root, "release-notes.json"), "utf8"));
+if (releaseNotes.version !== manifest.version || typeof releaseNotes.notes !== "string" || !releaseNotes.notes.trim()) {
+  throw new Error(`Update release-notes.json for WorkFlow ${manifest.version} before packaging.`);
+}
 const zip = new JSZip();
 
 async function addDir(dir) {

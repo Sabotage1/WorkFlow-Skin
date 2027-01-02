@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures";
 
 async function nativeGateway(page: Page, version: string, preferred = true) {
   const state = { awake: false, connected: false, scanning: false, scans: [] as URLSearchParams[], explicitConnects: 0, tares: 0, tareTimes: [] as number[], wakeRequests: 0, mode: "idle", staleInventory: false, blockTare: false, scanFailure: 0, tareFailure: 0, logs: [] as string[] };

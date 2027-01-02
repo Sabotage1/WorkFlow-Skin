@@ -1,4 +1,4 @@
-import { test, expect, devices, type BrowserContext } from "@playwright/test";
+import { test, expect, devices, type BrowserContext } from "./fixtures";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";

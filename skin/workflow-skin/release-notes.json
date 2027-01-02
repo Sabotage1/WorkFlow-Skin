@@ -1,0 +1,4 @@
+{
+  "version": "0.7.11",
+  "notes": "- Update WorkFlow directly in Settings → Updates, alongside machine firmware and Decaid.\n- The main menu version is highlighted in green when a stable WorkFlow update is available. Tap it to download and install.\n- See the available release changes and the changes in your installed version, even when offline for the current version.\n- WorkFlow verifies the installed version before reloading and waits until coffee preparation has finished."
+}

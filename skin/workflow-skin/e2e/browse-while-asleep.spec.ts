@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures";
 
 async function mockSleepGateway(page: Page, { initialMode = "sleeping", wifeMode = false } = {}) {
   let mode = initialMode;

@@ -26,6 +26,7 @@ import type {
   Workflow,
   WorkflowContext
 } from "./types";
+import { SKIN_RELEASE_ASSET, SKIN_RELEASE_REPO } from "./skinReleases";
 import { readFirmwareProgress, type AppUpdateState, type FirmwareCatalog, type FirmwareProgressEvent } from "./updateTypes";
 
 export interface CreateBeanPayload {
@@ -204,6 +205,17 @@ export class ReaPrimeApi {
 
   listProfiles() {
     return this.request<ProfileRecord[]>("/api/v1/profiles", {}, undefined, this.deviceOnly);
+  }
+
+  getInstalledWorkFlowSkin() {
+    return this.request<{ id: string; version: string | null }>("/api/v1/webui/skins/workflow-skin", { cache: "no-store" }, 8000);
+  }
+
+  installWorkFlowSkin() {
+    return this.request<{ success: boolean }>("/api/v1/webui/skins/install/github-release", {
+      method: "POST",
+      body: JSON.stringify({ repo: SKIN_RELEASE_REPO, asset: SKIN_RELEASE_ASSET, prerelease: false })
+    }, 180000);
   }
 
   getFirmwareCatalog() {

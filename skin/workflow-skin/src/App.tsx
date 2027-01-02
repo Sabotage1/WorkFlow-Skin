@@ -23,7 +23,7 @@ import {
   Workflow as WorkflowIcon
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import skinManifest from "../skin-manifest.json";
+import { CURRENT_SKIN_VERSION } from "./api/skinReleases";
 import { NotificationPopup, notificationTextColor } from "./components/NotificationPopup";
 import { CommunityApi } from "./api/community";
 import { apiBaseUrl, isTransientApiError, ReaPrimeApi, ReaPrimeApiError, type CreateGrinderPayload } from "./api/reaprime";
@@ -203,7 +203,6 @@ const DEVICE_CONNECTION_VERIFY_DELAYS_MS: readonly number[] = [0, 350, 1000, 200
 const MANUAL_DEVICE_DISCOVERY_ATTEMPTS = 1;
 const DEVICE_DISCOVERY_RETRY_DELAY_MS = 750;
 const DISPLAY_BRIGHTNESS_VERIFY_DELAYS_MS: readonly number[] = [0, 250, 750];
-const CURRENT_SKIN_VERSION = typeof skinManifest.version === "string" ? skinManifest.version : "";
 const MANAGED_SCALE_RECOVERY_MIN_VERSION = [0, 7, 13] as const;
 
 interface TopStatusIndicator {
@@ -724,6 +723,7 @@ function WaterRefillOverlay({ detail, onConfirm }: { detail: string; onConfirm: 
 
 export function App() {
   const [page, setPage] = useState<Page>("brew");
+  const [settingsUpdateNavigation, setSettingsUpdateNavigation] = useState(0);
   const [moreOpen, setMoreOpen] = useState(false);
   const moreTriggerRef = useRef<HTMLButtonElement>(null);
   const morePanelRef = useRef<HTMLElement>(null);
@@ -902,7 +902,8 @@ export function App() {
     if (sessionStartupPreset === undefined) setSessionStartupPreset(savedStartupPreset ?? null);
   }, [data.initialReady, savedWifeMode, sessionWifeMode, savedStartupPreset, sessionStartupPreset]);
   const flowCalibrationUsed = data.settings.flowCalibrationUsed === true;
-  const softwareUpdates = useSoftwareUpdates(api);
+  const skinReloadAllowed = useRef(true);
+  const softwareUpdates = useSoftwareUpdates(api, skinReloadAllowed);
   const communityApi = useMemo(() => new CommunityApi(data.settings.communityApiBaseUrl), [data.settings.communityApiBaseUrl]);
   const liveTelemetry = useLiveTelemetry(undefined, { streamScale: page === "live" });
   const scaleLiveConnectedRef = useRef(liveTelemetry.scaleConnected);
@@ -1127,6 +1128,9 @@ export function App() {
   const preparingBrew = showLivePage && (preparingWorkflowBrew ||
     (brewingCoffee && isPreparingBrew(currentMachineSubstate, liveTelemetry.shotLifecycle)));
   const steamingMilk = isSteamingMode(currentMachineMode);
+  const skinUpdateBlocked = drinkWorkflowBusy || brewingCoffee || steamingMilk ||
+    (machineConnected && Boolean(currentMachineMode) && !isIdleMode(currentMachineMode) && !isSleepingMode(currentMachineMode) && compactMachineMode(currentMachineMode) !== "sleep");
+  skinReloadAllowed.current = !skinUpdateBlocked;
   // Follow the live phase for the visual so a short puff between polls is visible.
   const steamMode = liveMachineState?.state ? liveMachineState : resolvedMachineMode;
   const steamActive = isSteamingMode(steamMode.state);
@@ -4196,8 +4200,15 @@ export function App() {
   const primaryPage = page === "live" ? "brew" : page === "history" ? "review" : page;
   const navigateFromMenu = (item: MainMenuItemId) => {
     setMoreOpen(false);
+    if (item === "settings") setSettingsUpdateNavigation(0);
     if (item === "review") openLatestReview();
     else setPage(item === "brew" && showLivePage ? "live" : item);
+  };
+  const openSkinUpdates = () => {
+    setMoreOpen(false);
+    setSettingsUpdateNavigation((value) => value + 1);
+    setPage("settings");
+    if (softwareUpdates.skinAvailable && !skinUpdateBlocked) void softwareUpdates.installSkin();
   };
   const notifications = <div className="status-toasts">
     {status && <NotificationPopup tone={status.type === "error" ? "error" : undefined} onDismiss={() => setStatus(null)}>
@@ -4353,10 +4364,14 @@ export function App() {
           onClick={() => setMoreOpen((open) => !open)}>
           <Ellipsis size={navIconSize} aria-hidden="true" /><span>More</span>
         </button>}
-        {!menuCollapsed && (
-          <div className="menu-version-footer latest" aria-label="Skin version" title="Skin version">
-            <span>{versionLabel(menuSkinVersion)}</span>
-          </div>
+        {(!menuCollapsed || softwareUpdates.skinAvailable || softwareUpdates.skinInstalledVersion) && (
+          <button type="button" className={`menu-version-footer ${softwareUpdates.skinAvailable || softwareUpdates.skinInstalledVersion ? "update-available" : "latest"}`}
+            aria-label={softwareUpdates.skinAvailable ? `Skin version, update available to v${softwareUpdates.skinLatest?.version}` : "Skin version"} title={softwareUpdates.skinAvailable ? `Update available: v${softwareUpdates.skinLatest?.version}` : "WorkFlow updates and release notes"}
+            onClick={openSkinUpdates}>
+            <span>{versionLabel(menuSkinVersion)}{softwareUpdates.skinAvailable && <span className="skin-update-dot" aria-hidden="true" />}</span>
+            {softwareUpdates.skinBusy ? <strong>Updating…</strong> : softwareUpdates.skinInstalledVersion ? <strong>Reload to finish</strong> :
+              softwareUpdates.skinAvailable ? <strong>Update v{softwareUpdates.skinLatest?.version}</strong> : null}
+          </button>
         )}
       </nav>
       {moreMenuIds.length > 0 && <div className="workflow-more-overlay" data-open={moreOpen} aria-hidden={!moreOpen} onClick={(event) => {
@@ -4638,11 +4653,12 @@ export function App() {
         )}
         {page === "settings" && (
           <SettingsPage
+            key={settingsUpdateNavigation}
             usageReporting={usageReporting}
             tabletAddress={data.appInfo?.localIp}
-            updatesPanel={<UpdatesPanel updates={softwareUpdates} />}
+            updatesPanel={<UpdatesPanel updates={softwareUpdates} skinBlocked={skinUpdateBlocked} />}
             listPlugins={listInstalledPlugins}
-            initialSection={softwareUpdates.firmwareBusy ? "updates" : "machine"}
+            initialSection={settingsUpdateNavigation || softwareUpdates.firmwareBusy || softwareUpdates.skinBusy ? "updates" : "machine"}
             settings={data.settings}
             profiles={data.profiles}
             bags={data.bags}

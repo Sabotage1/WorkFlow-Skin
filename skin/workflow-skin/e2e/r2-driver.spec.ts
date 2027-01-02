@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 for (const scenario of ["connected", "offline", "request-failed"] as const) {
 test(`R2 ${scenario}: keeps diagnostics in logs and imports only completed readings`, async ({ page }, testInfo) => {

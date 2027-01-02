@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 import type { WorkflowContext } from "../src/api/types";
 
 const scenarios: { name: string; blockedPeripherals: boolean; externalWake: string; externalSleep?: string; wifeMode?: boolean }[] = [

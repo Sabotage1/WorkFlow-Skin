@@ -957,7 +957,7 @@ describe("App shell", () => {
     expect(skinVersion).not.toHaveClass("update-available");
   });
 
-  it("keeps the expanded menu skin version passive because updates are app-bundled", async () => {
+  it("opens WorkFlow release notes from the current version footer", async () => {
     mockReaFetch(
       {
         ...initialSettings,
@@ -971,6 +971,9 @@ describe("App shell", () => {
     expect(skinVersion).toHaveClass("latest");
     expect(skinVersion).not.toHaveClass("update-available");
     expect(skinVersion).not.toHaveTextContent("Update");
+    await userEvent.click(skinVersion);
+    expect(await screen.findByRole("tab", { name: "Updates" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("heading", { name: "WorkFlow Skin" })).toBeInTheDocument();
   });
 
   it("hides the skin version when the menu is minimized", async () => {

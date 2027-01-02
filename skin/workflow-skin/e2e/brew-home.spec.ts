@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures";
 import type { ShotRecord } from "../src/api/types";
 import type { BagAppearance } from "../src/lib/bags";
 import type { SkinSettings, SteamTimers } from "../src/state/skinSettings";

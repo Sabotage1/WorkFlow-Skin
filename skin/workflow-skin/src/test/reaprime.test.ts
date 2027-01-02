@@ -12,6 +12,19 @@ describe("apiBaseUrl", () => {
 });
 
 describe("ReaPrimeApi", () => {
+  it("uses Decaid's specific GitHub skin installer and reads the installed manifest", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify({ success: true })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: "workflow-skin", version: "0.8.0" })));
+    const api = new ReaPrimeApi("http://tablet:8080");
+    await expect(api.installWorkFlowSkin()).resolves.toEqual({ success: true });
+    expect(fetchMock).toHaveBeenCalledWith("http://tablet:8080/api/v1/webui/skins/install/github-release", expect.objectContaining({
+      method: "POST", body: JSON.stringify({ repo: "Sabotage1/WorkFlow-Skin", asset: "workflow-skin.zip", prerelease: false })
+    }));
+    await expect(api.getInstalledWorkFlowSkin()).resolves.toEqual({ id: "workflow-skin", version: "0.8.0" });
+    expect(fetchMock).toHaveBeenCalledWith("http://tablet:8080/api/v1/webui/skins/workflow-skin", expect.objectContaining({ method: "GET", cache: "no-store" }));
+  });
+
   it("sends the native preferred-scale reconnect option with a bounded quick scan", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("[]", { status: 200 }));
     await new ReaPrimeApi("http://tablet:8080").scanDevices({ connect: true, quick: true, connectPreferredScaleEarly: true });

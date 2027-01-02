@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ReaPrimeApi, ReaPrimeApiError } from "../api/reaprime";
+import {
+  bundledSkinNotes, compareSkinVersions, CURRENT_SKIN_VERSION, getSkinRelease, type SkinRelease
+} from "../api/skinReleases";
+import { isIdleMode, isSleepingMode } from "../lib/machineMode";
 import type { AppInfo } from "../api/types";
 import type { AppUpdateState, FirmwareCatalog } from "../api/updateTypes";
 
@@ -32,7 +36,18 @@ function isAppState(value: unknown): value is AppUpdateState {
     typeof state.currentVersion === "string" && typeof state.installable === "boolean";
 }
 
-export function useSoftwareUpdates(api: ReaPrimeApi) {
+export function useSoftwareUpdates(api: ReaPrimeApi, canReloadSkin?: { current: boolean }) {
+  const [skinLatest, setSkinLatest] = useState<SkinRelease | null>(null);
+  const [skinNotes, setSkinNotes] = useState(bundledSkinNotes);
+  const [skinChecking, setSkinChecking] = useState(false);
+  const [skinCheckError, setSkinCheckError] = useState<string | null>(null);
+  const [skinError, setSkinError] = useState<string | null>(null);
+  const [skinBusy, setSkinBusy] = useState(false);
+  const [skinInstalledVersion, setSkinInstalledVersion] = useState<string | null>(null);
+  const skinCheckLock = useRef(false);
+  const skinLock = useRef(false);
+  const skinAvailable = skinLatest !== null && compareSkinVersions(skinLatest.version, CURRENT_SKIN_VERSION) === 1;
+
   const [enabled, setEnabled] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [catalog, setCatalog] = useState<FirmwareCatalog | null>(null);
@@ -104,6 +119,42 @@ export function useSoftwareUpdates(api: ReaPrimeApi) {
     }
     refreshLock.current = false;
   }, [api]);
+
+  const checkSkin = useCallback(async () => {
+    if (skinCheckLock.current || skinLock.current) return;
+    skinCheckLock.current = true;
+    setSkinChecking(true);
+    setSkinCheckError(null);
+    try {
+      const latest = await getSkinRelease();
+      if (!mounted.current) return;
+      setSkinLatest(latest);
+      if (compareSkinVersions(latest.version, CURRENT_SKIN_VERSION) === 0 && latest.notes) {
+        setSkinNotes(latest.notes);
+      } else {
+        try {
+          const current = await getSkinRelease(CURRENT_SKIN_VERSION);
+          if (mounted.current && current.notes) setSkinNotes(current.notes);
+        } catch { /* The current version might be a development build. */ }
+      }
+    } catch {
+      if (mounted.current) setSkinCheckError("Could not check WorkFlow releases. Try again when online.");
+    } finally {
+      skinCheckLock.current = false;
+      if (mounted.current) setSkinChecking(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void checkSkin();
+    const onOnline = () => void checkSkin();
+    const timer = window.setInterval(onOnline, 60 * 60 * 1000);
+    window.addEventListener("online", onOnline);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("online", onOnline);
+    };
+  }, [checkSkin]);
 
   const activate = useCallback(() => setEnabled(true), []);
   useEffect(() => { if (enabled) void refresh(); }, [enabled, refresh]);
@@ -194,7 +245,7 @@ export function useSoftwareUpdates(api: ReaPrimeApi) {
   }, [api, enabled, firmwareBusy]);
 
   const startFirmware = useCallback(async (source: { artifactId: string } | { file: File }) => {
-    if (firmwareLock.current || busyRef.current.firmware || busyRef.current.app || appInstallLock.current) return;
+    if (firmwareLock.current || busyRef.current.firmware || busyRef.current.app || appInstallLock.current || skinLock.current) return;
     firmwareLock.current = true;
     cancelRequested.current = false;
     setFirmwarePhase("starting");
@@ -257,7 +308,7 @@ export function useSoftwareUpdates(api: ReaPrimeApi) {
   const commandApp = useCallback(async (command: "check" | "install") => {
     const socket = socketRef.current;
     if (!socket || socket.readyState !== WebSocket.OPEN || commandRef.current || busyRef.current.app || appInstallLock.current) return;
-    if (command === "install" && (firmwareLock.current || busyRef.current.firmware)) return;
+    if (command === "install" && (firmwareLock.current || busyRef.current.firmware || skinLock.current)) return;
     commandRef.current = command;
     setPendingCommand(command);
     setAppError(null);
@@ -282,7 +333,82 @@ export function useSoftwareUpdates(api: ReaPrimeApi) {
     }
   }, [api, catalogUnsupported]);
 
+  const checkSkinUpdateSafety = useCallback(async () => {
+    const machine = await api.getMachineState(5000);
+    const mode = machine?.state?.state;
+    if (!machine || (machine.connected !== false && !isIdleMode(mode) && !isSleepingMode(mode) && mode?.toLowerCase() !== "sleep")) {
+      throw new Error("Wait until the machine is idle or asleep before updating WorkFlow.");
+    }
+    const statuses = await Promise.allSettled([api.getFirmwareCatalog(), api.getAppUpdateState()]);
+    for (const status of statuses) {
+      if (status.status === "rejected" && !(status.reason instanceof ReaPrimeApiError && [404, 405, 501].includes(status.reason.status))) {
+        throw status.reason;
+      }
+    }
+    const [firmware, app] = statuses;
+    if ((firmware.status === "fulfilled" && firmware.value?.operation?.state && firmware.value.operation.state !== "idle") ||
+        (app.status === "fulfilled" && ["downloading", "installing"].includes(app.value?.phase))) {
+      throw new Error("Wait until the other software update has finished.");
+    }
+    if (canReloadSkin?.current === false) throw new Error("Wait until the current coffee preparation has finished.");
+  }, [api, canReloadSkin]);
+
+  const installSkin = useCallback(async () => {
+    if (skinLock.current || firmwareLock.current || appInstallLock.current || busyRef.current.firmware || busyRef.current.app || !skinAvailable || skinInstalledVersion) return;
+    skinLock.current = true;
+    setSkinBusy(true);
+    setSkinError(null);
+    try {
+      await checkSkinUpdateSafety();
+      const latest = await getSkinRelease();
+      setSkinLatest(latest);
+      if (compareSkinVersions(latest.version, CURRENT_SKIN_VERSION) !== 1) return;
+      let installed = await api.getInstalledWorkFlowSkin();
+      if (installed?.id !== "workflow-skin") throw new Error("Decaid could not find the installed WorkFlow skin.");
+      const installedComparison = compareSkinVersions(installed.version, latest.version);
+      if (installedComparison === null || installedComparison < 0) {
+        await checkSkinUpdateSafety();
+        // Decaid resolves the official release and records its source for native updates.
+        const result = await api.installWorkFlowSkin();
+        if (result?.success !== true) throw new Error("Decaid did not confirm the WorkFlow installation.");
+        installed = await api.getInstalledWorkFlowSkin();
+      }
+      const comparison = compareSkinVersions(installed?.version, latest.version);
+      if (installed?.id !== "workflow-skin" || comparison === null || comparison < 0 || !installed.version) {
+        throw new Error("Decaid did not confirm the new WorkFlow version. Check its native skin settings before retrying.");
+      }
+      if (!mounted.current) return;
+      setSkinInstalledVersion(installed.version);
+      // If preparation started during the download, let the user reload once it ends.
+      try {
+        await checkSkinUpdateSafety();
+        if (mounted.current) window.location.reload();
+      } catch { /* Installed successfully; reload remains available in Settings. */ }
+    } catch (error) {
+      if (mounted.current) setSkinError(error instanceof ReaPrimeApiError && [401, 403].includes(error.status)
+        ? "Decaid blocked the skin installation. Use the native Decaid skin updater or check extension management permissions."
+        : updateError(error));
+    } finally {
+      skinLock.current = false;
+      if (mounted.current) setSkinBusy(false);
+    }
+  }, [api, checkSkinUpdateSafety, skinAvailable, skinInstalledVersion]);
+
+  const reloadSkin = useCallback(async () => {
+    if (!skinInstalledVersion || skinLock.current || firmwareLock.current || appInstallLock.current || busyRef.current.firmware || busyRef.current.app) return;
+    skinLock.current = true;
+    setSkinBusy(true);
+    setSkinError(null);
+    try {
+      await checkSkinUpdateSafety();
+      window.location.reload();
+    } catch (error) { setSkinError(updateError(error)); }
+    finally { skinLock.current = false; setSkinBusy(false); }
+  }, [checkSkinUpdateSafety, skinInstalledVersion]);
+
   return {
+    skinLatest, skinNotes, skinChecking, skinCheckError, skinError, skinBusy, skinInstalledVersion,
+    skinAvailable: skinAvailable && !skinInstalledVersion, checkSkin, installSkin, reloadSkin,
     activate, refresh, refreshing, catalog, catalogError, catalogUnsupported, machineInfo, appInfo,
     firmwarePhase, firmwareProgress, firmwareError, firmwareBusy, cancelling, startFirmware, cancelFirmware,
     appState, appError, appConnected, appChecked, appBusy, pendingCommand, commandApp

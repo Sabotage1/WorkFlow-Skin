@@ -10,8 +10,8 @@ WorkFlow Companion brings the shot planner, live extraction, shot reviews, coffe
 bags, and the visual profile editor to your phone. The web app runs from Decaid
 on your local Wi-Fi and requires no app store installation.
 
-- [WorkFlow Skin v0.7.10 release](https://github.com/Sabotage1/WorkFlow-Skin/releases/tag/v0.7.10)
-- [Download the installable skin ZIP](https://github.com/Sabotage1/WorkFlow-Skin/releases/download/v0.7.10/workflow-skin.zip)
+- [WorkFlow Skin v0.7.11 release](https://github.com/Sabotage1/WorkFlow-Skin/releases/tag/v0.7.11)
+- [Download the installable skin ZIP](https://github.com/Sabotage1/WorkFlow-Skin/releases/download/v0.7.11/workflow-skin.zip)
 - [Companion setup, features, and screenshots](docs/releases/workflow-0.7.0.md)
 
 Selecting a regular brew profile after a Work Flow restores the usual hot-water
@@ -118,8 +118,11 @@ available in Decaid. **Save as copy** keeps the original profile in the library.
 Version 0.4.9 keeps the current screen after standalone steaming. Steam-only Work
 Flows return to the page they started from. Espresso shots still open Shot Review.
 
-The **Settings → Updates** screen added in 0.4.8 shows installed versions,
-firmware availability and release notes. It supports managed firmware installation,
+The **Settings → Updates** screen shows installed versions, update availability
+and release notes for WorkFlow Skin, machine firmware and Decaid. WorkFlow 0.7.11
+adds direct skin installation and a green update notification in the main menu.
+The version button opens the Updates screen and starts an available skin update.
+Current WorkFlow release notes are available offline. The screen supports managed firmware installation,
 manual file uploads, progress and cancellation. Android builds that support app installation can update Decaid;
 other builds provide a release link. See the [Updates screen notes](docs/settings-updates.md).
 

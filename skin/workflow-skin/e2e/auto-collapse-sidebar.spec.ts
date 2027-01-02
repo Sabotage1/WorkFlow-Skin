@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 test("collapses the sidebar while a shot pulls and expands it when the shot ends", async ({ page }) => {
   let mode = "idle";
