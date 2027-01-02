@@ -19,6 +19,8 @@ async function mockStation(page: Page, { targetYield = 36, scale = true, workFlo
   let weight = 0;
   let weightFlow = 0;
   let elapsed = 0;
+  let profileFrame: number | undefined;
+  let pressureOverride: number | undefined;
   let blocked = false;
   let blockedDecisions = 0;
   const stateCommands: string[] = [];
@@ -31,7 +33,7 @@ async function mockStation(page: Page, { targetYield = 36, scale = true, workFlo
     if (socket.url().endsWith("/machine/snapshot")) {
       const send = () => socket.send(JSON.stringify({
         timestamp: timestamp(), state: { state: mode, substate: phase }, groupTemperature: 93,
-        pressure: phase === "pouring" ? 8 : mode === "espresso" ? 4 : 0, flow: phase === "pouring" ? 2 : 0
+        pressure: pressureOverride ?? (phase === "pouring" ? 8 : mode === "espresso" ? 4 : 0), flow: phase === "pouring" ? 2 : 0, profileFrame
       }));
       send();
       timer = setInterval(send, 100);
@@ -112,7 +114,9 @@ async function mockStation(page: Page, { targetYield = 36, scale = true, workFlo
       phase = nextPhase;
       polledPhase = restPhase;
     },
-    measure(nextPhase: string, nextElapsed: number, nextWeight: number) {
+    measure(nextPhase: string, nextElapsed: number, nextWeight: number, frame?: number, pressure?: number) {
+      profileFrame = frame;
+      pressureOverride = pressure;
       mode = "espresso";
       phase = nextPhase;
       elapsed = nextElapsed;
@@ -522,10 +526,16 @@ test("adds home widgets and pins live gauges with saved custom zones", async ({ 
   await expect(page.getByRole("heading", { name: "Extraction" })).toBeVisible();
   const row = page.getByRole("region", { name: "Pinned brew widgets" });
   await expect(row).toHaveCount(0);
-  api.measure("preinfusion", 0, 0);
-  await expect(row.getByRole("img", { name: /Pressure: 4.0 bar/ })).toBeVisible();
-  api.measure("pouring", 13, 18);
-  const pressure = row.getByRole("img", { name: "Pressure: 8.0 bar. Range 2 to 12 bar" });
+  api.measure("preinfusion", 0, 0, 0);
+  await expect(row.getByRole("img", { name: /Pressure: 4.0 bar.*Stage max 4.0 bar/ })).toBeVisible();
+  api.measure("pouring", 13, 18, 1);
+  await expect(row.getByRole("img", { name: /Pressure: 8.0 bar.*Stage max 8.0 bar/ })).toBeVisible();
+  api.measure("pouring", 14, 20, 1, 6);
+  await expect(row.getByRole("img", { name: /Pressure: 6.0 bar.*Stage max 8.0 bar/ })).toBeVisible();
+  api.measure("pouring", 16, 24, 2, 7);
+  await expect(row.getByRole("img", { name: /Pressure: 7.0 bar.*Stage max 7.0 bar/ })).toBeVisible();
+  api.measure("pouring", 17, 26, 2);
+  const pressure = row.getByRole("img", { name: "Pressure: 8.0 bar. Range 2 to 12 bar. Stage max 8.0 bar" });
   await expect(pressure).toHaveAttribute("data-zone-color", "#ba77ee");
   await expect(row.getByRole("img", { name: /Flow: 2.0 mL/ })).toBeVisible();
   await expect(row.getByRole("img", { name: /Group temp: 93.0/ })).toBeVisible();

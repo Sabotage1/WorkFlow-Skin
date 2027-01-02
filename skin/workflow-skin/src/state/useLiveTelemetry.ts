@@ -64,6 +64,7 @@ function parseMachineSnapshot(value: unknown): ShotSnapshot["machine"] | null {
     groupTemperature: numberValue(value.groupTemperature),
     targetMixTemperature: numberValue(value.targetMixTemperature),
     targetGroupTemperature: numberValue(value.targetGroupTemperature),
+    profileFrame: numberValue(value.profileFrame),
     state: isRecord(value.state)
       ? {
           state: typeof value.state.state === "string" ? value.state.state : undefined,

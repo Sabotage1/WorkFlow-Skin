@@ -143,6 +143,7 @@ export interface ShotSnapshot {
     groupTemperature?: number;
     targetMixTemperature?: number;
     targetGroupTemperature?: number;
+    profileFrame?: number;
     state?: { state?: string; substate?: string };
   };
   scale?: {

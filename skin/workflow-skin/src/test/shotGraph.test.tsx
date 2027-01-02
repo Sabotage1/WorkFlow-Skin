@@ -1,6 +1,7 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { ShotSnapshot } from "../api/types";
+import { shotStages } from "../lib/shotStages";
 import { ShotGraph } from "../components/ShotGraph";
 
 function getByTextContent(text: string) {
@@ -80,6 +81,38 @@ describe("ShotGraph", () => {
 
     expect(getByTextContent("23s")).toBeInTheDocument();
     expect(queryByTextContent("32.6s")).not.toBeInTheDocument();
+  });
+
+  it("separates recorded frames even in the same substate and inspects actual unscaled readings", () => {
+    const measurements: ShotSnapshot[] = [
+      { machine: { profileFrame: 0, pressure: 4, flow: 1, groupTemperature: 92, state: { substate: "pouring" } }, scale: { weight: 2 } },
+      { machine: { profileFrame: 0, pressure: 8, flow: 2, groupTemperature: 94, state: { substate: "pouring" } }, scale: { weight: 10 } },
+      { machine: { profileFrame: 0, pressure: 5, flow: 1, groupTemperature: 93, state: { substate: "pouring" } }, scale: { weight: 12 } },
+      { machine: { profileFrame: 1, pressure: 3, flow: 1, mixTemperature: 95, state: { substate: "pouring" } }, scale: { weight: 14 } },
+      { machine: { profileFrame: 1, pressure: 6, flow: 4, groupTemperature: 93, state: { substate: "pouring" } }, scale: { weight: 24 } },
+      { machine: { profileFrame: 2, pressure: 10, state: { substate: "idle" } } }
+    ];
+    expect(shotStages(measurements)).toEqual([
+      { label: "Step 1", start: 0, peaks: { pressure: 8, flow: 2, groupTemperature: 94, yield: 12 } },
+      { label: "Step 2", start: 1.5, peaks: { pressure: 6, flow: 4, groupTemperature: 93, mixTemperature: 95, yield: 24 } }
+    ]);
+    const { container } = render(<ShotGraph measurements={measurements} interactive showYield />);
+    const summaries = screen.getByLabelText("Recorded step maximums");
+    expect(summaries).toHaveTextContent("Step 1 max");
+    expect(summaries).toHaveTextContent("8.0 bar");
+    expect(summaries).toHaveTextContent("Step 2 max");
+    expect(summaries).toHaveTextContent("6.0 bar");
+    expect(container.querySelectorAll(".shot-graph-stage-boundary line")).toHaveLength(1);
+    const graph = screen.getByRole("img", { name: "Shot pressure graph" });
+    fireEvent.keyDown(graph, { key: "End" });
+    const sample = screen.getByLabelText("Selected graph sample");
+    expect(within(sample).getByText("2.0s")).toBeInTheDocument();
+    expect(sample).toHaveTextContent("6.0 bar");
+    expect(sample).toHaveTextContent("93.0 °C");
+    expect(sample).toHaveTextContent("24.0 g");
+    expect(container.querySelector(".shot-graph-crosshair")).toBeInTheDocument();
+    fireEvent.keyDown(graph, { key: "Home" });
+    expect(sample).toHaveTextContent("4.0 bar");
   });
 
   it("clips negative scale flow and every series to the plot frame", () => {

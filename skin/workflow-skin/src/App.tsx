@@ -88,6 +88,7 @@ import {
 import { isActiveShotLifecycle, isFinishedShotLifecycle, isPreparingBrew } from "./lib/shotLifecycle";
 import { grindSizeFromShot, shotStats } from "./lib/shotStats";
 import { lastGrindForBagAndProfile, profileKeyForWorkflow } from "./lib/grindMemory";
+import { presetBagKey, profileBagTarget, recallPresetBag, workflowBagTarget, type PresetBagTarget } from "./lib/presetBagMemory";
 import { resolveDisplayedProfileId, selectedProfileIdFromWorkflow } from "./lib/workflowRouting";
 import { brewTemperature, profileWithTemperatureOffset, temperatureOffsetFor, wifeModeRecipeSnapshot, withWifeModeRecipeSnapshot, workflowForSelectedProfile, workflowNeedsScale } from "./lib/profileWorkflow";
 import { BagsPage } from "./pages/BagsPage";
@@ -153,10 +154,10 @@ type Page = MainMenuItemId;
 const BROWSE_WHILE_ASLEEP_IDLE_MS = 60_000;
 
 async function startupCoffeeContext(api: ReaPrimeApi, workflow: Workflow, mode: WifeModeSettings | null,
-  defaultGrinderId?: string, selectBag = true, preferredBagId?: string): Promise<Partial<WorkflowContext>> {
+  defaultGrinderId?: string, selectBag = true, preferredBagId?: string, availableBags?: Bag[]): Promise<Partial<WorkflowContext>> {
   const grinderId = mode ? mode.grinderId : defaultGrinderId;
   const [bag, grinder] = await Promise.all([
-    selectBag && (!mode || mode.bagId) ? readBags(api).then(({ bags }) => mode
+    selectBag && (!mode || mode.bagId) ? (availableBags ? Promise.resolve({ bags: availableBags }) : readBags(api)).then(({ bags }) => mode
       ? bags.find((entry) => entry.id === mode.bagId)
       : bags.find((entry) => entry.id === preferredBagId) ?? latestCoffeeBag(bags, workflow.context?.beanBatchId)) : undefined,
     grinderId ? api.listGrinders().then((grinders) =>
@@ -171,6 +172,7 @@ async function startupCoffeeContext(api: ReaPrimeApi, workflow: Workflow, mode: 
 
 type BrewCapture = {
   profileId?: string;
+  bagTarget?: PresetBagTarget;
   startLatestShotId?: string | null;
   shotId?: string;
   machineBrewObserved?: boolean;
@@ -791,6 +793,10 @@ export function App() {
   const startupWorkflowWriteRef = useRef<Promise<Workflow> | null>(null);
   const bagWorkflowWriteRef = useRef<Promise<Workflow> | null>(null);
   const brewProfileWriteRef = useRef<Promise<void> | null>(null);
+  const workflowPresetSelectionRef = useRef(0);
+  const presetBagIdsRef = useRef(new Map<string, string>());
+  const presetBagWritesRef = useRef(new Map<string, Promise<unknown>>());
+  const lastPresetBagShotRef = useRef<{ shotId: string; target?: PresetBagTarget } | undefined>(undefined);
   const manualProfileSelectionRef = useRef<{ version: number; profileId: string | null; bag?: Bag; coffeeContext?: Partial<WorkflowContext> }>({ version: 0, profileId: null });
   const startupConnectRef = useRef(false);
   const startupMountedRef = useRef(true);
@@ -840,6 +846,32 @@ export function App() {
   const flowCalibration = useMemo(() => new FlowCalibration(api, SKIN_NAMESPACE), [api]);
   const [loadedFlowTest, setLoadedFlowTest] = useState(readFlowTestSession);
   const data = useReaData(api);
+  const presetBagHistoryRef = useRef({ shots: data.shots, profiles: data.profiles });
+  presetBagHistoryRef.current = { shots: data.shots, profiles: data.profiles };
+  const resolvePresetBag = useCallback(async (target: PresetBagTarget, currentBagId?: string, bags?: Bag[]) => {
+    const activeBags = bags ?? (await readBags(api)).bags;
+    const { shots, profiles } = presetBagHistoryRef.current;
+    return recallPresetBag(api, target, activeBags, shots, profiles, currentBagId, presetBagIdsRef.current.get(presetBagKey(target)));
+  }, [api]);
+  const rememberPresetBag = useCallback(async (target: PresetBagTarget | undefined, bagId: string) => {
+    if (!target) return;
+    const key = presetBagKey(target);
+    if (presetBagIdsRef.current.get(key) === bagId) return;
+    presetBagIdsRef.current.set(key, bagId);
+    const pending = (presetBagWritesRef.current.get(key) ?? Promise.resolve()).catch(() => undefined)
+      .then(() => api.putKv(SKIN_NAMESPACE, key, bagId));
+    presetBagWritesRef.current.set(key, pending);
+    try { await pending; }
+    catch (error) {
+      if (presetBagWritesRef.current.get(key) === pending) {
+        presetBagIdsRef.current.delete(key);
+        setStatus({ type: "error", message: `Could not remember the preset bag: ${errorMessage(error)}` });
+      }
+    } finally {
+      if (presetBagWritesRef.current.get(key) === pending) presetBagWritesRef.current.delete(key);
+    }
+  }, [api]);
+
   useTabletBagScans(companionApiOnTablet, data.loaded);
   const usageReporting = useUsageReporting(api);
   const notificationDurationSeconds = data.settings.notificationDurationSeconds;
@@ -898,6 +930,17 @@ export function App() {
     manualProfileId: flowCalibrationUsed ? null : manualProfileSelectionRef.current.profileId
   });
   const displayedProfile = selectedProfileId ? data.profiles.find((profile) => profile.id === selectedProfileId) : undefined;
+  const activeComboId = data.settings.combos.find(({ id, entries }) => id === selectedComboId && entries.some((entry) =>
+    (!entry.bagId || entry.bagId === data.workflow.context?.beanBatchId) &&
+    (!entry.profileId || entry.profileId === selectedProfileId)))?.id;
+  const selectedWorkflowPreset = data.settings.drinkWorkflows.find(({ id }) => id === selectedPresetWorkflowId);
+  const currentPresetBagTarget = !wifeMode && !activeComboId
+    ? selectedWorkflowPreset ? workflowBagTarget(selectedWorkflowPreset, data.profiles)
+      : displayedProfile ? profileBagTarget(displayedProfile) : undefined
+    : undefined;
+
+  const currentPresetBagTargetRef = useRef(currentPresetBagTarget);
+  currentPresetBagTargetRef.current = currentPresetBagTarget;
   const displayWorkflow = displayedProfile && selectedProfileId !== workflowSelectedProfileId
     ? workflowForSelectedProfile(data.workflow, displayedProfile, data.settings.profileWorkflows[displayedProfile.id])
     : data.workflow;
@@ -1413,7 +1456,7 @@ export function App() {
         return;
       }
       if (options.bag && updatedWorkflow.context?.beanBatchId !== options.bag.id) {
-        throw new Error("Decaid did not confirm the Combo bag.");
+        throw new Error("Decaid did not confirm the coffee bag.");
       }
       data.setWorkflow(updatedWorkflow);
     } catch (error) {
@@ -1426,6 +1469,7 @@ export function App() {
     const profileId = mode?.profileId ?? startupPreferencesRef.current.usualProfileId ?? null;
     if (restart) {
       // A wake or an explicit Wife Mode request supersedes the previous choice.
+      workflowPresetSelectionRef.current += 1;
       manualProfileSelectionRef.current = { version: manualProfileSelectionRef.current.version + 1, profileId: null };
       setSelectedPresetWorkflowId(undefined);
       setSelectedComboId(undefined);
@@ -1746,8 +1790,17 @@ export function App() {
         return;
       }
       const comboProfileAvailable = !requestedStartupPreset?.comboId || !requestedStartupPreset.profileId || Boolean(configuredProfile);
+      const startupDrink = requestedStartupPreset?.drinkWorkflowId
+        ? data.settings.drinkWorkflows.find(({ id }) => id === requestedStartupPreset.drinkWorkflowId) : undefined;
+      const startupBagTarget = requestedStartupPreset && !requestedStartupPreset.comboId
+        ? startupDrink ? workflowBagTarget(startupDrink, data.profiles)
+          : configuredProfile ? profileBagTarget(configuredProfile) : undefined
+        : undefined;
+      const startupBags = startupBagTarget ? (await readBags(api)).bags : undefined;
+      const recalled = startupBagTarget ? await resolvePresetBag(startupBagTarget, workflow.context?.beanBatchId, startupBags) : undefined;
+      if (!isCurrent()) return;
       const coffeeContext = await startupCoffeeContext(api, workflow, wifeMode, defaultGrinderId, true,
-        comboProfileAvailable ? requestedStartupPreset?.bagId : undefined);
+        comboProfileAvailable ? requestedStartupPreset?.bagId ?? recalled?.id : undefined, startupBags);
       if (!isCurrent() || (!wifeMode && defaultGrinderId !== defaultGrinderIdRef.current)) return;
       const startupComboAvailable = !requestedStartupPreset?.comboId || (comboProfileAvailable &&
         (!requestedStartupPreset.bagId || coffeeContext.beanBatchId === requestedStartupPreset.bagId));
@@ -1871,7 +1924,7 @@ export function App() {
       attempt.pending = false;
       if (startupMountedRef.current && startupProfileApplyRef.current === attempt) setStartupApplyTick((tick) => tick + 1);
     });
-  }, [api, data.initialReady, startupProfileId, startupPreset, wifeMode, wifeModeDisabled, defaultGrinderId, data.settings.startupProfileId, data.profiles, data.settings.drinkWorkflows, data.settings.profileWorkflows, data.setWorkflow, flowCalibration, flowCalibrationUsed,
+  }, [api, data.initialReady, startupProfileId, startupPreset, wifeMode, wifeModeDisabled, defaultGrinderId, data.settings.startupProfileId, data.profiles, data.settings.drinkWorkflows, data.settings.profileWorkflows, data.setWorkflow, flowCalibration, flowCalibrationUsed, resolvePresetBag,
     machineSleeping, page, startupApplyTick, reapplyManualProfileSelection]);
 
   useEffect(() => {
@@ -2117,6 +2170,10 @@ export function App() {
         const completedShot = shotWithFallbackMeasurements(saved, pendingShot.measurements ?? []);
         setCompletedReviewShot(completedShot);
         data.cacheShot(completedShot);
+        lastPresetBagShotRef.current = { shotId: completedShot.id, target: capture.bagTarget };
+        if (capture.bagTarget && completedShot.workflow?.context?.beanBatchId) {
+          void rememberPresetBag(capture.bagTarget, completedShot.workflow.context.beanBatchId);
+        }
         setPendingCompletedReview(null);
         setLastCompletedProfileId(capture.profileId ?? selectedProfileIdFromWorkflow(completedShot.workflow, data.profiles));
         if (r2DeviceConnected && autoReadR2ShotIdRef.current !== completedShot.id) {
@@ -2131,7 +2188,7 @@ export function App() {
     };
     void check();
     return () => { cancelled = true; if (timer !== undefined) window.clearTimeout(timer); };
-  }, [afterShotPage, api, brewingCoffee, completedReviewShot?.id, data.cacheShot, data.profiles, page, pendingCompletedReview, r2DeviceConnected]);
+  }, [afterShotPage, api, brewingCoffee, completedReviewShot?.id, data.cacheShot, data.profiles, page, pendingCompletedReview, r2DeviceConnected, rememberPresetBag]);
 
   useEffect(() => {
     if (!data.loaded) return;
@@ -2149,6 +2206,7 @@ export function App() {
     ) {
       brewCaptureRef.current = {
         profileId: selectedProfileId,
+        bagTarget: currentPresetBagTargetRef.current?.kind === "profile" ? currentPresetBagTargetRef.current : undefined,
         startLatestShotId: idleLatestShotIdRef.current,
         shotId: finishedShotLifecycle.shotId
       };
@@ -2161,6 +2219,7 @@ export function App() {
       if (!brewCaptureRef.current) {
         brewCaptureRef.current = {
           profileId: selectedProfileId,
+          bagTarget: currentPresetBagTargetRef.current?.kind === "profile" ? currentPresetBagTargetRef.current : undefined,
           startLatestShotId: idleLatestShotIdRef.current ?? latestShot?.id ?? null,
           shotId: liveTelemetry.shotLifecycle?.shotId ?? undefined,
           machineBrewObserved: machineBrewing
@@ -2503,6 +2562,8 @@ export function App() {
 
   const startDrinkWorkflow = async (workflow: DrinkWorkflow) => {
     if (drinkWorkflowBusyRef.current) return;
+    await Promise.all([brewProfileWriteRef.current, bagWorkflowWriteRef.current?.catch(() => undefined)]);
+    if (drinkWorkflowBusyRef.current) return;
     const errors = validateDrinkWorkflow(workflow, new Set(data.profiles.map((profile) => profile.id)));
     if (errors.length > 0) {
       setStatus({ type: "error", message: errors[0].message });
@@ -2585,6 +2646,11 @@ export function App() {
 
         skinLog("drink_workflow_completed", { workflowId: workflow.id, brewShotIds: result.brewShots.map((shot) => shot.id), detailSaveFailures });
         if (reviewTarget) {
+          const target = !wifeMode ? workflowBagTarget(workflow, data.profiles) : undefined;
+          lastPresetBagShotRef.current = { shotId: reviewTarget.id, target };
+          if (target && reviewTarget.workflow?.context?.beanBatchId) {
+            void rememberPresetBag(target, reviewTarget.workflow.context.beanBatchId);
+          }
           setCompletedReviewShot(reviewTarget);
           setLastCompletedProfileId(selectedProfileIdFromWorkflow(reviewTarget.workflow, data.profiles));
           if (r2DeviceConnected) {
@@ -2925,9 +2991,13 @@ export function App() {
     }
   };
 
-  const applyProfileForBrew = async (profile: ProfileRecord, bag?: Bag, currentWorkflow?: Workflow, profileWorkflows?: SkinSettings["profileWorkflows"]) => {
+  const applyProfileForBrew = async (profile: ProfileRecord, options: {
+    bag?: Bag; currentWorkflow?: Workflow; profileWorkflows?: SkinSettings["profileWorkflows"]; recallBag?: boolean;
+  } = {}) => {
     if (drinkWorkflowBusyRef.current) throw new Error("Wait for the Work Flow to finish before changing profiles.");
+    workflowPresetSelectionRef.current += 1;
     const startupIncomplete = !startupProfileApplyRef.current.complete;
+    let bag = options.bag;
     const useDefaultBag = !bag && !startupProfileApplyRef.current.manualBagSelected;
     setSelectedPresetWorkflowId(undefined);
     manualProfileSelectionRef.current = { version: manualProfileSelectionRef.current.version + 1, profileId: profile.id, bag };
@@ -2936,11 +3006,18 @@ export function App() {
     setStatus((current) => flowCalibrationUsed ? { type: "success", message: "Applying profile and flow calibration…" }
       : current?.message.startsWith("Could not apply startup profile:") ? null : current);
     const selectionVersion = manualProfileSelectionRef.current.version;
+    setLastUseAt(Date.now());
     try {
-      let baseWorkflow = ((wifeMode || wifeModeDisabled) ? await settleWifeModeWorkflow() : undefined) ?? currentWorkflow;
+      let baseWorkflow = ((wifeMode || wifeModeDisabled) ? await settleWifeModeWorkflow() : undefined) ?? options.currentWorkflow;
+      if (options.recallBag && !wifeMode && !bag) {
+        baseWorkflow = await bagWorkflowWriteRef.current?.catch(() => undefined) ?? baseWorkflow;
+        bag = await resolvePresetBag(profileBagTarget(profile), (baseWorkflow ?? data.workflow).context?.beanBatchId).catch(() => undefined);
+        if (manualProfileSelectionRef.current.version !== selectionVersion) return false;
+        manualProfileSelectionRef.current.bag = bag;
+      }
       if (startupIncomplete && !wifeMode) {
         baseWorkflow = baseWorkflow ?? await api.getWorkflow();
-        const coffeeContext = await startupCoffeeContext(api, baseWorkflow, null, defaultGrinderId, useDefaultBag);
+        const coffeeContext = await startupCoffeeContext(api, baseWorkflow, null, defaultGrinderId, useDefaultBag && !bag);
         if (manualProfileSelectionRef.current.version !== selectionVersion) return false;
         manualProfileSelectionRef.current.coffeeContext = coffeeContext;
         baseWorkflow = { ...baseWorkflow, context: { ...baseWorkflow.context, ...coffeeContext } };
@@ -2950,7 +3027,7 @@ export function App() {
         optimistic: !bag,
         baseWorkflow,
         bag,
-        profileWorkflows,
+        profileWorkflows: options.profileWorkflows,
         commitIf: () => startupMountedRef.current && manualProfileSelectionRef.current.version === selectionVersion,
         onDiscardedUpdate: reapplyManualProfileSelection
       });
@@ -2973,7 +3050,7 @@ export function App() {
   const selectBrewProfile = (profile: ProfileRecord) => {
     if (comboApplyPending.current) return;
     setSelectedComboId(undefined);
-    const pending = applyProfileForBrew(profile).then(() => undefined, (error) => {
+    const pending = applyProfileForBrew(profile, { recallBag: true }).then(() => undefined, (error) => {
       setStatus({ type: "error", message: `Could not load profile: ${errorMessage(error)}` });
     }).finally(() => {
       if (brewProfileWriteRef.current === pending) brewProfileWriteRef.current = null;
@@ -2981,7 +3058,7 @@ export function App() {
     brewProfileWriteRef.current = pending;
   };
 
-  const applyBrewBag = async (bagId: string, currentWorkflow?: Workflow, bags = data.bags) => {
+  const applyBrewBag = async (bagId: string, currentWorkflow?: Workflow, bags = data.bags, rememberFor?: PresetBagTarget) => {
     const bag = bags.find((item) => item.id === bagId);
     if (bagId && !bag) throw new Error("This bag is no longer available.");
     const startupAttempt = startupProfileApplyRef.current;
@@ -2997,7 +3074,8 @@ export function App() {
     bagWorkflowWriteRef.current = pending;
     try {
       const updated = await pending;
-      if (currentWorkflow && updated.context?.beanBatchId !== bagId) throw new Error("Decaid did not confirm the Combo bag.");
+      if (bagId && updated.context?.beanBatchId !== bagId) throw new Error("Decaid did not confirm the coffee bag.");
+      await rememberPresetBag(rememberFor, bagId);
       data.setWorkflow(updated);
       if (manualProfileSelectionRef.current.profileId) manualProfileSelectionRef.current.bag = bag;
       await data.refresh({ afterWrite: Boolean(currentWorkflow) });
@@ -3013,6 +3091,7 @@ export function App() {
     if (comboApplyPending.current) return false;
     setComboError("");
     comboApplyPending.current = true;
+    workflowPresetSelectionRef.current += 1;
     setApplyingCombo(true);
     try {
       const { available, bag, profile } = comboEntryDetails(entry, selection.bags, selection.profiles);
@@ -3024,7 +3103,7 @@ export function App() {
         throw new Error("Wait for the current machine activity to finish.");
       }
       if (profile) {
-        if (!await applyProfileForBrew(profile, bag, workflow, selection.profileWorkflows)) return false;
+        if (!await applyProfileForBrew(profile, { bag, currentWorkflow: workflow, profileWorkflows: selection.profileWorkflows })) return false;
       } else if (bag) {
         await applyBrewBag(bag.id, workflow, selection.bags);
       }
@@ -3055,10 +3134,27 @@ export function App() {
   };
 
   const selectDrinkWorkflow = (workflow: DrinkWorkflow) => {
+    const choice = ++workflowPresetSelectionRef.current;
     startupProfileApplyRef.current.manualPresetSelected = true;
     setSelectedPresetWorkflowId(workflow.id);
     setSelectedComboId(undefined);
     setStatus({ type: "success", message: `${workflow.name} selected.` });
+    const target = workflowBagTarget(workflow, data.profiles);
+    if (!target || wifeMode) return Promise.resolve();
+    const previous = brewProfileWriteRef.current;
+    const pending = (async () => {
+      await previous;
+      const actual = await startupWorkflowWriteRef.current?.catch(() => undefined) ?? await api.getWorkflow();
+      const bag = await resolvePresetBag(target, actual.context?.beanBatchId);
+      if (choice !== workflowPresetSelectionRef.current || !bag || bag.id === actual.context?.beanBatchId) return;
+      await applyBrewBag(bag.id, actual, [bag]);
+    })().catch((error) => {
+      if (choice === workflowPresetSelectionRef.current) setStatus({ type: "error", message: `Could not recall the Work Flow bag: ${errorMessage(error)}` });
+    }).finally(() => {
+      if (brewProfileWriteRef.current === pending) brewProfileWriteRef.current = null;
+    });
+    brewProfileWriteRef.current = pending;
+    return pending;
   };
 
   useTabletPlans(companionApiOnTablet, data.loaded && isCompanionTablet, async ({ choice }) => {
@@ -3086,7 +3182,7 @@ export function App() {
       if (!workflow) throw new Error("That Work Flow is no longer available in Planner.");
       const errors = validateDrinkWorkflow(workflow, new Set(profiles.map((profile) => profile.id)));
       if (errors.length) throw new Error(errors[0].message);
-      selectDrinkWorkflow(workflow);
+      await selectDrinkWorkflow(workflow);
       name = workflow.name;
     } else if (choice.kind === "combo") {
       const combo = options.combos.find((item) => item.id === choice.comboId);
@@ -3100,7 +3196,7 @@ export function App() {
       if (!profile || (choice.bagId && !bag)) throw new Error("The selected profile or bag is no longer available in Planner.");
       const current = await api.getWorkflow();
       if (!canPrepare()) return;
-      const pending = applyProfileForBrew(profile, bag, current, settings.profileWorkflows);
+      const pending = applyProfileForBrew(profile, { bag, currentWorkflow: current, profileWorkflows: settings.profileWorkflows });
       const tracked = pending.then(() => undefined, () => undefined);
       brewProfileWriteRef.current = tracked;
       try {
@@ -3421,6 +3517,9 @@ export function App() {
         context
       };
       const updatedShot = await api.updateShot(shotId, { workflow });
+      if (lastPresetBagShotRef.current?.shotId === shotId) {
+        await rememberPresetBag(lastPresetBagShotRef.current.target, bagId);
+      }
       setCompletedReviewShot((current) => (current?.id === shotId ? { ...current, workflow: updatedShot.workflow ?? workflow } : current));
       await data.refresh();
     } catch (error) {
@@ -3974,9 +4073,6 @@ export function App() {
   const choosingCombo = data.settings.combos.find(({ id }) => id === choosingComboId);
   const choosingStartupCombo = choosingStartupPresetIndex === undefined ? undefined
     : data.settings.combos.find(({ id }) => id === presetSlots[choosingStartupPresetIndex]?.comboId);
-  const activeComboId = data.settings.combos.find(({ id, entries }) => id === selectedComboId && entries.some((entry) =>
-    (!entry.bagId || entry.bagId === data.workflow.context?.beanBatchId) &&
-    (!entry.profileId || entry.profileId === selectedProfileId)))?.id;
 
   const toggleMenuCollapsed = async () => {
     await persistSettings({ ...data.settings, menuCollapsed: !data.settings.menuCollapsed });
@@ -4340,7 +4436,10 @@ export function App() {
               setStatus(null);
               try {
                 if (!dose || dose <= 0 || !Number.isFinite(dose) || !targetYield || targetYield <= 0 || !Number.isFinite(targetYield)) throw new Error("Enter a positive dose and yield before saving.");
-                const workflow = ((wifeMode || wifeModeDisabled) ? await settleWifeModeWorkflow() : undefined) ?? displayWorkflow;
+                const pendingProfile = brewProfileWriteRef.current;
+                await pendingProfile;
+                const workflow = ((wifeMode || wifeModeDisabled) ? await settleWifeModeWorkflow() : undefined)
+                  ?? (pendingProfile ? await api.getWorkflow() : displayWorkflow);
                 const profileId = selectedProfileIdFromWorkflow(workflow, data.profiles);
                 if (!profileId) throw new Error("Select a profile before saving its recipe.");
                 const profile = data.profiles.find(({ id }) => id === profileId)?.profile;
@@ -4371,7 +4470,11 @@ export function App() {
             onSelectBag={applyingCombo ? undefined : async (bagId) => {
               if (comboApplyPending.current) return;
               try {
-                await applyBrewBag(bagId);
+                const selection = ++workflowPresetSelectionRef.current;
+                await brewProfileWriteRef.current;
+                if (selection !== workflowPresetSelectionRef.current) return;
+                const target = currentPresetBagTargetRef.current;
+                await applyBrewBag(bagId, undefined, data.bags, target);
               } catch (error) {
                 setStatus({ type: "error", message: `Could not change bag: ${errorMessage(error)}` });
               }

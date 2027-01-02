@@ -490,8 +490,8 @@ function mockReaFetch(
       savedSettings = JSON.parse(String(init.body)) as SkinSettings;
       return Promise.resolve(new Response("", { status: 200 }));
     }
-    if (method === "GET" && communityStore.has(url.pathname)) return responseJson(communityStore.get(url.pathname));
-    if (method === "POST" && communityStore.has(url.pathname)) {
+    if (method === "GET" && (communityStore.has(url.pathname) || url.pathname.startsWith("/api/v1/store/workflow-skin/preset-bag-"))) return responseJson(communityStore.get(url.pathname) ?? null);
+    if (method === "POST" && (communityStore.has(url.pathname) || url.pathname.startsWith("/api/v1/store/workflow-skin/preset-bag-"))) {
       communityStore.set(url.pathname, JSON.parse(String(init.body)));
       return Promise.resolve(new Response("", { status: 200 }));
     }
@@ -1595,7 +1595,7 @@ describe("App shell", () => {
 
   it("saves the selected startup Combo pairing and restores its profile and older bag on boot", async () => {
     const fetchState = mockReaFetch({ ...initialSettings, defaultGrinderId: "g-default",
-      presetSlots: [{ label: "Light", profileId: "p1" }, { label: "Morning", comboId: "combo-1" }],
+      presetSlots: [{ label: "Light", profileId: "p1" }, { label: "Morning", comboId: "combo-1" }, { label: "Sweet", profileId: "p2" }],
       combos: [{ id: "combo-1", name: "Morning coffee", entries: [
         { id: "old-pair", bagId: "old", profileId: "p2" }, { id: "new-pair", bagId: "new", profileId: "p1" }
       ] }]
@@ -1606,7 +1606,11 @@ describe("App shell", () => {
         b1: [{ id: "old", beanId: "b1", createdAt: "2026-12-01T08:00:00Z" }],
         b2: [{ id: "new", beanId: "b2", createdAt: "2026-12-20T08:00:00Z" }]
       },
-      grinders: [{ id: "g-default", model: "Atom" }]
+      grinders: [{ id: "g-default", model: "Atom" }],
+      shots: [
+        { id: "classic-shot", timestamp: "2026-12-24T10:00:00Z", workflow: { profile: profiles[1].profile, context: { beanBatchId: "new" } } },
+        { id: "light-shot", timestamp: "2026-12-23T10:00:00Z", workflow: { profile: profiles[0].profile, context: { beanBatchId: "old" } } }
+      ]
     });
     const view = render(<App />);
     await screen.findByRole("button", { name: "Current bag: April Nova" });
@@ -1621,6 +1625,19 @@ describe("App shell", () => {
     await waitFor(() => expect(fetchState.workflow).toMatchObject({ profile: { title: "Classic" }, context: { beanBatchId: "old", coffeeName: "Halo", coffeeRoaster: "Pilot", grinderId: "g-default" } }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Morning Morning coffee" })).toHaveAttribute("aria-current", "true"));
     expect(await screen.findByRole("button", { name: "Current bag: Pilot Halo" })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Sweet Classic" }));
+    await waitFor(() => expect(fetchState.workflow).toMatchObject({ profile: { title: "Classic" }, context: { beanBatchId: "new" } }));
+    await userEvent.click(screen.getByRole("button", { name: "Light Blooming" }));
+    await waitFor(() => expect(fetchState.workflow).toMatchObject({ profile: { title: "Blooming" }, context: { beanBatchId: "old" } }));
+    await userEvent.click(await screen.findByRole("button", { name: "Current bag: Pilot Halo" }));
+    await userEvent.click(within(screen.getByRole("dialog", { name: "Choose a bag" })).getByRole("button", { name: /^April Nova/ }));
+    await waitFor(() => expect(fetchState.communityStore.get("/api/v1/store/workflow-skin/preset-bag-profile-p1")).toBe("new"));
+    await userEvent.click(screen.getByRole("button", { name: "Sleep machine" }));
+    await screen.findByText("Machine sleeping");
+    await userEvent.click(screen.getByRole("button", { name: "Tap the screen to wake" }));
+    await waitFor(() => expect(fetchState.workflow).toMatchObject({ profile: { title: "Classic" }, context: { beanBatchId: "old" } }));
+    await userEvent.click(screen.getByRole("button", { name: "Light Blooming" }));
+    await waitFor(() => expect(fetchState.workflow).toMatchObject({ profile: { title: "Blooming" }, context: { beanBatchId: "new", grinderId: "g-default" } }));
   });
 
   it("gives Wife Mode priority over the starred Combo and restores the pairing when disabled", async () => {
@@ -1680,7 +1697,7 @@ describe("App shell", () => {
     await userEvent.click(within(screen.getByRole("dialog", { name: "Choose a bag" })).getByRole("button", { name: /^Pilot Halo/ }));
     await waitFor(() => expect(fetchState.workflow).toMatchObject({ context: { beanBatchId: "old", grinderId: "g-default" } }));
     await userEvent.click(screen.getByRole("button", { name: "Sweet Classic" }));
-    await waitFor(() => expect(fetchState.workflow).toMatchObject({ profile: { title: "Classic" }, context: { beanBatchId: "old", grinderId: "g-default" } }));
+    await waitFor(() => expect(fetchState.workflow).toMatchObject({ profile: { title: "Classic" }, context: { beanBatchId: "new", grinderId: "g-default" } }));
     await userEvent.click(screen.getByRole("button", { name: "Sleep machine" }));
     await screen.findByText("Machine sleeping");
     await userEvent.click(screen.getByRole("button", { name: "Tap the screen to wake" }));

@@ -13,8 +13,8 @@ test("confirms physical sleep and immediately reviews a scale-free shot while pe
   const shot = {
     id: "scale-free-shot", timestamp: sampleTime, workflow,
     measurements: [
-      { machine: { timestamp: sampleTime, state: { state: "espresso", substate: "pouring" }, pressure: 2, flow: 1 } },
-      { machine: { timestamp: "2026-09-07T10:00:25Z", state: { state: "espresso", substate: "pouring" }, pressure: 8, flow: 2 } }
+      { machine: { timestamp: sampleTime, state: { state: "espresso", substate: "pouring" }, pressure: 2, flow: 1, profileFrame: 0 } },
+      { machine: { timestamp: "2026-09-07T10:00:25Z", state: { state: "espresso", substate: "pouring" }, pressure: 8, flow: 2, profileFrame: 1 } }
     ]
   };
   let sendLifecycle: (state: string) => void = () => {};
@@ -96,6 +96,27 @@ test("confirms physical sleep and immediately reviews a scale-free shot while pe
     await expect(page.getByText(/Waiting for the app to save this shot/)).toHaveCount(0);
     await expect(page.getByLabel("Yield", { exact: true })).toHaveValue("");
     await expect(page.getByText("Duration: 25s", { exact: true })).toBeVisible();
+    const graph = page.getByRole("img", { name: "Shot pressure graph" });
+    const stages = page.getByLabel("Recorded step maximums");
+    await expect(stages).toContainText("Step 1 max");
+    await expect(stages).toContainText("Step 2 max");
+    await expect(stages).toContainText("2.0 bar");
+    await expect(stages).toContainText("8.0 bar");
+    await graph.scrollIntoViewIfNeeded();
+    const bounds = (await graph.boundingBox())!;
+    const scale = Math.min(bounds.width / 640, bounds.height / 270);
+    const x = bounds.x + (bounds.width - 640 * scale) / 2 + 42 * scale;
+    const y = bounds.y + (bounds.height - 270 * scale) / 2 + 100 * scale;
+    const targetX = x + 574 * scale;
+    const readout = page.getByLabel("Selected graph sample");
+    const touch = await page.context().newCDPSession(page);
+    await touch.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    await expect(readout).toContainText("2.0 bar");
+    await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: targetX, y }] });
+    await expect(readout).toContainText("8.0 bar");
+    await expect(graph.locator(".shot-graph-crosshair")).toBeVisible();
+    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     await page.screenshot({ path: testInfo.outputPath("review-saved-without-scale.png"), fullPage: true });
   } finally {
     releaseHistory();

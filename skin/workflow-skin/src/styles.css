@@ -4551,3 +4551,21 @@ button.bag-list-row:active:not(:disabled) { border-color: var(--skin-accent); }
   gap: 8px;
 }
 .companion-scan-pairing p { margin: 0; }
+
+/* Review graph stage summaries and sample inspection */
+.review-shot-chart { min-width: 0; display: grid; gap: 6px; }
+.shot-stage-peaks { display: flex; overflow-x: auto; gap: 4px; padding: 2px 0; scrollbar-width: thin; }
+.shot-stage-peak { min-width: 112px; flex-basis: 0; padding: 5px 7px; border-top: 2px solid #90a5b3; border-radius: 4px; background: #1a242c; color: #e6eef3; font-variant-numeric: tabular-nums; }
+.shot-stage-peak > strong { font-size: 0.76rem; }
+.shot-stage-peak > div { display: flex; flex-wrap: wrap; column-gap: 8px; row-gap: 1px; }
+.shot-stage-peak span { font-size: 0.68rem; color: #a6b5bf; white-space: nowrap; }
+.shot-stage-peak b { color: #e6eef3; font-weight: 700; }
+.shot-graph-interactive { touch-action: none; cursor: crosshair; }
+.shot-graph-stage-boundary line { stroke: #a8bac5; stroke-width: 1.2; stroke-dasharray: 4 3; }
+.shot-graph-stage-boundary text { fill: #dce8ee; font-size: 11px; font-weight: 800; }
+.shot-graph-crosshair line { stroke: #f5f8fa; stroke-width: 1.3; }
+.shot-graph-crosshair circle { stroke: #0d141a; stroke-width: 1.5; }
+.shot-graph-inspection { min-height: 30px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 9px; font-size: 0.75rem; color: #b6c5cf; font-variant-numeric: tabular-nums; }
+.shot-graph-inspection span { border-left: 2px solid transparent; padding-left: 4px; white-space: nowrap; }
+.shot-graph-inspection b, .shot-graph-inspection strong { color: #e5edf3; }
+.brew-gauge-reading .brew-gauge-peak { color: var(--skin-text); font-weight: 700; white-space: nowrap; }

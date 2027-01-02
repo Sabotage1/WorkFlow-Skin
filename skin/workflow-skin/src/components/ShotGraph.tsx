@@ -1,3 +1,5 @@
+import { useMemo, useState, type PointerEvent } from "react";
+import { shotStages, STAGE_METRICS, type StageMetric } from "../lib/shotStages";
 import type { ShotSnapshot } from "../api/types";
 import { shotGraphMeasurements } from "../lib/shotWindow";
 
@@ -16,6 +18,7 @@ interface SeriesDefinition {
 interface ChartPoint {
   time: number;
   value: number;
+  raw: number;
 }
 
 interface ChartSeries extends SeriesDefinition {
@@ -135,7 +138,8 @@ function chartSeries(measurements: ShotSnapshot[], showYield: boolean): ChartSer
       return [
         {
           time,
-          value: definition.scale ? definition.scale(value) : value
+          value: definition.scale ? definition.scale(value) : value,
+          raw: value
         }
       ];
     });
@@ -181,16 +185,69 @@ function pathForSeries(series: ChartSeries, maxTime: number, maxY: number, plot:
   return path;
 }
 
-export function ShotGraph({ measurements, live = false, showYield = false }: { measurements: ShotSnapshot[]; live?: boolean; showYield?: boolean }) {
+const REVIEW_METRIC_KEYS: StageMetric[] = ["pressure", "flow", "groupTemperature", "mixTemperature", "weightFlow", "yield"];
+const metricShortLabels: Record<StageMetric, string> = {
+  pressure: "Pressure", flow: "Flow", groupTemperature: "Group", mixTemperature: "Mix", weightFlow: "Wt flow", yield: "Yield"
+};
+const seriesUnits: Record<SeriesKey, string> = {
+  pressure: "bar", targetPressure: "bar", flow: "mL/s", targetFlow: "mL/s",
+  groupTemperature: "°C", targetTemperature: "°C", weightFlow: "g/s", yield: "g"
+};
+
+function nearestTimePoint<T extends { time: number }>(points: T[], time: number): T | undefined {
+  return points.reduce<T | undefined>((nearest, point) =>
+    !nearest || Math.abs(point.time - time) < Math.abs(nearest.time - time) ? point : nearest, undefined);
+}
+
+export function ShotGraph({ measurements, live = false, showYield = false, interactive = false }: {
+  measurements: ShotSnapshot[]; live?: boolean; showYield?: boolean; interactive?: boolean;
+}) {
   const width = live ? 560 : 640;
   const height = live ? 224 : 270;
-  const plot = { x: 42, y: 18, width: width - 66, height: 176 };
-  const series = chartSeries(measurements, showYield);
-  const maxTime = Math.max(1, ...series.flatMap((item) => item.points.map((point) => point.time)));
-  const maxY = Math.max(12, Math.ceil(Math.max(0, ...series.flatMap((item) => item.points.map((point) => point.value)))));
+  const plot = useMemo(() => ({ x: 42, y: 18, width: width - 66, height: 176 }), [width]);
+  const series = useMemo(() => chartSeries(measurements, showYield), [measurements, showYield]);
+  const maxTime = useMemo(() => Math.max(1, ...series.flatMap((item) => item.points.map((point) => point.time))), [series]);
+  const maxY = useMemo(() => Math.max(12, Math.ceil(Math.max(0, ...series.flatMap((item) => item.points.map((point) => point.value))))), [series]);
+  const paths = useMemo(() => series.map((item) => pathForSeries(item, maxTime, maxY, plot)), [series, maxTime, maxY, plot]);
+  const [selectedTime, setSelectedTime] = useState<number>();
+  const stages = useMemo(() => interactive ? shotStages(measurements) : [], [measurements, interactive]);
+  const timeline = useMemo(() => interactive ? [...new Set(series.flatMap((item) => item.points.map((point) => point.time)))].sort((a, b) => a - b).map((time) => ({ time })) : [], [series, interactive]);
+  const selected = selectedTime === undefined ? undefined : nearestTimePoint(timeline, selectedTime);
+  const selectedPoints = selected ? series.flatMap((item) => {
+    const point = nearestTimePoint(item.points, selected.time);
+    return point && Math.abs(point.time - selected.time) <= 0.5 ? [{ item, point }] : [];
+  }) : [];
+  const xAt = (time: number) => plot.x + time / maxTime * plot.width;
+  const yAt = (value: number) => plot.y + plot.height - value / maxY * plot.height;
+  function inspect(event: PointerEvent<SVGSVGElement>) {
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const scale = Math.min(bounds.width / width, bounds.height / height);
+    if (!scale || !timeline.length) return;
+    const x = (event.clientX - bounds.left - (bounds.width - width * scale) / 2) / scale;
+    const time = Math.max(0, Math.min(maxTime, (x - plot.x) / plot.width * maxTime));
+    setSelectedTime(nearestTimePoint(timeline, time)?.time);
+  }
+
 
   const chart = (
-    <svg className="shot-graph" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Shot pressure graph">
+    <svg className={interactive ? "shot-graph shot-graph-interactive" : "shot-graph"} viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Shot pressure graph"
+      tabIndex={interactive && timeline.length ? 0 : undefined}
+      onPointerDown={interactive ? (event) => {
+        if (event.button !== 0) return;
+        event.currentTarget.setPointerCapture?.(event.pointerId);
+        inspect(event);
+      } : undefined}
+      onPointerMove={interactive ? (event) => {
+        if (event.pointerType === "mouse" || event.currentTarget.hasPointerCapture?.(event.pointerId)) inspect(event);
+      } : undefined}
+      onKeyDown={interactive ? (event) => {
+        if (!timeline.length || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+        event.preventDefault();
+        const index = selected ? timeline.indexOf(selected) : -1;
+        const next = event.key === "Home" ? 0 : event.key === "End" ? timeline.length - 1 :
+          Math.max(0, Math.min(timeline.length - 1, index + (event.key === "ArrowRight" ? 1 : -1)));
+        setSelectedTime(timeline[next].time);
+      } : undefined}>
       <defs>
         <clipPath id="shot-graph-plot-clip">
           <rect x={plot.x} y={plot.y} width={plot.width} height={plot.height} rx="4" />
@@ -222,12 +279,18 @@ export function ShotGraph({ measurements, live = false, showYield = false }: { m
               </g>
             );
           })}
+          {stages.map((stage, index) => (
+            <g key={index} className="shot-graph-stage-boundary">
+              {index > 0 && <line x1={xAt(stage.start)} x2={xAt(stage.start)} y1={plot.y} y2={plot.y + plot.height} />}
+              <text x={Math.min(xAt(stage.start) + 3, width - 24)} y={plot.y - 4}>{index + 1}</text>
+            </g>
+          ))}
           <g className="shot-graph-series-clip" clipPath="url(#shot-graph-plot-clip)">
-            {series.map((item) => (
+            {series.map((item, index) => (
               <path
                 key={item.key}
                 className={`shot-graph-series ${item.key}`}
-                d={pathForSeries(item, maxTime, maxY, plot)}
+                d={paths[index]}
                 fill="none"
                 stroke={item.color}
                 strokeWidth={item.dashArray ? 1.8 : 3}
@@ -237,6 +300,10 @@ export function ShotGraph({ measurements, live = false, showYield = false }: { m
               />
             ))}
           </g>
+          {selected && <g className="shot-graph-crosshair" pointerEvents="none" clipPath="url(#shot-graph-plot-clip)">
+            <line x1={xAt(selected.time)} x2={xAt(selected.time)} y1={plot.y} y2={plot.y + plot.height} />
+            {selectedPoints.map(({ item, point }) => <circle key={item.key} cx={xAt(point.time)} cy={yAt(point.value)} r={4} fill={item.color} />)}
+          </g>}
           {!live && <g className="shot-graph-legend">
             {series.map((item, index) => {
               const column = index % 4;
@@ -265,6 +332,30 @@ export function ShotGraph({ measurements, live = false, showYield = false }: { m
     </svg>
   );
 
+  if (interactive) return <div className="review-shot-chart">
+    {stages.length > 0 && <div className="shot-stage-peaks" aria-label="Recorded step maximums">
+      {stages.map((stage, index) => {
+        const end = stages[index + 1]?.start ?? maxTime;
+        return <section className="shot-stage-peak" key={index} style={{ flexGrow: Math.max(1, end - stage.start) }}>
+          <strong>{stage.label.startsWith("Step ") ? stage.label : `${index + 1}. ${stage.label}`} max</strong>
+          <div>{REVIEW_METRIC_KEYS.flatMap((metric) => {
+            const value = stage.peaks[metric];
+            if (value === undefined) return [];
+            return [<span key={metric} title={STAGE_METRICS[metric].label}>{metricShortLabels[metric]} <b>{value.toFixed(1)} {STAGE_METRICS[metric].unit}</b></span>];
+          })}</div>
+        </section>;
+      })}
+    </div>}
+    {chart}
+    {series.length > 0 && <div className="shot-graph-inspection" aria-label="Selected graph sample">
+      {selected ? <>
+        <strong>{selected.time.toFixed(1)}s</strong>
+        {selectedPoints.map(({ item, point }) => <span key={item.key} style={{ borderColor: item.color }}>
+          {item.label.replace(" / 10", "")} <b>{point.raw.toFixed(1)} {seriesUnits[item.key]}</b>
+        </span>)}
+      </> : <span>Drag across the graph to inspect readings.</span>}
+    </div>}
+  </div>;
   if (!live) return chart;
   return (
     <div className="live-shot-chart">

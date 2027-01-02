@@ -433,7 +433,7 @@ describe("ReviewPage", () => {
       resolveLoadShot(previousFull);
     });
 
-    expect(await screen.findByText("Flow")).toBeInTheDocument();
+    expect(await within(screen.getByRole("img", { name: "Shot pressure graph" })).findByText("Flow")).toBeInTheDocument();
     expect(screen.getByText("Duration: 27s")).toBeInTheDocument();
   });
 
@@ -780,7 +780,7 @@ describe("ReviewPage", () => {
     fireEvent.change(screen.getByLabelText("Shot scrubber"), { target: { value: "1" } });
 
     await waitFor(() => expect(appMocks.getShot).toHaveBeenCalledWith("same-1"));
-    expect(await screen.findByText("Flow")).toBeInTheDocument();
+    expect(await within(screen.getByRole("img", { name: "Shot pressure graph" })).findByText("Flow")).toBeInTheDocument();
     expect(screen.getByText("Duration: 27s")).toBeInTheDocument();
   });
 

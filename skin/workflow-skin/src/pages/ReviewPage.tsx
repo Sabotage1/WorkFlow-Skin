@@ -538,7 +538,7 @@ export function ReviewPage({
             <span>Loading Graph</span>
           </div>
         ) : (
-          <ShotGraph measurements={selectedShot.measurements ?? []} />
+          <ShotGraph key={selectedShot.id} measurements={selectedShot.measurements ?? []} interactive showYield />
         )}
       </section>
       {selectedDrinkWorkflow && (

@@ -1,4 +1,5 @@
 import type { JsonMap, ProfileRecord, ShotRecord, ShotSnapshot, WeightSnapshot, Workflow } from "../api/types";
+import { shotStages } from "../lib/shotStages";
 import { BrewGaugeRow } from "../components/BrewGaugeRow";
 import { DrinkWorkflowRunCard } from "../components/DrinkWorkflowRunCard";
 import { MetricTile } from "../components/MetricTile";
@@ -177,6 +178,8 @@ export function LivePage({
   gaugeModel?: MachineModel;
   preparation?: BrewPreparation;
 }) {
+  const liveStages = shotStages(liveMeasurements);
+  const currentPeaks = liveStages[liveStages.length - 1]?.peaks;
   const measurements = liveMeasurements.length ? liveMeasurements : latestShot?.measurements ?? [];
   const stats = latestShot ? shotStats({ ...latestShot, measurements }) : shotStats({ id: "live", timestamp: new Date().toISOString(), workflow, measurements });
   const latest = latestMeasurement(measurements);
@@ -250,7 +253,7 @@ export function LivePage({
 
   return (
     <div className={station ? "live-grid brew-home-live" : "live-grid"}>
-      {brewGauges && <BrewGaugeRow home={brewGauges} model={gaugeModel} machine={latestMeasurement(liveMeasurements)?.machine} />}
+      {brewGauges && <BrewGaugeRow home={brewGauges} model={gaugeModel} machine={latestMeasurement(liveMeasurements)?.machine} peaks={currentPeaks} />}
       {showDrinkWorkflowRun && drinkWorkflowRun && (
         <DrinkWorkflowRunCard run={drinkWorkflowRun} profiles={drinkWorkflowProfiles} onCancel={onCancelDrinkWorkflow} />
       )}

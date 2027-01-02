@@ -18,6 +18,7 @@ async function mockBags(page: Page, sourcePhoto?: string, initialSettings: Parti
   ];
   const profiles: ProfileRecord[] = [];
   const grinds: Record<string, GrindEntry[]> = {};
+  const presetBags: Record<string, string> = {};
   const historyOffsets: number[] = [];
   const shots: ShotRecord[] = [
     { id: "shot-1", timestamp: "2026-11-18T10:00:00Z", workflow: {
@@ -75,6 +76,10 @@ async function mockBags(page: Page, sourcePhoto?: string, initialSettings: Parti
     else if (path === "/api/v1/store/workflow-skin/settings") {
       if (method !== "GET") settings = request.postDataJSON();
       body = { brewHome: { widgets: ["coffee-bag"] }, ...settings };
+    }
+    else if (path.startsWith("/api/v1/store/workflow-skin/preset-bag-")) {
+      if (method === "POST") presetBags[path] = request.postDataJSON();
+      body = presetBags[path] ?? null;
     }
     else if (path.startsWith("/api/v1/store/workflow-skin/bag-grinds-")) {
       const key = path.split("/").pop()!;
@@ -373,6 +378,17 @@ test("stars a specific Combo pairing and restores it after startup", async ({ pa
   expect(bounds.y + bounds.height, "star above title").toBeLessThanOrEqual(titleBounds.y + 1);
   await card.scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath("starred-preset.png") });
+  await page.getByRole("button", { name: "Sweet Peony Flow profile" }).click();
+  await expect(page.getByRole("button", { name: "Current bag: Second bag" })).toBeVisible();
+  await page.getByRole("button", { name: "Light Halo espresso" }).click();
+  await expect(page.getByRole("button", { name: "Current bag: Original Halo" })).toBeVisible();
+  await page.getByRole("button", { name: "Current bag: Original Halo" }).click();
+  await page.getByRole("dialog", { name: "Choose a bag" }).getByRole("button", { name: /^Second bag/ }).click();
+  await expect(page.getByRole("button", { name: "Current bag: Second bag" })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Current bag: Original Halo" })).toBeVisible();
+  await page.getByRole("button", { name: "Light Halo espresso" }).click();
+  await expect(page.getByRole("button", { name: "Current bag: Second bag" })).toBeVisible();
   await star.click();
   await expect(star).toHaveAttribute("aria-pressed", "false");
   await page.reload();
